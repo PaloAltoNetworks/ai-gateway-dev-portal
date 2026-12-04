@@ -96,7 +96,7 @@ bun test
 | Binary | `bun run build:linux` makes `dist/ai-developer-portal-linux-x64` and `-linux-arm64` (about 80 MB each). Copy one to the host and run it next to the `.env`. The host needs no runtime |
 | Source | `bun server.js`. Bun reads `.env` from the working directory |
 
-Health check: `GET /healthz`. Sessions are signed cookies, so you can run more than one replica with no shared store, as long as they share `SESSION_SECRET`.
+Health check: `GET /healthz`. The Docker image checks it on its own every 30 seconds, so `docker ps` shows `healthy`. The image runs as the non-root user `portal` (UID 10001), and the build never copies `.env` into it. Sessions are signed cookies, so you can run more than one replica with no shared store, as long as they share `SESSION_SECRET`.
 
 ### Before production
 

@@ -6,10 +6,15 @@ RUN bun build server.js --compile --minify --outfile /portal
 
 FROM alpine:3.22
 # The compiled Bun runtime links against these on musl.
-RUN apk add --no-cache libstdc++ libgcc
+RUN apk add --no-cache libstdc++ libgcc \
+ && addgroup -S -g 10001 portal \
+ && adduser -S -D -H -u 10001 -G portal -s /sbin/nologin portal
+# Owned by root, so the portal user cannot modify its own binary.
 COPY --from=build /portal /usr/local/bin/portal
-ENV NODE_ENV=production
-USER nobody
+ENV NODE_ENV=production PORT=3000
+# Numeric UID:GID so Kubernetes runAsNonRoot can verify the user is not root.
+USER 10001:10001
 EXPOSE 3000
-HEALTHCHECK CMD wget -qO- http://localhost:3000/healthz || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
 CMD ["portal"]

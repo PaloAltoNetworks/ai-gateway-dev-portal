@@ -1,4 +1,11 @@
+# Allowlist: send only what the build stage compiles into the binary.
+# Everything else stays out of the build context, including .env*, .git/,
+# dev/, test/, docs/, dist/, node_modules/ and .github/.
 *
 !package.json
 !server.js
-!public
+!public/index.html
+
+# Never send local secrets or OS clutter, even if they land inside public/.
+**/.env*
+**/.DS_Store

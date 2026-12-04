@@ -141,7 +141,7 @@
 <pre><code>docker build -t ai-developer-portal .
 docker run -p 3000:3000 --env-file .env ai-developer-portal</code></pre>
     </div>
-    <p>The image holds only the compiled binary on Alpine. It runs as <code>nobody</code> with <code>NODE_ENV=production</code>, exposes port 3000, and has a built-in health check on <code>/healthz</code>.</p>
+    <p>The image holds only the compiled binary on Alpine. It runs as the non-root user <code>portal</code> (UID and GID 10001, so Kubernetes <code>runAsNonRoot</code> works) with <code>NODE_ENV=production</code>, exposes port 3000, and has a built-in health check on <code>/healthz</code> that follows <code>PORT</code>. The build sends only <code>package.json</code>, <code>server.js</code> and <code>public/index.html</code> to Docker, so a local <code>.env</code> never ends up in the image; pass it at run time with <code>--env-file</code>.</p>
 
     <h3>Source</h3>
     <div class="codeblock">
