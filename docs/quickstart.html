@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickstart · AI Developer Portal</title>
+<meta name="description" content="Run the AI Developer Portal locally with a mock management plane, switch between manager and member, and run the tests.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="topnav">Menu</button>
+    <nav class="topnav" id="topnav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="quickstart.html" aria-current="page">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="admin.html">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="api.html">API &amp; roles</a>
+      <a class="nav-gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-shell">
+  <aside class="docs-sidebar" aria-label="Documentation">
+    <p class="docs-sidebar-title">Docs</p>
+    <ul>
+      <li><a href="quickstart.html" aria-current="page">Quickstart</a></li>
+      <li><a href="architecture.html">Architecture</a></li>
+      <li><a href="admin.html">Admin setup</a></li>
+      <li><a href="developer.html">Developer guide</a></li>
+      <li><a href="api.html">API &amp; roles</a></li>
+    </ul>
+    <p class="docs-sidebar-title toc-title">On this page</p>
+    <ul class="toc">
+      <li><a href="#requirements">Requirements</a></li>
+      <li><a href="#run">Run the portal</a></li>
+      <li><a href="#mock-users">Mock users</a></li>
+      <li><a href="#switch">Sign in as someone else</a></li>
+      <li><a href="#tests">Run the tests</a></li>
+      <li><a href="#edit">Make a change</a></li>
+    </ul>
+  </aside>
+
+  <main class="docs-content" id="main">
+    <div class="page-eyebrow">Get started</div>
+    <h1>Quickstart</h1>
+    <p class="lead">Run the portal on your machine in about a minute. The dev server starts an in-memory mock of the management plane and signs you in without SSO, so you need no gateway, IdP or keys.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+      <li><a href="https://bun.sh">Bun</a> 1.4 or later. The server has no npm dependencies, so there is nothing to install.</li>
+      <li>Internet access in the browser. The UI loads React, antd and Recharts from a CDN.</li>
+    </ul>
+
+    <h2 id="run">Run the portal</h2>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>git clone https://github.com/PaloAltoNetworks/ai-gateway-dev-portal.git
+cd ai-gateway-dev-portal
+bun run dev</code></pre>
+    </div>
+    <p><code>bun run dev</code> runs <code>dev/dev.js</code>, which:</p>
+    <ul>
+      <li>starts the mock management plane from <code>dev/mock-mgmt-plane.js</code> on <code>http://localhost:4010</code>,</li>
+      <li>starts the portal on <code>http://localhost:3000</code> (set <code>PORT</code> to change it),</li>
+      <li>signs you in as <code>sarah.chen@example.com</code>, and</li>
+      <li>uses <code>https://gateway.example.com/v1</code> as the gateway URL in code samples (set <code>GATEWAY_URL</code> to change it).</li>
+    </ul>
+    <p>Open <a href="http://localhost:3000">http://localhost:3000</a>. The dev server ignores any <code>.env</code> file, so your real settings cannot leak into local runs.</p>
+
+    <h2 id="mock-users">Mock users</h2>
+    <p>The mock has three users in two workspaces, with keys, budgets, models and MCP servers seeded so every page has data. Usage numbers are generated the same way on every run.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Email</th><th>Quant Research</th><th>Data Platform</th></tr></thead>
+        <tbody>
+          <tr><td><code>sarah.chen@example.com</code> (default)</td><td><span class="badge all">Member</span></td><td><span class="badge mgr">Manager</span></td></tr>
+          <tr><td><code>diane.kowalski@example.com</code></td><td>Not a member</td><td><span class="badge all">Member</span></td></tr>
+          <tr><td><code>marco.ruiz@example.com</code></td><td><span class="badge mgr">Manager</span></td><td>Not a member</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Signed in as Sarah, use the workspace switcher at the top of the sidebar to compare the two views: in Data Platform she sees Overview, Members and Workspace Keys; in Quant Research she sees only her own pages.</p>
+
+    <h2 id="switch">Sign in as someone else</h2>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>DEV_LOGIN_EMAIL=diane.kowalski@example.com bun run dev</code></pre>
+    </div>
+    <p>Diane is a plain member, so she lands on Get Started and cannot see other people's keys or usage.</p>
+    <div class="callout warn">
+      <div class="callout-title">Dev only</div>
+      <p><code>DEV_LOGIN_EMAIL</code> skips SSO. The server refuses to start with it when <code>NODE_ENV=production</code>.</p>
+    </div>
+
+    <h2 id="tests">Run the tests</h2>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>bun test</code></pre>
+    </div>
+    <p>The tests in <code>test/app.test.js</code> start the mock management plane and one portal per user, then check the rules the server enforces, including:</p>
+    <ul>
+      <li>the API needs a session, and <code>/api/me</code> never returns the admin key;</li>
+      <li>members cannot call manager routes, or rotate or delete someone else's key;</li>
+      <li>a member's key always carries their own <code>user_id</code> and <code>metadata._user</code>, whatever the browser sends;</li>
+      <li>the full key value appears only in the create or rotate response;</li>
+      <li>only managers create service keys or keys for other people, and only for members of their own workspace;</li>
+      <li>writes need a JSON content type;</li>
+      <li>usage is filtered by <code>_user</code> and converted from cents to dollars, and the Members page adds up to the workspace total.</li>
+    </ul>
+
+    <h2 id="edit">Make a change</h2>
+    <ul>
+      <li><strong>UI:</strong> edit <code>public/index.html</code>. <code>bun run dev</code> restarts on save, so reload the page to see it.</li>
+      <li><strong>Server:</strong> edit <code>server.js</code> and run <code>bun test</code>.</li>
+      <li><strong>Mock data:</strong> edit the seed in <code>dev/mock-mgmt-plane.js</code>.</li>
+    </ul>
+    <p>When you are ready to run it for real, follow <a href="admin.html">Admin setup</a>.</p>
+
+    <nav class="docs-pager" aria-label="Pages">
+      <a class="prev" href="index.html"><span class="pager-dir">← Previous</span><span class="pager-label">Home</span></a>
+      <a class="next" href="architecture.html"><span class="pager-dir">Next →</span><span class="pager-label">Architecture</span></a>
+    </nav>
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>AI Developer Portal · <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">PaloAltoNetworks/ai-gateway-dev-portal</a></span>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="quickstart.html">Quickstart</a>
+      <a href="admin.html">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

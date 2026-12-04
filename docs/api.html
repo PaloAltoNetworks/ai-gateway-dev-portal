@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API &amp; roles · AI Developer Portal</title>
+<meta name="description" content="The AI Developer Portal's HTTP routes, the member and manager roles, the rules the server enforces, and the management-plane calls behind each page.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="topnav">Menu</button>
+    <nav class="topnav" id="topnav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="quickstart.html">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="admin.html">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="api.html" aria-current="page">API &amp; roles</a>
+      <a class="nav-gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-shell">
+  <aside class="docs-sidebar" aria-label="Documentation">
+    <p class="docs-sidebar-title">Docs</p>
+    <ul>
+      <li><a href="quickstart.html">Quickstart</a></li>
+      <li><a href="architecture.html">Architecture</a></li>
+      <li><a href="admin.html">Admin setup</a></li>
+      <li><a href="developer.html">Developer guide</a></li>
+      <li><a href="api.html" aria-current="page">API &amp; roles</a></li>
+    </ul>
+    <p class="docs-sidebar-title toc-title">On this page</p>
+    <ul class="toc">
+      <li><a href="#roles">Roles</a></li>
+      <li><a href="#rules">Rules the server enforces</a></li>
+      <li><a href="#routes">Routes</a></li>
+      <li><a href="#conventions">Request conventions</a></li>
+      <li><a href="#create-key">Create a key</a></li>
+      <li><a href="#responses">Responses</a></li>
+      <li><a href="#errors">Errors</a></li>
+      <li><a href="#mgmt-calls">Management-plane calls</a></li>
+    </ul>
+  </aside>
+
+  <main class="docs-content" id="main">
+    <div class="page-eyebrow">Reference</div>
+    <h1>API &amp; roles</h1>
+    <p class="lead">The portal's own HTTP API is what the UI in <code>public/index.html</code> calls. It is not a public API: it uses the browser session cookie, not API keys. This page lists the routes, who may call each one, and the rules behind them, as written in <code>server.js</code>.</p>
+
+    <h2 id="roles">Roles</h2>
+    <p>Roles come from the management plane, per workspace. The portal has two:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Management-plane role</th><th>Portal role</th><th>Can</th></tr></thead>
+        <tbody>
+          <tr><td><code>admin</code>, <code>manager</code></td><td><span class="badge mgr">Manager</span></td><td>Everything a member can, plus: see all keys in the workspace, workspace-wide usage, and per-member usage; create keys for members and service keys; rotate and delete any key in the workspace.</td></tr>
+          <tr><td>Any other role</td><td><span class="badge all">Member</span></td><td>See and change only their own keys; see their own usage; see the catalog.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A user can be a manager in one workspace and a member in another. A user with no role in a workspace cannot reach it at all.</p>
+
+    <h2 id="rules">Rules the server enforces</h2>
+    <ul>
+      <li>A member sees and changes only their own keys. A manager can act on any key in the workspace.</li>
+      <li>Only managers create service keys, or keys for another member. The owner must be a member of the workspace.</li>
+      <li>The server sets <code>user_id</code> and <code>metadata._user</code> on each user key. The browser cannot set them.</li>
+      <li>The full key value is passed to the browser once, on create or rotate. The server does not log or store it.</li>
+      <li>The management-plane admin key never leaves the server.</li>
+      <li>A key outside the workspace, or someone else's key for a member, is reported as "Key not found" (404), so members cannot probe for other keys.</li>
+    </ul>
+
+    <h2 id="routes">Routes</h2>
+    <p><code>{ws}</code> is a workspace ID from <code>/api/me</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Route</th><th>Who</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /</code></td><td>Anyone</td><td>The UI.</td></tr>
+          <tr><td><code>GET /healthz</code></td><td>Anyone</td><td>Returns <code>{"ok":true}</code>.</td></tr>
+          <tr><td><code>GET /auth/login</code></td><td>Anyone</td><td>Starts SSO (or, in dev, signs in as <code>DEV_LOGIN_EMAIL</code>).</td></tr>
+          <tr><td><code>GET /auth/callback</code></td><td>IdP redirect</td><td>Finishes SSO and sets the session cookie.</td></tr>
+          <tr><td><code>GET /auth/logout</code></td><td>Anyone</td><td>Clears the session cookie.</td></tr>
+          <tr><td><code>GET /api/me</code></td><td><span class="badge all">Signed in</span></td><td>The user, their workspaces with their role in each, and the UI settings (portal name, gateway URL, admin console and docs links).</td></tr>
+          <tr><td><code>GET /api/w/{ws}/overview?scope=me</code></td><td><span class="badge all">Member</span></td><td>Your spend and requests: last 30 days, prior 30 days, and a daily series.</td></tr>
+          <tr><td><code>GET /api/w/{ws}/overview?scope=workspace</code></td><td><span class="badge mgr">Manager</span></td><td>The same for the whole workspace.</td></tr>
+          <tr><td><code>GET /api/w/{ws}/keys</code></td><td><span class="badge all">Member</span></td><td>Your keys in the workspace.</td></tr>
+          <tr><td><code>GET /api/w/{ws}/keys?scope=all</code></td><td><span class="badge mgr">Manager</span></td><td>Every key in the workspace.</td></tr>
+          <tr><td><code>POST /api/w/{ws}/keys</code></td><td><span class="badge all">Member</span></td><td>Create a key. See <a href="#create-key">Create a key</a> for what members and managers may send.</td></tr>
+          <tr><td><code>POST /api/w/{ws}/keys/{id}/rotate</code></td><td><span class="badge all">Owner</span> or <span class="badge mgr">Manager</span></td><td>Rotate a key and return the new secret once.</td></tr>
+          <tr><td><code>DELETE /api/w/{ws}/keys/{id}</code></td><td><span class="badge all">Owner</span> or <span class="badge mgr">Manager</span></td><td>Delete a key.</td></tr>
+          <tr><td><code>GET /api/w/{ws}/members</code></td><td><span class="badge mgr">Manager</span></td><td>Each member's requests and spend for 30 days, plus a "Service and unattributed" row when there is other usage.</td></tr>
+          <tr><td><code>GET /api/w/{ws}/catalog</code></td><td><span class="badge all">Member</span></td><td>Enabled models with prices per 1M tokens, and MCP servers.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>"Member" means any signed-in user with a role in the workspace; managers can call those routes too.</p>
+
+    <h2 id="conventions">Request conventions</h2>
+    <ul>
+      <li>Every <code>/api</code> route needs the <code>sid</code> session cookie.</li>
+      <li>Requests other than <code>GET</code> must send <code>Content-Type: application/json</code>. This blocks cross-site form posts (CSRF).</li>
+      <li>Bodies are JSON, up to 64 KB.</li>
+      <li>Money is in US dollars. The management plane reports cents; the server converts.</li>
+    </ul>
+
+    <h2 id="create-key">Create a key</h2>
+    <p><code>POST /api/w/{ws}/keys</code> takes:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Field</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>name</code></td><td>Required, 1 to 100 characters after trimming.</td></tr>
+          <tr><td><code>env</code></td><td><code>"Production"</code>; anything else is stored as <code>"Development"</code>.</td></tr>
+          <tr><td><code>type</code></td><td><code>"service"</code> for a service key (managers only). Otherwise a user key.</td></tr>
+          <tr><td><code>user_id</code></td><td>Owner of a user key. Defaults to you. Another member's ID needs a manager, and that user must be in the workspace.</td></tr>
+          <tr><td><code>rate</code>, <code>unit</code></td><td>Rate limit: a whole number of at least 1, per <code>rps</code>, <code>rpm</code>, <code>rph</code> or <code>rpd</code> (default <code>rpm</code>).</td></tr>
+          <tr><td><code>credit_limit</code></td><td>Monthly budget in US dollars, at least 1. Resets monthly.</td></tr>
+          <tr><td><code>alert</code></td><td>Alert threshold as a percent of the budget, 1 to 99. Default 80.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The server then sets, and the browser cannot change: the workspace, the scope <code>completions.write</code>, <code>defaults.metadata.environment</code>, and for user keys <code>user_id</code> and <code>defaults.metadata._user</code> (the owner's email, lowercased). Any other fields are ignored.</p>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Example body</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>{
+  "name": "notebook-experiments",
+  "env": "Development",
+  "rate": 60,
+  "unit": "rpm",
+  "credit_limit": 300,
+  "alert": 80
+}</code></pre>
+    </div>
+
+    <h2 id="responses">Responses</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Call</th><th>Returns</th></tr></thead>
+        <tbody>
+          <tr><td>Create</td><td><code>201</code> <code>{ "id", "full" }</code>. <code>full</code> is the whole key, sent only this once.</td></tr>
+          <tr><td>Rotate</td><td><code>{ "id", "full", "old_key_expires_at" }</code>. The old secret works until <code>old_key_expires_at</code>.</td></tr>
+          <tr><td>Delete</td><td><code>{ "ok": true }</code></td></tr>
+          <tr><td>List keys</td><td>Each key: <code>id</code>, <code>name</code>, masked <code>key</code>, <code>status</code>, <code>created_at</code>, <code>type</code> (<code>user</code> or <code>service</code>), <code>owner</code>, <code>env</code>, <code>rate_limit</code>, <code>usage_limit</code>, and <code>spend</code> this period when the key has a cost budget.</td></tr>
+          <tr><td>Overview</td><td><code>spend</code>, <code>spendPrev</code>, <code>requests</code>, <code>requestsPrev</code>, and <code>series</code> of <code>{ timestamp, requests, cost }</code>.</td></tr>
+          <tr><td>Members</td><td>Rows of <code>{ id, name, email, role, requests, cost }</code>.</td></tr>
+          <tr><td>Catalog</td><td><code>models</code> of <code>{ id, provider, input, output }</code> and <code>mcpServers</code> of <code>{ slug, name, description, auth_type, status, url }</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="errors">Errors</h2>
+    <p>Errors are JSON: <code>{ "error": "message" }</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Status</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td><code>400</code></td><td>Bad input, such as a missing key name, invalid JSON, or an owner who is not in the workspace. Also passed through from the management plane.</td></tr>
+          <tr><td><code>401</code></td><td>No valid session: "Sign in to continue".</td></tr>
+          <tr><td><code>403</code></td><td>Not allowed: a member calling a manager route, or a user who is not in the management plane.</td></tr>
+          <tr><td><code>404</code></td><td>Unknown route, a workspace you are not in, or a key you may not act on.</td></tr>
+          <tr><td><code>409</code>, <code>422</code></td><td>Passed through from the management plane with its message.</td></tr>
+          <tr><td><code>413</code></td><td>Body over 64 KB.</td></tr>
+          <tr><td><code>415</code></td><td>A write without <code>Content-Type: application/json</code>.</td></tr>
+          <tr><td><code>502</code></td><td>The management plane failed or rejected the admin key. See <a href="admin.html#troubleshooting">Troubleshooting</a>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="mgmt-calls">Management-plane calls</h2>
+    <p>What each page costs on the management plane, so you can scope the admin key and read the logs.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Page</th><th>Who</th><th>Management-plane calls</th></tr></thead>
+        <tbody>
+          <tr><td>Login</td><td>All</td><td><code>GET /admin/users?email=</code>, <code>GET /admin/workspaces/{id}</code>, <code>GET /admin/workspaces/{id}/users?email=</code></td></tr>
+          <tr><td>Get Started, Overview</td><td>All</td><td><code>GET /analytics/graphs/cost</code>, <code>/analytics/graphs/requests</code> (filtered by <code>_user</code> for members)</td></tr>
+          <tr><td>My API Keys</td><td>All</td><td><code>GET /api-keys</code>, <code>POST /api-keys/workspace/user</code>, <code>POST /api-keys/{id}/rotate</code>, <code>DELETE /api-keys/{id}</code></td></tr>
+          <tr><td>Workspace Keys</td><td>Managers</td><td>Same, plus <code>POST /api-keys/workspace/service</code></td></tr>
+          <tr><td>Members</td><td>Managers</td><td><code>GET /admin/workspaces/{id}/users</code>, then <code>GET /analytics/graphs/{cost,requests}</code> per member, filtered by <code>_user</code></td></tr>
+          <tr><td>Catalog</td><td>All</td><td><code>GET /providers</code>, <code>/integrations</code>, <code>/integrations/{slug}/models</code>, <code>/mcp-servers</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <nav class="docs-pager" aria-label="Pages">
+      <a class="prev" href="developer.html"><span class="pager-dir">← Previous</span><span class="pager-label">Developer guide</span></a>
+      <a class="next" href="index.html"><span class="pager-dir">Back to →</span><span class="pager-label">Home</span></a>
+    </nav>
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>AI Developer Portal · <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">PaloAltoNetworks/ai-gateway-dev-portal</a></span>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="quickstart.html">Quickstart</a>
+      <a href="admin.html">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
