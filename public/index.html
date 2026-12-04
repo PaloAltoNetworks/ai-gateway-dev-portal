@@ -20,6 +20,12 @@
   ::-webkit-scrollbar { width:8px; height:8px; }
   ::-webkit-scrollbar-thumb { background:#D9D9D9; border-radius:4px; }
   ::-webkit-scrollbar-track { background:transparent; }
+  /* Card headers with an action button wrap instead of squeezing the title. */
+  .dp-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .dp-card > .ant-card-head { min-height: 56px; }
+  .dp-card > .ant-card-head .ant-card-head-title { white-space: normal; flex: 1 1 auto; }
+  .dp-card > .ant-card-head .ant-card-extra { margin-inline-start: auto; }
+  @media (max-width: 767px) { .dp-card > .ant-card-head { padding: 0 16px; } }
 </style>
 </head>
 <body>
@@ -29,7 +35,7 @@
 <script type="text/babel">
 const { useState, useEffect, useCallback } = React;
 const {
-  Alert, Avatar, Button, Card, Col, ConfigProvider, Dropdown, Empty, Flex, Form, Input, InputNumber,
+  Alert, Avatar, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Empty, Flex, Form, Grid, Input, InputNumber,
   Layout, Menu, Modal, Popconfirm, Progress, Radio, Result, Row, Segmented, Select, Skeleton, Space, Spin,
   Table, Tag, Tooltip, Typography, App: AntApp, message, theme,
 } = antd;
@@ -119,11 +125,48 @@ const BrandMark = ({ name, size = 28 }) => (
     {name.trim()[0]?.toUpperCase()}</div>
 );
 
+/* Below md (768px) is "mobile": stacked layouts, smaller paddings. Below lg (992px) the sidebar becomes a drawer. */
+// useBreakpoint is empty on the first render; fall back to the window width so layouts do not flash.
+const useIsMobile = () => !(Grid.useBreakpoint().md ?? window.innerWidth >= 768);
+/* Tablet and up: a table that scrolls sideways inside its card instead of stretching the page.
+   Phones: one stacked card per row, built from the same column definitions. The first column is the
+   card title, a column with key 'actions' sits beside it, and the rest become label/value pairs. */
+const ResponsiveTable = ({ columns, dataSource, rowKey, emptyText }) => {
+  const mobile = useIsMobile();
+  if (!mobile) return <Table dataSource={dataSource} columns={columns} rowKey={rowKey} pagination={false}
+    scroll={{ x: 'max-content' }} locale={emptyText && { emptyText }} />;
+  const cell = (c, r, i) => (c.render ? c.render(r[c.dataIndex], r, i) : r[c.dataIndex]);
+  // No column headers to click on a phone, so apply the default sort up front.
+  const sortCol = columns.find(c => c.sorter && c.defaultSortOrder);
+  const rows = sortCol ? [...dataSource].sort((a, b) =>
+    sortCol.defaultSortOrder === 'descend' ? sortCol.sorter(b, a) : sortCol.sorter(a, b)) : dataSource;
+  if (!rows.length) return <div style={{ padding: 24 }}>{emptyText || <Empty />}</div>;
+  const [head, ...rest] = columns;
+  const actions = rest.find(c => c.key === 'actions');
+  const fields = rest.filter(c => c !== actions);
+  return rows.map((r, i) => (
+    <div key={r[rowKey]} style={{ padding: 16, borderTop: i ? `1px solid ${DP.border}` : 'none' }}>
+      <Flex justify="space-between" align="flex-start" gap={8}>
+        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{cell(head, r, i)}</div>
+        {actions && <div style={{ flex: 'none' }}>{cell(actions, r, i)}</div>}
+      </Flex>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 16, rowGap: 8, marginTop: 12, alignItems: 'center' }}>
+        {fields.map(c => [c, cell(c, r, i)]).filter(([, v]) => v != null && v !== '').map(([c, v]) => (
+          <React.Fragment key={c.key || c.dataIndex}>
+            <Text style={{ fontSize: 12, color: DP.textMuted }}>{c.title}</Text>
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v}</div>
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  ));
+};
+
 const PageHeader = ({ icon, title, description, extra }) => (
-  <Flex justify="space-between" align="center" gap={16}>
-    <Flex gap={12} align="center">
+  <Flex justify="space-between" align="center" gap={16} wrap="wrap">
+    <Flex gap={12} align="center" style={{ minWidth: 0, flex: '1 1 260px' }}>
       {icon && <IconChip icon={icon} bg={DP.primarySoft} color={DP.primary} />}
-      <div>
+      <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 18, fontWeight: 700, color: DP.text, letterSpacing: '-0.01em' }}>{title}</div>
         {description && <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>{description}</div>}
       </div>
@@ -133,7 +176,7 @@ const PageHeader = ({ icon, title, description, extra }) => (
 );
 
 const SectionCard = ({ title, extra, children, style, bodyPad = 0 }) => (
-  <Card title={title} extra={extra} bordered style={{ borderColor: DP.border, ...style }}
+  <Card className="dp-card" title={title} extra={extra} bordered style={{ borderColor: DP.border, ...style }}
     bodyStyle={{ padding: bodyPad }}>{children}</Card>
 );
 
@@ -225,8 +268,10 @@ const RevealKeyPill = ({ full }) => {
   );
 };
 
-const GsStep = ({ index, total, title, description, done, active, locked, children }) => (
-  <Flex gap={16} align="stretch">
+const GsStep = ({ index, total, title, description, done, active, locked, children }) => {
+  const mobile = useIsMobile();
+  return (
+  <Flex gap={mobile ? 12 : 16} align="stretch">
     <Flex vertical align="center" style={{ flex: 'none', width: 32 }}>
       <div style={{ width: 32, height: 32, borderRadius: 16, flex: 'none', fontWeight: 700, fontSize: 13,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -242,12 +287,13 @@ const GsStep = ({ index, total, title, description, done, active, locked, childr
       <div style={{ fontSize: 15, fontWeight: 700, color: DP.text }}>{title}</div>
       <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, marginBottom: 12 }}>{description}</div>
       <Card bordered style={{ borderColor: DP.border, opacity: locked ? 0.55 : 1,
-                              pointerEvents: locked ? 'none' : 'auto' }} bodyStyle={{ padding: 20 }}>
+                              pointerEvents: locked ? 'none' : 'auto' }} bodyStyle={{ padding: mobile ? 16 : 20 }}>
         {children}
       </Card>
     </div>
   </Flex>
-);
+  );
+};
 
 const NextStepCard = ({ icon, iconBg, iconColor, title, desc, link, href, onClick }) => (
   <Card bordered hoverable onClick={href ? () => window.open(href, '_blank', 'noopener') : onClick}
@@ -277,6 +323,7 @@ const GuideCard = ({ grad, pill, title, desc, href }) => (
 
 const GetStartedPage = ({ ws, me, onNavigate }) => {
   const { config } = me;
+  const mobile = useIsMobile();
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
   const [fullKey, setFullKey] = useState(null);
@@ -319,9 +366,9 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
     <Flex vertical gap={20}>
       <div style={{ borderRadius: 12, border: `1px solid ${DP.border}`, overflow: 'hidden',
                     background: `linear-gradient(120deg, ${DP.primarySoft} 0%, #F3ECF5 52%, ${DP.surface} 100%)` }}>
-        <Flex justify="space-between" align="center" gap={24} style={{ padding: 28 }}>
-          <div style={{ maxWidth: 640 }}>
-            <div style={{ fontSize: 22, fontWeight: 800, color: DP.text, letterSpacing: '-0.01em' }}>
+        <Flex justify="space-between" align="center" gap={mobile ? 16 : 24} wrap="wrap" style={{ padding: mobile ? 20 : 28 }}>
+          <div style={{ maxWidth: 640, flex: '1 1 280px', minWidth: 0 }}>
+            <div style={{ fontSize: mobile ? 19 : 22, fontWeight: 800, color: DP.text, letterSpacing: '-0.01em' }}>
               👋 Hi {me.user.name.split(' ')[0]}, welcome to the {config.portalName}
             </div>
             <div style={{ fontSize: 13.5, color: DP.textMuted, marginTop: 8, lineHeight: 1.55 }}>
@@ -335,9 +382,9 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
               </Space>
             )}
           </div>
-          <Flex vertical align="center" gap={6} style={{ flex: 'none' }}>
-            <Progress type="circle" percent={pct} size={96} strokeColor={DP.primary} trailColor={DP.chartGrid}
-              format={p => <span style={{ fontSize: 20, fontWeight: 700, color: DP.text }}>{p}%</span>} />
+          <Flex vertical={!mobile} align="center" gap={mobile ? 12 : 6} style={{ flex: 'none' }}>
+            <Progress type="circle" percent={pct} size={mobile ? 64 : 96} strokeColor={DP.primary} trailColor={DP.chartGrid}
+              format={p => <span style={{ fontSize: mobile ? 15 : 20, fontWeight: 700, color: DP.text }}>{p}%</span>} />
             <Text style={{ fontSize: 12, color: DP.textMuted }}>{stepsDone} of 2 steps complete</Text>
           </Flex>
         </Flex>
@@ -356,16 +403,16 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
               <RevealKeyPill full={fullKey} />
             </Flex>
           ) : hasKey ? (
-            <Flex justify="space-between" align="center" gap={16}>
-              <Flex align="center" gap={8}>
-                <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16 }} />
+            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
+              <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+                <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16, flex: 'none' }} />
                 <Text strong style={{ fontSize: 14 }}>You already have an API key in this workspace</Text>
               </Flex>
               <Button onClick={() => onNavigate('keys')}>Manage keys</Button>
             </Flex>
           ) : (
-            <Flex justify="space-between" align="center" gap={16}>
-              <div>
+            <Flex justify="space-between" align="center" gap={16} wrap="wrap">
+              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>Generate your API key</div>
                 <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 4, maxWidth: 540, lineHeight: 1.5 }}>
                   Use this to authenticate every request. It inherits your workspace's governed
@@ -382,7 +429,7 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
           active={step1Done && !step2Done} locked={!step1Done}
           description="Call the gateway from your app, then confirm it in your usage.">
           <Flex vertical gap={14}>
-            <Flex justify="space-between" align="center" gap={12}>
+            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
               {reqState === 'done' ? (
                 <Flex align="center" gap={8}>
                   <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16 }} />
@@ -402,7 +449,7 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
               )}
             </Flex>
             <CodeBlock label="POST /v1/chat/completions">{curl}</CodeBlock>
-            <Flex gap={8}>
+            <Flex gap={8} wrap="wrap">
               <Button icon={<icons.PlayCircleOutlined />} loading={reqState === 'listening'}
                 onClick={() => setReqState('listening')}>Check for my request</Button>
               <Button type="primary" icon={<icons.CopyOutlined />} onClick={() => copy(curl)}>Copy to integrate</Button>
@@ -410,9 +457,9 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
             {reqState === 'done' && (
               <div style={{ borderRadius: 10, border: `1px solid ${DP.border}`, padding: 16,
                             background: `linear-gradient(120deg, ${DP.primarySoft}, #F3ECF5)` }}>
-                <Flex align="center" gap={12}>
+                <Flex align="center" gap={12} wrap="wrap">
                   <IconChip icon={<icons.CheckOutlined />} bg={DP.success} color="#fff" size={32} radius={16} fontSize={15} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>That was easy!</div>
                     <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, lineHeight: 1.5 }}>
                       Your requests count toward your usage — see spend and requests in My Overview.
@@ -432,16 +479,16 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
           Take your app to production and scale it with confidence.
         </div>
         <Row gutter={[16, 16]}>
-          <Col span={12}><NextStepCard icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary}
+          <Col xs={24} md={12}><NextStepCard icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary}
             title="Set a budget & rate limit per key" link="Manage API keys" onClick={() => onNavigate('keys')}
             desc="Give each key its own monthly budget and rate limit, and rotate it when you need to." /></Col>
-          <Col span={12}><NextStepCard icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success}
+          <Col xs={24} md={12}><NextStepCard icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success}
             title="Track spend against budget" link="View my overview" onClick={() => onNavigate('overview')}
             desc="Watch usage and cost against your budget, with an alert before you hit the limit." /></Col>
-          <Col span={12}><NextStepCard icon={<icons.SafetyCertificateOutlined />} iconBg={DP.infoSoft} iconColor={DP.info}
+          <Col xs={24} md={12}><NextStepCard icon={<icons.SafetyCertificateOutlined />} iconBg={DP.infoSoft} iconColor={DP.info}
             title="Guardrails on every request" link={`Manage in ${config.adminConsoleName}`} href={config.adminConsoleUrl}
             desc="PII redaction, prompt-injection defense, and content policies run automatically on every call." /></Col>
-          <Col span={12}><NextStepCard icon={<icons.AppstoreOutlined />} iconBg="#F3E8FF" iconColor="#7733FF"
+          <Col xs={24} md={12}><NextStepCard icon={<icons.AppstoreOutlined />} iconBg="#F3E8FF" iconColor="#7733FF"
             title="Explore governed models" link="View catalog" onClick={() => onNavigate('catalog')}
             desc="See every approved model and MCP server, with pricing, for your workspace." /></Col>
         </Row>
@@ -453,11 +500,11 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
           <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>Recipes to get you going.</div>
         </div>
         <Row gutter={[16, 16]}>
-          <Col span={8}><GuideCard grad="linear-gradient(120deg, #E0F6FA, #D8EFDA)" pill="Recipe" href={config.docsUrl}
+          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E0F6FA, #D8EFDA)" pill="Recipe" href={config.docsUrl}
             title="Summarize a document" desc="Call the gateway to summarize a long document in a single request." /></Col>
-          <Col span={8}><GuideCard grad="linear-gradient(120deg, #E8ECFF, #F3E8FF)" pill="Recipe" href={config.docsUrl}
+          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E8ECFF, #F3E8FF)" pill="Recipe" href={config.docsUrl}
             title="Batch document extraction" desc="Extract structured fields from PDFs at scale while respecting rate limits." /></Col>
-          <Col span={8}><GuideCard grad="linear-gradient(120deg, #FFF2E0, #FDE8ED)" pill="Guide" href={config.docsUrl}
+          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #FFF2E0, #FDE8ED)" pill="Guide" href={config.docsUrl}
             title="Add fallbacks & retries" desc="Keep your app resilient when a provider is slow or unavailable." /></Col>
         </Row>
       </div>
@@ -466,26 +513,32 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
 };
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-const CostChart = ({ data }) => (
-  <ResponsiveContainer width="100%" height={280}>
-    <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+const CostChart = ({ data }) => {
+  const mobile = useIsMobile();
+  // Compact ticks and narrow axes so the plot keeps its width on a phone.
+  const axis = { tick: { fontSize: 11, fill: DP.textDim }, axisLine: false, tickLine: false, tickFormatter: fmtCompact, width: mobile ? 36 : 56 };
+  return (
+  <ResponsiveContainer width="100%" height={mobile ? 220 : 280}>
+    <LineChart data={data} margin={{ top: 8, right: mobile ? 0 : 16, left: 0, bottom: 0 }}>
       <CartesianGrid stroke={DP.chartGrid} vertical={false} />
-      <XAxis dataKey="date" tick={{ fontSize: 11, fill: DP.textDim }} axisLine={{ stroke: DP.border }} tickLine={false} />
-      <YAxis yAxisId="l" tick={{ fontSize: 11, fill: DP.textDim }} axisLine={false} tickLine={false} />
-      <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 11, fill: DP.textDim }} axisLine={false} tickLine={false} />
+      <XAxis dataKey="date" tick={{ fontSize: 11, fill: DP.textDim }} axisLine={{ stroke: DP.border }} tickLine={false} minTickGap={16} />
+      <YAxis yAxisId="l" {...axis} />
+      <YAxis yAxisId="r" orientation="right" {...axis} />
       <RTooltip contentStyle={{ fontSize: 12, border: `1px solid ${DP.border}`, borderRadius: 8, background: DP.surface }} />
       <Legend wrapperStyle={{ fontSize: 12 }} />
       <Line yAxisId="l" type="monotone" dataKey="requests" name="Requests" stroke={DP.chartBlue} strokeWidth={2} dot={false} />
       <Line yAxisId="r" type="monotone" dataKey="cost" name="Cost (USD)" stroke={DP.chartGreen} strokeWidth={2} dot={false} />
     </LineChart>
   </ResponsiveContainer>
-);
+  );
+};
 
 const OverviewPage = ({ ws, me, scope }) => {
   const workspace = scope === 'workspace';
   const overview = useApi(`/api/w/${ws.id}/overview?scope=${workspace ? 'workspace' : 'me'}`);
   const keys = useApi(`/api/w/${ws.id}/keys?scope=${workspace ? 'all' : 'mine'}`);
   const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '—';
+  const mobile = useIsMobile();
   return (
     <Flex vertical gap={16}>
       <PageHeader icon={<icons.DashboardOutlined />} title={workspace ? 'Overview' : 'My Overview'}
@@ -494,16 +547,16 @@ const OverviewPage = ({ ws, me, scope }) => {
           : `Your usage, cost, and keys. Governed models and guardrails stay in ${me.config.adminConsoleName}.`} />
       <Loaded state={overview}>{o => (
         <Flex vertical gap={16}>
-          <Row gutter={16}>
-            <Col span={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
+          <Row gutter={[16, 16]}>
+            <Col xs={24} md={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
               icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success} /></Col>
-            <Col span={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
+            <Col xs={24} md={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
               icon={<icons.SwapOutlined />} iconBg={DP.infoSoft} iconColor={DP.info} /></Col>
-            <Col span={8}><StatTile label={workspace ? 'Active keys' : 'My active keys'} value={activeKeys}
+            <Col xs={24} md={8}><StatTile label={workspace ? 'Active keys' : 'My active keys'} value={activeKeys}
               sub="in this workspace" icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary} /></Col>
           </Row>
           <SectionCard title="Requests & cost, last 30 days">
-            <div style={{ padding: 20 }}>
+            <div style={{ padding: mobile ? '16px 12px' : 20 }}>
               {o.series.length ? <CostChart data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
                 : <Empty description="No requests in the last 30 days" />}
             </div>
@@ -620,7 +673,7 @@ const ApiKeysPage = ({ ws, me, scope }) => {
         : <Text>{fmtNum(ul.credit_limit)} tokens</Text> },
     { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : '—' },
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
-    { title: '', key: 'actions', width: 110, render: (_, r) => (
+    { title: '', key: 'actions', width: 88, fixed: 'right', render: (_, r) => (
         <Space size={4}>
           <Popconfirm title="Rotate this key?" description="You get a new secret. The old one keeps working for a short time."
             okText="Rotate" onConfirm={() => rotate(r)}>
@@ -642,8 +695,8 @@ const ApiKeysPage = ({ ws, me, scope }) => {
       <SectionCard title={forWorkspace ? 'All keys' : 'Your API keys'} extra={
         <Button type="primary" icon={<icons.PlusOutlined />} onClick={() => setModalOpen(true)}>Create API key</Button>}>
         <Loaded state={keys}>{data => (
-          <Table dataSource={data} columns={columns} rowKey="id" pagination={false}
-            locale={{ emptyText: <Empty description="No keys yet" /> }} />
+          <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
+            emptyText={<Empty description="No keys yet" />} />
         )}</Loaded>
       </SectionCard>
       <CreateKeyModal ws={ws} me={me} open={modalOpen} forWorkspace={forWorkspace}
@@ -681,7 +734,7 @@ const MembersPage = ({ ws }) => {
       <PageHeader icon={<icons.TeamOutlined />} title="Members"
         description={`Usage and cost per member in ${ws.name}, for troubleshooting and reporting.`} />
       <SectionCard title={`All members in ${ws.name}`}>
-        <Loaded state={members}>{data => <Table dataSource={data} columns={columns} rowKey="id" pagination={false} />}</Loaded>
+        <Loaded state={members}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id" />}</Loaded>
       </SectionCard>
     </Flex>
   );
@@ -699,7 +752,7 @@ const ModelsTable = ({ models }) => {
     { title: 'Status', dataIndex: 'id', key: 's', render: () => <StatusTag status="available" /> },
   ];
   return <SectionCard title={`${models.length} governed models`}>
-    <Table dataSource={models} columns={cols} rowKey="id" pagination={false} /></SectionCard>;
+    <ResponsiveTable dataSource={models} columns={cols} rowKey="id" /></SectionCard>;
 };
 
 const McpTable = ({ servers }) => {
@@ -713,7 +766,7 @@ const McpTable = ({ servers }) => {
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s === 'active' ? 'available' : s} /> },
   ];
   return <SectionCard title={`${servers.length} MCP servers`}>
-    <Table dataSource={servers} columns={cols} rowKey="slug" pagination={false} /></SectionCard>;
+    <ResponsiveTable dataSource={servers} columns={cols} rowKey="slug" /></SectionCard>;
 };
 
 const CatalogPage = ({ ws, me }) => {
@@ -774,18 +827,20 @@ const WorkspaceSwitcher = ({ ws, workspaces, onChange }) => (
   </Dropdown>
 );
 
-const Sidebar = ({ me, ws, onWorkspaceChange, active, onNavSelect }) => {
+/* The sidebar body, shared by the desktop Sider and the mobile Drawer. onClose shows a close button (drawer only). */
+const SidebarContent = ({ me, ws, onWorkspaceChange, active, onNavSelect, onClose }) => {
   const nav = ws.role === 'manager' ? MANAGER_NAV : MEMBER_NAV;
   const items = nav.flatMap(g => [{ key: `g-${g.group}`, type: 'group', label: g.group },
     ...g.items.map(n => ({ key: n.key, icon: n.icon, label: n.label }))]);
   const a = avatarFor(me.user.name);
   const { adminConsoleName, adminConsoleUrl, portalName } = me.config;
   return (
-    <Layout.Sider width={232} style={{ background: DP.surface, borderRight: `1px solid ${DP.border}` }}>
       <Flex vertical style={{ height: '100%' }}>
         <Flex align="center" gap={10} style={{ padding: '18px 16px' }}>
           <BrandMark name={portalName} />
-          <Text strong style={{ fontSize: 13.5 }}>{portalName}</Text>
+          <Text strong style={{ fontSize: 13.5, flex: 1, minWidth: 0 }} ellipsis>{portalName}</Text>
+          {onClose && <Button type="text" size="small" aria-label="Close navigation" onClick={onClose}
+            icon={<icons.CloseOutlined />} style={{ color: DP.textMuted, flex: 'none' }} />}
         </Flex>
         <div style={{ padding: '0 12px 12px' }}>
           <WorkspaceSwitcher ws={ws} workspaces={me.workspaces} onChange={onWorkspaceChange} />
@@ -818,7 +873,46 @@ const Sidebar = ({ me, ws, onWorkspaceChange, active, onNavSelect }) => {
           </Dropdown>
         </Flex>
       </Flex>
-    </Layout.Sider>
+  );
+};
+
+/* lg and up: a fixed sidebar. Below lg (tablets, split-screen laptops, phones): a top bar with a menu button that opens the same sidebar in a drawer. */
+const DRAWER_BELOW = 992;
+const Shell = ({ me, ws, onWorkspaceChange, active, onNavSelect, children }) => {
+  const desktop = Grid.useBreakpoint().lg ?? window.innerWidth >= DRAWER_BELOW;
+  const mobile = useIsMobile();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (desktop) setOpen(false); }, [desktop]);
+  const nav = { me, ws, active,
+    onNavSelect: key => { setOpen(false); onNavSelect(key); },
+    onWorkspaceChange: id => { setOpen(false); onWorkspaceChange(id); } };
+  const label = [...MANAGER_NAV, ...MEMBER_NAV].flatMap(g => g.items).find(n => n.key === active)?.label;
+  return (
+    <Layout style={{ minHeight: '100vh', background: DP.bg, fontFamily: DP.font }}>
+      {desktop ? (
+        <Layout.Sider width={232} style={{ background: DP.surface, borderRight: `1px solid ${DP.border}` }}>
+          <SidebarContent {...nav} />
+        </Layout.Sider>
+      ) : (
+        <Drawer open={open} onClose={() => setOpen(false)} placement="left" width={272} closable={false}
+          styles={{ body: { padding: 0 } }} rootStyle={{ fontFamily: DP.font }}>
+          <SidebarContent {...nav} onClose={() => setOpen(false)} />
+        </Drawer>
+      )}
+      <Layout style={{ background: DP.bg, minWidth: 0 }}>
+        {!desktop && (
+          <Flex align="center" gap={10} style={{ position: 'sticky', top: 0, zIndex: 10, height: 56, padding: '0 12px',
+            background: DP.surface, borderBottom: `1px solid ${DP.border}` }}>
+            <Button type="text" aria-label="Open navigation" onClick={() => setOpen(true)}
+              icon={<icons.MenuOutlined style={{ fontSize: 16 }} />} style={{ color: DP.text, flex: 'none' }} />
+            <BrandMark name={me.config.portalName} size={26} />
+            <Text strong style={{ fontSize: 13.5, minWidth: 0 }} ellipsis>{me.config.portalName}</Text>
+            {label && <Text style={{ fontSize: 12.5, color: DP.textMuted, marginInlineStart: 'auto', flex: 'none' }}>{label}</Text>}
+          </Flex>
+        )}
+        <Layout.Content style={{ padding: mobile ? 16 : 24, minWidth: 0 }}>{children}</Layout.Content>
+      </Layout>
+    </Layout>
   );
 };
 
@@ -826,10 +920,10 @@ const Sidebar = ({ me, ws, onWorkspaceChange, active, onNavSelect }) => {
 const LoginScreen = ({ portalName, error }) => {
   const [loading, setLoading] = useState(false);
   return (
-    <Flex align="center" justify="center" style={{ minHeight: '100vh', fontFamily: DP.font,
+    <Flex align="center" justify="center" style={{ minHeight: '100vh', fontFamily: DP.font, padding: 16, boxSizing: 'border-box',
       background: `radial-gradient(1200px 600px at 50% -10%, ${DP.primarySoft} 0%, ${DP.bg} 60%)` }}>
-      <Card bordered style={{ width: 400, borderColor: DP.border, boxShadow: '0 8px 28px rgba(0,0,0,0.06)' }}
-        bodyStyle={{ padding: 32 }}>
+      <Card bordered style={{ width: '100%', maxWidth: 400, borderColor: DP.border, boxShadow: '0 8px 28px rgba(0,0,0,0.06)' }}
+        bodyStyle={{ padding: 'clamp(20px, 6vw, 32px)' }}>
         <Flex vertical align="center" gap={20}>
           <Flex align="center" gap={10}>
             <BrandMark name={portalName} size={34} />
@@ -887,10 +981,9 @@ function App() {
     };
     const switchWorkspace = id => { localStorage.setItem('workspace', id); setWorkspaceId(id); setActive(null); };
     body = (
-      <Layout style={{ minHeight: '100vh', background: DP.bg, fontFamily: DP.font }}>
-        <Sidebar me={me} ws={ws} onWorkspaceChange={switchWorkspace} active={page} onNavSelect={setActive} />
-        <Layout.Content style={{ padding: 24 }}>{pages[page] || pages.catalog}</Layout.Content>
-      </Layout>
+      <Shell me={me} ws={ws} onWorkspaceChange={switchWorkspace} active={page} onNavSelect={setActive}>
+        {pages[page] || pages.catalog}
+      </Shell>
     );
   }
   return <ConfigProvider theme={LIGHT_THEME}><AntApp>{body}</AntApp></ConfigProvider>;
