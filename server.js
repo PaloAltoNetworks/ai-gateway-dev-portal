@@ -39,7 +39,7 @@ export function createApp(env = process.env) {
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
   }
-  const secureCookie = cfg.publicUrl.startsWith('https://');
+  const secureCookie = /^https:\/\//i.test(cfg.publicUrl);
   const redirectUri = `${cfg.publicUrl}/auth/callback`;
 
   /* ── Signed cookies (stateless, so any replica can serve any request) ── */
@@ -47,7 +47,9 @@ export function createApp(env = process.env) {
   const sign = obj => { const p = Buffer.from(JSON.stringify(obj)).toString('base64url'); return `${p}.${hmac(p)}`; };
   const unsign = v => {
     const [p, s] = (v || '').split('.');
-    if (!s || s.length !== hmac(p).length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(hmac(p)))) return null;
+    // Compare bytes, not characters: a non-ASCII signature of the right length would make timingSafeEqual throw.
+    const got = Buffer.from(s || ''), want = Buffer.from(hmac(p || ''));
+    if (!s || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
     try { const obj = JSON.parse(Buffer.from(p, 'base64url')); return obj.exp > Date.now() ? obj : null; } catch { return null; }
   };
   const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean)
