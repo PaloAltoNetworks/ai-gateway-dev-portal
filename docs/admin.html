@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin setup · AI Developer Portal</title>
+<meta name="description" content="Deploy the AI Developer Portal as a binary, a Docker image or from source: configuration, SSO, admin key scopes, health checks and updates.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="topnav">Menu</button>
+    <nav class="topnav" id="topnav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="quickstart.html">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="admin.html" aria-current="page">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="api.html">API &amp; roles</a>
+      <a class="nav-gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-shell">
+  <aside class="docs-sidebar" aria-label="Documentation">
+    <p class="docs-sidebar-title">Docs</p>
+    <ul>
+      <li><a href="quickstart.html">Quickstart</a></li>
+      <li><a href="architecture.html">Architecture</a></li>
+      <li><a href="admin.html" aria-current="page">Admin setup</a></li>
+      <li><a href="developer.html">Developer guide</a></li>
+      <li><a href="api.html">API &amp; roles</a></li>
+    </ul>
+    <p class="docs-sidebar-title toc-title">On this page</p>
+    <ul class="toc">
+      <li><a href="#before">Before you start</a></li>
+      <li><a href="#configure">1. Configure</a></li>
+      <li><a href="#sso">2. Set up SSO</a></li>
+      <li><a href="#scopes">3. Scope the admin key</a></li>
+      <li><a href="#deploy">4. Deploy</a></li>
+      <li><a href="#https">5. HTTPS and health check</a></li>
+      <li><a href="#production">Before production</a></li>
+      <li><a href="#access">Who can sign in</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+      <li><a href="#update">Update</a></li>
+    </ul>
+  </aside>
+
+  <main class="docs-content" id="main">
+    <div class="page-eyebrow">Guides</div>
+    <h1>Admin setup</h1>
+    <p class="lead">Deploy the portal for your organization. You configure it with environment variables, register it with your identity provider, give it one management-plane admin key, and put it behind HTTPS.</p>
+
+    <h2 id="before">Before you start</h2>
+    <p>You need:</p>
+    <ul>
+      <li>the management plane URL, including <code>/v1</code>, and an org admin API key for it with the <a href="#scopes">scopes below</a>;</li>
+      <li>an OIDC app in your IdP (issuer URL, client ID and client secret);</li>
+      <li>the gateway URL your developers call, for the code samples;</li>
+      <li>a host to run on, and a public HTTPS URL for it.</li>
+    </ul>
+
+    <h2 id="configure">1. Configure</h2>
+    <p>Copy <code>.env.example</code> to <code>.env</code> and set the values. The binary and <code>bun server.js</code> read <code>.env</code> from the working directory; you can also pass the variables in the environment.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Variable</th><th>Required</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td><code>MGMT_PLANE_BASE_URL</code></td><td><span class="badge req">Yes</span></td><td>Management plane URL, including <code>/v1</code>. Example: <code>https://mgmt.example.com/v1</code></td></tr>
+          <tr><td><code>MGMT_ADMIN_KEY</code></td><td><span class="badge req">Yes</span></td><td>Org admin API key for the management plane. <a href="#scopes">Scopes below</a></td></tr>
+          <tr><td><code>SESSION_SECRET</code></td><td><span class="badge req">Yes</span></td><td>At least 32 characters. Signs the session cookies. Use the same value on every replica</td></tr>
+          <tr><td><code>PUBLIC_URL</code></td><td><span class="badge req">Yes</span></td><td>Public URL of the portal, for the SSO redirect</td></tr>
+          <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td><span class="badge req">Yes</span></td><td>OIDC app in your IdP (code flow with PKCE)</td></tr>
+          <tr><td><code>GATEWAY_URL</code></td><td><span class="badge req">Yes</span></td><td>Gateway URL in the code samples</td></tr>
+          <tr><td><code>SESSION_HOURS</code></td><td><span class="badge">No</span></td><td>Session length. Default 8</td></tr>
+          <tr><td><code>PORT</code></td><td><span class="badge">No</span></td><td>Default 3000</td></tr>
+          <tr><td><code>PORTAL_NAME</code></td><td><span class="badge">No</span></td><td>Name in the sidebar and login screen. Default "AI Developer Portal"</td></tr>
+          <tr><td><code>ADMIN_CONSOLE_NAME</code>, <code>ADMIN_CONSOLE_URL</code></td><td><span class="badge">No</span></td><td>The admin console that the sidebar links to. Name defaults to "Admin Console"</td></tr>
+          <tr><td><code>DOCS_URL</code></td><td><span class="badge">No</span></td><td>Developer docs link on Get Started</td></tr>
+          <tr><td><code>DEV_LOGIN_EMAIL</code></td><td><span class="badge dev">Dev only</span></td><td>Skips SSO. The server refuses to start with it when <code>NODE_ENV=production</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>One way to make a session secret:</p>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>openssl rand -base64 48</code></pre>
+    </div>
+    <p>The server checks its settings at start and exits with a message if <code>MGMT_PLANE_BASE_URL</code>, <code>MGMT_ADMIN_KEY</code> or <code>GATEWAY_URL</code> is missing, if <code>SESSION_SECRET</code> is shorter than 32 characters, if the three OIDC values are not all set (and <code>DEV_LOGIN_EMAIL</code> is not set), or if <code>DEV_LOGIN_EMAIL</code> is set with <code>NODE_ENV=production</code>.</p>
+
+    <h2 id="sso">2. Set up SSO</h2>
+    <ol>
+      <li>In your IdP, create an OIDC app that uses the authorization code flow. The portal sends a PKCE challenge (S256).</li>
+      <li>Register <code>${PUBLIC_URL}/auth/callback</code> as the redirect URI, for example <code>https://portal.example.com/auth/callback</code>.</li>
+      <li>Allow the scopes <code>openid email profile</code>.</li>
+      <li>The portal sends the client ID and secret to the token endpoint with HTTP Basic authentication (<code>client_secret_basic</code>).</li>
+      <li>Make sure the ID token carries the user's email in <code>email</code> (or <code>preferred_username</code>). It must match the user's email in the management plane.</li>
+    </ol>
+
+    <h2 id="scopes">3. Scope the admin key</h2>
+    <p>The browser never sees this key. The server uses it for every management-plane call, after checking the user's role.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Scope</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td><code>organisation_users.read</code>, <code>organisation_users.list</code></td><td>Find the user at login</td></tr>
+          <tr><td><code>workspaces.read</code>, <code>workspaces.list</code></td><td>Workspace switcher</td></tr>
+          <tr><td><code>workspace_users.read</code>, <code>workspace_users.list</code></td><td>Roles, Members page</td></tr>
+          <tr><td><code>workspace_user_api_keys.create/read/update/delete/list</code></td><td>User keys</td></tr>
+          <tr><td><code>workspace_service_api_keys.create/read/update/delete/list</code></td><td>Service keys</td></tr>
+          <tr><td><code>analytics.view</code></td><td>Overview, Members, Get Started</td></tr>
+          <tr><td>Read access to providers, integrations, MCP servers</td><td>Catalog. The API spec does not name these scopes. If the Catalog shows an error, the server log shows which call got a 403; add that scope</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="deploy">4. Deploy</h2>
+    <p>Pick one of three ways to run it.</p>
+
+    <h3>Binary</h3>
+    <p>Build on any machine with Bun. This makes <code>dist/ai-developer-portal-linux-x64</code> and <code>dist/ai-developer-portal-linux-arm64</code>, about 80 MB each. Copy one to the host and run it next to your <code>.env</code>. It needs no runtime on the host.</p>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>bun run build:linux
+<span class="c"># on the host, in the directory that holds .env</span>
+./ai-developer-portal-linux-x64</code></pre>
+    </div>
+    <p><code>bun run build</code> builds <code>dist/ai-developer-portal</code> for the machine you are on.</p>
+
+    <h3>Docker</h3>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>docker build -t ai-developer-portal .
+docker run -p 3000:3000 --env-file .env ai-developer-portal</code></pre>
+    </div>
+    <p>The image holds only the compiled binary on Alpine. It runs as <code>nobody</code> with <code>NODE_ENV=production</code>, exposes port 3000, and has a built-in health check on <code>/healthz</code>.</p>
+
+    <h3>Source</h3>
+    <div class="codeblock">
+      <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>bun server.js</code></pre>
+    </div>
+    <p>Bun reads <code>.env</code> from the working directory. <code>bun run start</code> does the same.</p>
+
+    <h2 id="https">5. HTTPS and health check</h2>
+    <ul>
+      <li>Put the server behind HTTPS. Cookies are <code>Secure</code> when <code>PUBLIC_URL</code> starts with <code>https://</code>.</li>
+      <li>Health check: <code>GET /healthz</code> returns <code>{"ok":true}</code>.</li>
+      <li>Sessions are signed cookies, so you can run more than one replica with no shared store. Give every replica the same <code>SESSION_SECRET</code>.</li>
+    </ul>
+
+    <h2 id="production">Before production</h2>
+    <div class="callout warn">
+      <div class="callout-title">Gateway version</div>
+      <p>Per-member usage uses <code>metadata._user</code>, which the server sets on each user key. The key metadata must override request metadata, or a caller can bill another member. The gateway applies this order from v1.10.20.</p>
+    </div>
+
+    <h2 id="access">Who can sign in</h2>
+    <p>You manage access in the management plane, not in the portal:</p>
+    <ul>
+      <li>A person whose SSO email does not match a management-plane user gets "You do not have access. Ask your workspace manager."</li>
+      <li>A user who is in no workspace sees "No workspace yet".</li>
+      <li>A user's role in each workspace decides what they see: <code>admin</code> or <code>manager</code> makes them a portal manager there, any other role a member. See <a href="api.html#roles">API &amp; roles</a>.</li>
+    </ul>
+    <p>Changes reach the portal within about a minute, because the server caches each user's workspaces and roles for 60 seconds.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>You see</th><th>Likely cause</th></tr></thead>
+        <tbody>
+          <tr><td>"The management plane is unavailable. Try again later."</td><td>The management plane failed, or rejected the admin key with 401 or 403. The server log has a line like <code>management plane GET /providers -&gt; 403 …</code> that names the call. Fix the URL, the key, or add the missing scope.</td></tr>
+          <tr><td>The Catalog shows an error</td><td>Usually a missing read scope for providers, integrations or MCP servers. Check the log line for the 403.</td></tr>
+          <tr><td>"SSO provider is unavailable"</td><td>The server could not read <code>${OIDC_ISSUER}/.well-known/openid-configuration</code>.</td></tr>
+          <tr><td>"SSO login failed"</td><td>The token exchange failed (the log has the IdP's answer), or the ID token's issuer, audience, expiry or nonce did not match.</td></tr>
+          <tr><td>"Login expired. Go back and try again."</td><td>The sign-in took more than 10 minutes, or the <code>oidc</code> cookie did not come back. Check that <code>PUBLIC_URL</code> matches the address in the browser.</td></tr>
+          <tr><td>"Your SSO account has no email address"</td><td>The ID token has no <code>email</code> or <code>preferred_username</code> claim. Add one in the IdP.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="update">Update</h2>
+    <ul>
+      <li><strong>UI:</strong> edit <code>public/index.html</code>. The binary contains the UI, so rebuild to ship it.</li>
+      <li><strong>Server:</strong> edit <code>server.js</code>, run <code>bun test</code>, then rebuild and redeploy.</li>
+      <li><strong>Libraries:</strong> the CDN versions are pinned in the <code>&lt;script&gt;</code> tags in <code>public/index.html</code>.</li>
+    </ul>
+
+    <nav class="docs-pager" aria-label="Pages">
+      <a class="prev" href="architecture.html"><span class="pager-dir">← Previous</span><span class="pager-label">Architecture</span></a>
+      <a class="next" href="developer.html"><span class="pager-dir">Next →</span><span class="pager-label">Developer guide</span></a>
+    </nav>
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>AI Developer Portal · <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">PaloAltoNetworks/ai-gateway-dev-portal</a></span>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="quickstart.html">Quickstart</a>
+      <a href="admin.html">Admin setup</a>
+      <a href="developer.html">Developer guide</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
