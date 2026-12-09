@@ -114,7 +114,7 @@
 <h3>Before you start</h3>
 <div class="table"><table>
   <tr><th>You need</th><th>For</th></tr>
-  <tr><td>A Strata Cloud Manager service account with the Superuser role, scoped to each AI Gateway workspace to show</td><td><a href="#service-account">Service account</a></td></tr>
+  <tr><td>A Strata Cloud Manager service account with View Only Administrator and no scopes</td><td><a href="#service-account">Service account</a></td></tr>
   <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
   <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
   <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
@@ -128,18 +128,19 @@
   <li>Open <a href="https://stratacloudmanager.paloaltonetworks.com/settings/iam/access" target="_blank" rel="noopener">Identity &amp; Access</a> in Strata Cloud Manager and click <strong>Add Identity</strong>.</li>
   <li>Choose <strong>Service Account</strong> as the identity type and give it a name.</li>
   <li>Copy the client ID and secret. The TSG ID is the number in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</li>
-  <li>On the next screen, set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>Superuser</strong>. In <strong>Scopes</strong>, select every workspace the portal should show. Then save.</li>
+  <li>On the next screen, set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>View Only Administrator</strong>. Leave <strong>Scopes</strong> empty, so the account covers the whole tenant and every new workspace. Then save.</li>
   <li>Enter the three values in the console and click <strong>Check</strong>, then <strong>Continue</strong>. When you edit this step later, leave the secret empty to keep the saved one.</li>
 </ol>
-<p>Strata Cloud Manager shows the client ID and secret before the role and scopes are saved. If you leave at that point, the account exists but can read nothing, and the check fails until you finish step 4.</p>
+<p>The user portal only reads. It makes a fixed list of read calls and refuses any other, and the token never leaves the server. View Only Administrator is the second wall: even a call that got through could not change anything.</p>
+<p>Strata Cloud Manager shows the client ID and secret before the role is saved. If you leave at that point, the account exists but can read nothing, and the check fails until you finish step 4.</p>
 <p>Check that every workspace you expect is listed.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
   <tr><td>"Strata Cloud Manager did not accept this client ID and secret."</td><td>Copy both again, without spaces at either end. If the secret was reset, use the new one.</td></tr>
   <tr><td>"Strata Cloud Manager refused the TSG ID. ..."</td><td>Use the digits between <code>@</code> and <code>.iam.panserviceaccount.com</code> in the client ID.</td></tr>
   <tr><td>"Could not reach Strata Cloud Manager: ..."</td><td>Check your network, VPN or proxy. The console must reach <code>auth.apps.paloaltonetworks.com</code> and <code>api.sase.paloaltonetworks.com</code>.</td></tr>
-  <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has the Superuser role on All Apps &amp; Services. See step 4.</td></tr>
-  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Add each workspace to the account's scopes, then check again. See step 4.</td></tr>
+  <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has View Only Administrator on All Apps &amp; Services, with no scopes. See step 4.</td></tr>
+  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Remove the account's scopes so it covers the whole tenant, then check again. See step 4.</td></tr>
 </table></div>
 
 <h2 id="gateway">Gateway</h2>
@@ -165,7 +166,7 @@
   <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> unless your provider uses another name.</li>
 </ol>
 <p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>. Add a <code>groups</code> claim to the ID token on that server, filtered to the groups you will use.</p>
-<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. If sign-in names are not emails, add the <code>email</code> optional claim.</p>
+<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <code>OIDC_EMAIL_CLAIM=preferred_username</code> instead.</p>
 <h3>What the console checks</h3>
 <p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
 <div class="table"><table>

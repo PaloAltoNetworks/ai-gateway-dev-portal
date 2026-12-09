@@ -325,26 +325,17 @@ test('overview counts the person\'s own usage from the logs list', async () => {
   assert.equal(tried.body.requests, mine.body.requests);
 });
 
-test('catalog lists the workspace\'s models as @provider/model from /providers/models, without prices for a workspace role', async () => {
-  const { body } = await diane.call('GET', '/api/w/ws-data/catalog');
+test('catalog lists the workspace\'s models as @provider/model from /providers/models, with no prices and no integration reads', async () => {
+  const from = mock.state.calls.length;
+  const app = await signIn('diane.kowalski@example.com');
+  const { body } = await app.call('GET', '/api/w/ws-data/catalog');
   const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
-  assert.equal(sonnet.provider, 'Anthropic');
-  assert.equal(sonnet.input, null);
-  assert.equal(sonnet.output, null);
+  assert.deepEqual(sonnet, { id: '@anthropic-prod/claude-sonnet-5', provider: 'Anthropic' });
   assert.ok(!body.models.some(m => m.id.endsWith('gpt-4o-mini')), 'disabled models are not listed');
   assert.ok(!body.models.some(m => m.id.includes('<model>')), 'no placeholder rows');
   assert.equal(body.models.length, 4);
   assert.equal(body.mcpServers.length, 2);
-});
-
-test('catalog adds USD per 1M tokens when the service account can read the integration\'s model list', async () => {
-  mock.state.orgRole = true;
-  try {
-    const app = await signIn('diane.kowalski@example.com');
-    const { body } = await app.call('GET', '/api/w/ws-data/catalog');
-    const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
-    assert.ok(Math.abs(sonnet.input - 3) < 1e-9 && Math.abs(sonnet.output - 15) < 1e-9);
-  } finally { mock.state.orgRole = false; }
+  assert.ok(!mock.state.calls.slice(from).some(c => c.path.startsWith('/integrations')), 'integrations are never read');
 });
 
 test('admin routes do not exist in the user portal API', async () => {
@@ -399,7 +390,9 @@ test('startup needs SESSION_SECRET of at least 32 characters', () => {
 
 test('startup refuses DEV_LOGIN_EMAIL when NODE_ENV=production', () => {
   assert.throws(() => createApp(validEnv({ NODE_ENV: 'production', DEV_LOGIN_EMAIL: 'a@example.com' })), /DEV_LOGIN_EMAIL is not allowed in production/);
-  assert.doesNotThrow(() => createApp(validEnv({ NODE_ENV: 'development', DEV_LOGIN_EMAIL: 'a@example.com' })));
+  assert.doesNotThrow(() => createApp(validEnv({ NODE_ENV: 'development', DEV_LOGIN_EMAIL: 'a@example.com', PUBLIC_URL: 'http://localhost:3000' })));
+  // Dev sign-in on a real address would let anyone sign in as anyone.
+  assert.throws(() => createApp(validEnv({ NODE_ENV: 'development', DEV_LOGIN_EMAIL: 'a@example.com' })), /DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address/);
   assert.doesNotThrow(() => createApp(validEnv({ NODE_ENV: 'production' })));
 });
 
@@ -418,11 +411,11 @@ const cookieFor = async (publicUrl, path = '/auth/login') => {
 };
 
 test('cookies are Secure only when PUBLIC_URL is https', async () => {
-  for (const url of ['https://portal.example.com', 'HTTPS://Portal.Example.com/']) {
+  for (const url of ['https://localhost:8443', 'HTTPS://LocalHost:8443/']) {
     assert.match(await cookieFor(url), /^sid=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=28800; Secure$/, url);
     assert.match(await cookieFor(url, '/auth/logout'), /^sid=; .*Max-Age=0; Secure$/, url);
   }
-  for (const url of ['http://portal.example.com', undefined]) {
+  for (const url of ['http://localhost:8080', undefined]) {
     const login = await cookieFor(url);
     assert.match(login, /HttpOnly; SameSite=Lax/);
     assert.ok(!/Secure/i.test(login));
@@ -431,8 +424,9 @@ test('cookies are Secure only when PUBLIC_URL is https', async () => {
 
 test('production OIDC login redirects to the IdP with PKCE and the configured scopes', async () => {
   const idp = http.createServer((req, res) => {
+    const issuer = `http://localhost:${idp.address().port}`;
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ issuer: 'https://idp.example.com', authorization_endpoint: 'https://idp.example.com/authorize' }));
+    res.end(JSON.stringify({ issuer, authorization_endpoint: 'https://idp.example.com/authorize', token_endpoint: `${issuer}/token` }));
   });
   const issuer = await listen(idp);
   const base = await listen(createApp(validEnv({ NODE_ENV: 'production', OIDC_ISSUER: issuer, OIDC_SCOPES: 'openid email profile groups', ...mock.env })));
@@ -488,8 +482,9 @@ test('OIDC callback signs in a verified email with only the configured groups, a
     res.end(JSON.stringify({ id_token: `${enc({ alg: 'none' })}.${enc({ iss: issuer, aud: 'portal', exp: Math.floor(Date.now() / 1000) + 300, nonce: 'n', ...claims })}.` }));
   });
   const issuer = await listen(idp);
-  const base = await listen(createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, PUBLIC_URL: 'http://localhost',
-    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['portal-users'] }) }));
+  const portal = extra => listen(createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, PUBLIC_URL: 'http://localhost',
+    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['portal-users'] }), ...extra }));
+  let base = await portal();
   const state = () => {
     const p = Buffer.from(JSON.stringify({ typ: 'oidc', state: 'st', nonce: 'n', verifier: 'v', exp: Date.now() + 600_000 })).toString('base64url');
     return `oidc=${p}.${crypto.createHmac('sha256', SECRET).update(p).digest('base64url')}`;
@@ -508,8 +503,13 @@ test('OIDC callback signs in a verified email with only the configured groups, a
   const bad = await back();
   assert.equal(bad.status, 401);
   assert.ok(!/sid=[^;]/.test(bad.headers.get('set-cookie') || ''));
-  claims = { preferred_username: 'entra.user@example.com' };   // no email_verified at all (Entra): accepted
-  assert.equal((await back()).status, 302);
+  // A display name is not an email: preferred_username counts only when the admin names it as the email claim.
+  claims = { preferred_username: 'entra.user@example.com' };
+  assert.equal((await back()).status, 401);
+  base = await portal({ OIDC_EMAIL_CLAIM: 'preferred_username' });
+  const entra = await back();   // no email_verified at all (Entra): accepted
+  assert.equal(entra.status, 302);
+  assert.equal(JSON.parse(Buffer.from(entra.headers.get('set-cookie').match(/sid=([^.;]+)/)[1], 'base64url')).email, 'entra.user@example.com');
 });
 
 test('API calls carry an SCM bearer token, minted once and reused', async () => {
@@ -525,7 +525,7 @@ test('each call goes to its plane', async () => {
   await diane.call('GET', '/api/w/ws-data/catalog');
   const plane = path => mock.state.calls.findLast(c => c.path === path)?.plane;
   assert.equal(plane('/providers'), 'control');
-  assert.equal(plane('/integrations'), 'control');
+  assert.equal(plane('/providers/models'), 'control');
   assert.equal(plane('/workspaces'), 'workspace');
   assert.equal(plane('/workspaces/ws-data'), 'control');
 });

@@ -192,6 +192,7 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>OIDC_CLIENT_ID</code></td><td>The SSO app's client ID.</td></tr>
   <tr><td><code>OIDC_CLIENT_SECRET</code></td><td>The SSO app's client secret.</td></tr>
   <tr><td><code>OIDC_GROUPS_CLAIM</code></td><td>ID token claim with the user's groups. Default <code>groups</code>.</td></tr>
+  <tr><td><code>OIDC_EMAIL_CLAIM</code></td><td>ID token claim with the user's email. Default <code>email</code>. Sign-in is refused when it is missing, or when <code>email_verified</code> is false.</td></tr>
   <tr><td><code>OIDC_SCOPES</code></td><td>Scopes requested at sign-in. Default <code>openid email profile</code>.</td></tr>
   <tr><td><code>WORKSPACE_GROUPS</code></td><td class="w">JSON map from workspace ID or name to groups, for example <code>{"&lt;workspace id&gt;":["data-team"],"&lt;another id&gt;":["*"]}</code>. <code>"*"</code> means everyone who signs in. Unset: everyone sees every workspace.</td></tr>
   <tr><td><code>USER_DIRECTORY</code></td><td class="w">JSON map from email to SCM user ID, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. See <a href="install.html#people">People</a>.</td></tr>

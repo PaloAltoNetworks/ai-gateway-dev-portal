@@ -148,6 +148,7 @@ export function configToEnv(cfg) {
   add('OIDC_CLIENT_ID', cfg.sso.clientId);
   add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
   if (cfg.sso.groupsClaim && cfg.sso.groupsClaim !== 'groups') add('OIDC_GROUPS_CLAIM', cfg.sso.groupsClaim);
+  if (cfg.sso.emailClaim && cfg.sso.emailClaim !== 'email') add('OIDC_EMAIL_CLAIM', cfg.sso.emailClaim);
   if (cfg.access.mode === 'groups') add('WORKSPACE_GROUPS', compact(cfg.access.workspaceGroups || {}));
   if (Object.keys(cfg.directory || {}).length) add('USER_DIRECTORY', compact(cfg.directory));
   const ep = cfg.endpoints || {};

@@ -40,7 +40,7 @@ The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its clien
 ## Rules for a change
 
 - **Tests.** Add or change tests with every behaviour change. `bun test` must pass.
-- **Management API calls.** Use only routes recorded as working in [API-FINDINGS.md](API-FINDINGS.md). If you verify a new one, add it there with what you saw.
+- **Management API calls.** Use only routes recorded as working in [API-FINDINGS.md](API-FINDINGS.md). If you verify a new one, add it there with what you saw. The user portal can make only the calls on `PORTAL_ROUTES` in `gateway.js`, and the admin console only those on `CONSOLE_ROUTES`. A new one goes on the list with a case in `test/security.test.js`, which also lists the routes by hand. Never return, log or forward the SCM token.
 - **No secrets or tenant data.** No keys, tokens, tenant or workspace IDs, internal hostnames or IP addresses in code, tests, docs or commits. Use `example.com` and placeholders.
 - **User-facing text.** Short, plain sentences in the second person. Say what to do and what happens. No filler words, no exclamation marks.
 - **Docs.** If you change what an admin sees or does, update the matching page in `docs/` in the same pull request.

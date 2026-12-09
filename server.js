@@ -9,7 +9,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
-import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The shared look and building blocks are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
@@ -63,7 +63,7 @@ export function createApp(env = process.env) {
     sessionHours: Number(env.SESSION_HOURS) || 8,
     oidc: {
       issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, clientSecret: env.OIDC_CLIENT_SECRET,
-      groupsClaim: env.OIDC_GROUPS_CLAIM || 'groups', scopes: env.OIDC_SCOPES || 'openid email profile',
+      groupsClaim: env.OIDC_GROUPS_CLAIM || 'groups', emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
     },
     workspaceGroups: gw.workspaceGroups,
     devEmail: env.DEV_LOGIN_EMAIL?.toLowerCase(),
@@ -78,6 +78,8 @@ export function createApp(env = process.env) {
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
   if (cfg.sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
+  // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it works only for a portal on this machine.
+  if (cfg.devEmail && !isLoopback(cfg.publicUrl)) throw new Error('DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address');
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
   }
@@ -101,7 +103,7 @@ export function createApp(env = process.env) {
     `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
 
   /* ── Identity: SSO session → workspaces (IdP groups) → the person's SCM user ID in each ── */
-  const loadUser = session => cached(`user:${session.email}:${(session.groups || []).join('|')}`, 60_000, async () => {
+  const loadUser = session => cached(`user:${JSON.stringify([session.email, session.groups || []])}`, 60_000, async () => {
     const visible = (await gw.allWorkspaces()).filter(w => gw.allowed(w, session.groups || []));
     // One workspace the service account can list but not read must not take the others down with it.
     const settled = await Promise.allSettled(visible.map(async w => {
@@ -114,10 +116,19 @@ export function createApp(env = process.env) {
   });
 
   /* ── OIDC login ── */
+  // The provider must call itself exactly the issuer configured, and its endpoints must be on that origin over
+  // HTTPS (or loopback, to test locally): a tampered discovery document cannot send the client secret elsewhere.
+  const sameIssuer = (a, b) => String(a || '').replace(/\/$/, '') === String(b || '').replace(/\/$/, '');
+  const onIssuerOrigin = u => { try { const x = new URL(u), i = new URL(cfg.oidc.issuer); return x.origin === i.origin && (x.protocol === 'https:' || isLoopback(u)); } catch { return false; } };
   const discovery = () => cached('oidc', 3_600_000, async () => {
-    const r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
+    const r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { redirect: 'error' });
     if (!r.ok) throw new HttpError(502, 'Your sign-in provider did not answer. Try again later.');
-    return r.json();
+    const d = await r.json();
+    if (!sameIssuer(d.issuer, cfg.oidc.issuer) || !onIssuerOrigin(d.token_endpoint) || !/^https?:\/\//.test(d.authorization_endpoint || '')) {
+      console.error(`OIDC discovery refused: issuer ${d.issuer}, token endpoint ${d.token_endpoint}`);
+      throw new HttpError(502, 'Sign-in is not set up correctly. Ask your admin.');
+    }
+    return d;
   });
   const startSession = (res, s) => setCookie(res, 'sid', sign('sid', { ...s, exp: Date.now() + cfg.sessionHours * 3_600_000 }), cfg.sessionHours * 3600);
   const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
@@ -144,7 +155,7 @@ export function createApp(env = process.env) {
     if (!t || url.searchParams.get('state') !== t.state) throw new HttpError(400, 'Sign-in expired. Try again.');
     const d = await discovery();
     const r = await fetch(d.token_endpoint, {
-      method: 'POST',
+      method: 'POST', redirect: 'error', verbose: false,
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
         authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(cfg.oidc.clientId)}:${encodeURIComponent(cfg.oidc.clientSecret)}`).toString('base64'),
@@ -161,8 +172,10 @@ export function createApp(env = process.env) {
     }
     // The email decides whose keys and usage a person sees, so an address the IdP calls unverified is refused.
     // (=== false: Entra and other workforce IdPs leave email_verified out.)
-    if (c.email && c.email_verified === false) throw new HttpError(401, 'Your SSO email address is not verified');
-    const email = String(c.email || c.preferred_username || c.upn || '').toLowerCase();
+    // Only the claim the admin chose (email by default) names a person: a username someone may pick for
+    // themselves must not stand in for it.
+    if (c.email_verified === false) throw new HttpError(401, 'Your SSO email address is not verified');
+    const email = String(c[cfg.oidc.emailClaim] || '').toLowerCase();
     if (!email.includes('@')) throw new HttpError(401, 'Your SSO account has no email address');
     // Groups keep the cookie small: only those the portal is configured to look at are kept.
     const known = new Set(Object.values(cfg.workspaceGroups || {}).flat());
@@ -237,7 +250,7 @@ export function createApp(env = process.env) {
   // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
   server.warm = async () => {
     try {
-      await gw.accessToken();
+      await gw.warmToken();
       await Promise.allSettled((await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)));
     } catch (err) { console.error(`Warm-up skipped: ${err.message}`); }
   };
