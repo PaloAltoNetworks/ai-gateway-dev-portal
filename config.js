@@ -41,6 +41,9 @@ export const emptyConfig = () => ({
   // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
   // deletes people's user keys. It never reaches the user portal's settings.
   keyAdmin: { clientId: '', clientSecret: '', tsgId: '' },
+  // Service keys handed to people: the default-metadata keys that name a service key's owners, and what each
+  // identifier in those values stands for (identifier → emails). An email in a value needs no entry.
+  serviceKeys: { metadataKeys: [], owners: {} },
   endpoints: {},
   steps: {},
   setupDone: false,
@@ -157,6 +160,10 @@ export function configToEnv(cfg) {
   if (cfg.sso.emailClaim && cfg.sso.emailClaim !== 'email') add('OIDC_EMAIL_CLAIM', cfg.sso.emailClaim);
   if (cfg.portal.deliveryKey) add('KEY_DELIVERY_KEY', cfg.portal.deliveryKey, true);
   if (Object.keys(cfg.directory || {}).length) add('USER_DIRECTORY', compact(cfg.directory));
+  if (cfg.serviceKeys?.metadataKeys?.length) {
+    add('SERVICE_KEY_METADATA', cfg.serviceKeys.metadataKeys.join(','));
+    if (Object.keys(cfg.serviceKeys.owners || {}).length) add('SERVICE_KEY_OWNERS', compact(cfg.serviceKeys.owners));
+  }
   const ep = cfg.endpoints || {};
   if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);
   if (ep.controlUrl) add('AIGW_API_BASE_URL', ep.controlUrl);

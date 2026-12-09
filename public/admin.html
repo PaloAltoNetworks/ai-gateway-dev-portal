@@ -52,6 +52,7 @@
   .keys .person-sub { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); overflow-wrap: anywhere; }
   .keys .person-sub.mono { font-family: var(--font-mono); }
   .keys .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .keys .sk-people { font-size: var(--text-xs); line-height: 18px; overflow-wrap: anywhere; }
   .keys .alert { margin-bottom: var(--space-4); }
   .keys .section { margin-top: var(--space-7); }
   .keys .section-head { margin-bottom: var(--space-3); }
@@ -413,6 +414,7 @@ const SettingsPage = ({ me, setupInfo }) => (
 const daysFromNow = n => new Date(Date.now() + n * 86_400_000).toISOString();
 const timeOf = v => new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v));
 const whoOf = p => p.email || 'this person';
+const listOf = names => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${plural(names.length - 2, 'other')}`);
 const PersonCell = ({ p }) => (p.email
   ? <><div className="person">{p.email}</div>{p.name && <div className="person-sub">{p.name}</div>}</>
   : <><div className="person">Unknown person</div><div className="person-sub mono">{p.userId}</div></>);
@@ -436,7 +438,7 @@ const KeysPage = ({ sub, go }) => {
   const info = useApi(`/api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
   const [busy, setBusy] = useState(null);         // the key ID, user ID or 'all' being worked on
   const [notice, setNotice] = useState(null);     // { tone, text, sub }
-  const [confirm, setConfirm] = useState(null);   // { revoke: row } | { all: n }
+  const [confirm, setConfirm] = useState(null);   // { revoke: row } | { all: n } | { handOff: service key }
   const d = info.data;
 
   const act = async (id, path, body, done) => {
@@ -459,6 +461,20 @@ const KeysPage = ({ sub, go }) => {
         sub: r.failed.slice(0, 5).map(f => `${f.email}: ${f.error}`).join(' ') }
     : { tone: 'success', text: `Made ${plural(r.made, 'key')}. Each person can see theirs once, in the user portal.` }));
 
+  const handOff = k => act(k.id, 'hand-off', { keyId: k.id }, r => ({ tone: 'success',
+    text: `Handed off ${k.name}. ${listOf(r.people)} can show it in the user portal whenever they need it.`,
+    sub: r.oldWorksUntil ? `The old value keeps working until ${timeOf(r.oldWorksUntil)}.` : null }));
+  const serviceColumns = [
+    { key: 'key', title: 'Service key', render: k => <><div className="person">{k.name}</div><div className="key-mask">{k.key}</div></> },
+    { key: 'label', title: 'Label', render: k => <div className="tags breakable">{k.labels.map(l => <Tag key={l.key}>{l.key}: {l.value}</Tag>)}</div> },
+    { key: 'people', title: 'Seen by', render: k => (k.people.length
+        ? <div className="sk-people">{k.people.map(e => <div key={e}>{e}</div>)}{k.unknown.length > 0 && <div className="muted">Not matched: {k.unknown.join(', ')}</div>}</div>
+        : <Tag tone="warning">No one</Tag>) },
+    { key: 'handed', title: 'Value', render: k => (k.sealed ? <Status status="active" label="Handed off" /> : <span className="muted">Not handed off</span>) },
+    { key: 'actions', title: 'Actions', render: k => (
+      <Button size="sm" loading={busy === k.id} disabled={!k.people.length} onClick={() => { setNotice(null); setConfirm({ handOff: k }); }}
+        aria-label={`Hand off ${k.name}`}>Hand off</Button>) },
+  ];
   const keyColumns = [
     { key: 'person', title: 'Person', render: k => <PersonCell p={k.person} /> },
     { key: 'key', title: 'Key', render: k => <><div className="person">{k.name}</div><div className="key-mask">{k.key}</div></> },
@@ -483,7 +499,7 @@ const KeysPage = ({ sub, go }) => {
 
   return (
     <div className="keys">
-      <PageHeader title="Keys" description="Personal API keys in this workspace. When you make or rotate one, its owner sees the new value once, in the user portal. You never see it."
+      <PageHeader title="Keys" description="API keys in this workspace. When you make or rotate one, its owners get the new value in the user portal. You never see it."
         actions={d?.workspace && <WorkspacePicker workspaces={d.workspaces} current={d.workspace} onChange={id => { go('keys', id); setNotice(null); setConfirm(null); }} />} />
       <Loaded state={info} what="the keys" skeleton={<SkeletonLines rows={6} />}>{data => {
         if (!data.workspace) return <Empty title="No workspaces">The key admin account cannot see any AI Gateway workspace.</Empty>;
@@ -517,6 +533,21 @@ const KeysPage = ({ sub, go }) => {
               <Table label="People without a key" columns={waitingColumns} rows={waiting} rowKey="userId" />
             </Section>
           )}
+          <Section title="Service keys" description={data.serviceKeys
+              ? 'Hand one off to rotate it. Its owners can then show the new value in the user portal whenever they need it.'
+              : 'Hand service keys to the people who own them, by a label in each key\'s metadata.'}
+            actions={<Button size="sm" href="/setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>}>
+            {confirm?.handOff && (
+              <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+                <Button size="sm" variant="primary" onClick={() => handOff(confirm.handOff)}>Rotate and hand off</Button></>}>
+                <div>Rotate {confirm.handOff.name} and hand it to {listOf(confirm.handOff.people)}?</div>
+                <div className="alert-sub">The old value works 30 more minutes, so update the services that use it. The new value replaces the key's description in Strata Cloud Manager.</div>
+              </Alert>
+            )}
+            {data.servicesError && <Alert tone="danger">{data.servicesError}</Alert>}
+            {data.serviceKeys && !data.servicesError && <Table label={`Service keys in ${data.workspace.name}`} columns={serviceColumns} rows={data.services} rowKey="id"
+              empty={<Empty title={`No labelled service keys in ${data.workspace.name}`}>Add an owner label to a service key in Strata Cloud Manager.</Empty>} />}
+          </Section>
         </>;
       }}</Loaded>
     </div>

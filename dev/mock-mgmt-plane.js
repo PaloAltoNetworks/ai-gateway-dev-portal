@@ -39,7 +39,9 @@ function seed(orgId) {
       key('k5c6', 'marco-sandbox', 'ws-quant', 'u-marco', 'marco.ruiz@example.com'),
       key('k7d8', 'pipeline-dev', 'ws-data', 'u-sarah', 'sarah.chen@example.com'),
       key('k9e0', 'batch-backfill', 'ws-data', 'u-diane', 'diane.kowalski@example.com', { status: 'exhausted', usage_limits: budget(20) }),
-      key('kaf1', 'etl-service', 'ws-data', null, null, { usage_limits: budget(200) }),
+      // Service keys labelled with an owner in their default metadata: a team name, and an email.
+      key('kaf1', 'etl-service', 'ws-data', null, null, { usage_limits: budget(200), defaults: { metadata: { environment: 'Production', service_owner: 'team-data' }, config_id: null } }),
+      key('ksv2', 'risk-scoring', 'ws-quant', null, null, { defaults: { metadata: { environment: 'Production', service_owner: 'sarah.chen@example.com' }, config_id: null } }),
       // Made in the admin console for an SCM user who is not in the gateway's member list.
       key('kb02', 'tom-console-key', 'ws-quant', 'u-tom', null),
     ],
@@ -123,6 +125,8 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     // Key routes with the type in the path: what works.
     // s.keysDenied: a workspace whose keys SCM refuses to list (no role on its scope).
     ['control', 'GET', /^\/api-keys\/(user|service)$/, (q) => q.get('workspace_id') === s.keysDenied ? 403 : undefined],
+    // s.serviceKeysDenied: a workspace whose service keys SCM refuses to list.
+    ['control', 'GET', /^\/api-keys\/service$/, (q) => q.get('workspace_id') === s.serviceKeysDenied ? 403 : undefined],
     ['control', 'GET', /^\/api-keys\/(user|service)$/, (q, [type]) => page(s.keys.filter(k => k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`), q)],
     ['control', 'POST', /^\/api-keys\/(user|service)$/, (q, [type], body) => {
       const w = ws(q.get('workspace_id'));

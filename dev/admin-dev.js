@@ -30,6 +30,7 @@ Answers for setup (everything is a local stand-in):
   Portal address    http://localhost:3000
   SSO               issuer ${idp.issuer}, client ID ${idp.clientId}, secret ${idp.clientSecret}
   Key admin         client ID ${mock.keyAdmin.clientId}, secret ${mock.keyAdmin.clientSecret}
+  Service keys      metadata key service_owner; team-data, sarah.chen@example.com, diane.kowalski@example.com
 "Try it on this machine" signs you in as ${idp.state.email} through the stub SSO provider.`);
 });
 
@@ -43,6 +44,8 @@ async function finishSetup(base) {
     ['/api/setup/gateway', { url: `${mock.url}/v1`, portalName: 'AI User Portal' }],
     ['/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret }],
     ['/api/setup/keyadmin', mock.keyAdmin],
+    // The mock's service keys name their owners by email and by team-data.
+    ['/api/setup/servicekeys', { metadataKeys: ['service_owner'], owners: { 'team-data': ['sarah.chen@example.com', 'diane.kowalski@example.com'] } }],
     ['/api/setup/done', {}],
   ];
   for (const [p, body] of steps) {

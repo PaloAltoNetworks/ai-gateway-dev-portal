@@ -64,11 +64,15 @@
   /* People */
   .people td .input { min-width: 180px; }
   .people td.email .input { min-width: 200px; }
-  .people .person { color: var(--ink); overflow-wrap: anywhere; }
-  .people .person-sub { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); }
+  .people .person, .sk-preview .person { color: var(--ink); overflow-wrap: anywhere; }
+  .people .person-sub, .sk-preview .person-sub { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); }
   .people .uid { font-family: var(--font-mono); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
   .people .keys-ws { display: block; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); overflow-wrap: anywhere; }
   .people-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .input.area { height: auto; padding: 8px 12px; line-height: 20px; resize: vertical; }
+  .file-btn { cursor: pointer; }
+  .file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sk-people { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
   .people-foot .hint { margin-left: auto; }
   .tcard .input { min-width: 0; }
 
@@ -143,6 +147,7 @@ const STEPS = [
   { key: 'sso', title: 'Sign-in' },
   { key: 'people', title: 'People', optional: true },
   { key: 'keyadmin', title: 'Key admin', optional: true },
+  { key: 'servicekeys', title: 'Service keys', optional: true },
   { key: 'review', title: 'Review' },
 ];
 // Sign-in can wait until the portal goes live; Review and Deploy say so.
@@ -512,8 +517,8 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
       intro="Optional. Make, rotate and revoke people's API keys here instead of in Strata Cloud Manager. Each person sees their new key once, in the user portal."
       actions={<><Back to="people" go={go} />
         {setup.steps.keyadmin && <Button variant="ghost" loading={busy === 'remove'} onClick={remove}>Remove</Button>}
-        {!passed && <Button variant="ghost" onClick={() => go('review')}>Skip</Button>}
-        <CheckButtons passed={passed} busy={busy === 'check'} onCheck={check} onNext={() => go('review')} /></>}>
+        {!passed && <Button variant="ghost" onClick={() => go('servicekeys')}>Skip</Button>}
+        <CheckButtons passed={passed} busy={busy === 'check'} onCheck={check} onNext={() => go('servicekeys')} /></>}>
       {!setup.steps.scm ? (
         <NeedScm go={go}>Set up the service account first. The key admin account must be in the same tenant.</NeedScm>
       ) : (
@@ -547,6 +552,129 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
   );
 };
 
+/* ── Service keys (optional) ────────────────────────────────────────────── */
+// Which service keys each person sees in the user portal: those whose default-metadata label (service_owner,
+// say) names them, by email or by an identifier the list below matches to emails.
+const OWNER_SPLIT = /[\s,;]+/;
+// "identifier, email, email" per line. A first line that names no email is taken as a header and skipped.
+const parseOwners = text => {
+  const owners = {}, errors = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const [id, ...emails] = line.split(OWNER_SPLIT).map(x => x.replace(/^"|"$/g, '').trim()).filter(Boolean);
+    if (!id) return;
+    if (!emails.length) { if (i > 0 || EMAIL_RE.test(id)) errors.push(`Line ${i + 1} has no email address.`); return; }
+    if (i === 0 && !emails.some(e => EMAIL_RE.test(e))) return;
+    const bad = emails.find(e => !EMAIL_RE.test(e));
+    if (bad) return errors.push(`Line ${i + 1}: ${bad} is not an email address.`);
+    const k = id.toLowerCase();
+    owners[k] = [...new Set([...(owners[k] || []), ...emails.map(e => e.toLowerCase())])];
+  });
+  return { owners, errors };
+};
+const ownersText = owners => Object.entries(owners || {}).map(([id, emails]) => [id, ...emails].join(', ')).join('\n');
+
+const ServiceKeysStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.serviceKeys || { metadataKeys: [], owners: {} };
+  const [keys, setKeys] = useState(v.metadataKeys.length ? v.metadataKeys : ['service_owner']);
+  const [mode, setMode] = useState(Object.keys(v.owners).length ? 'map' : 'email');
+  const [list, setList] = useState(ownersText(v.owners));
+  const [busy, setBusy] = useState(null);   // 'preview' | 'save' | 'remove' | null
+  const [preview, setPreview] = useState(null);
+  const [error, setError] = useState(null);
+  const [removed, setRemoved] = useState(false);
+  const parsed = useMemo(() => (mode === 'map' ? parseOwners(list) : { owners: {}, errors: [] }), [mode, list]);
+  const ids = Object.keys(parsed.owners).length, people = new Set(Object.values(parsed.owners).flat()).size;
+  const changed = () => { setPreview(null); setError(null); setRemoved(false); };
+
+  const body = () => {
+    if (!keys.length) { setError('Add at least one metadata key, for example service_owner.'); return null; }
+    if (parsed.errors.length) { setError(parsed.errors[0]); return null; }
+    if (mode === 'map' && !ids) { setError('Add at least one identifier and its email address, or choose Email addresses.'); return null; }
+    return { metadataKeys: keys, owners: parsed.owners };
+  };
+  const run = async (what, path, b) => {
+    setBusy(what); setError(null);
+    const r = await post(path, b);
+    setBusy(null);
+    if (!r.ok) setError(r.error);
+    return r;
+  };
+  const check = async () => { const b = body(); if (b) { const r = await run('preview', '/api/setup/servicekeys/preview', b); if (r.ok) setPreview(r); } };
+  const save = async () => { const b = body(); if (b && (await run('save', '/api/setup/servicekeys', b)).ok) { reload(); go('review'); } };
+  const remove = async () => { if ((await run('remove', '/api/setup/servicekeys', { remove: true })).ok) { setRemoved(true); setPreview(null); reload(); } };
+  const upload = async e => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.size > 1_000_000) return setError('Choose a file under 1 MB.');
+    setList(await f.text()); changed();
+  };
+
+  const columns = [
+    { key: 'name', title: 'Service key', render: k => <><div className="person">{k.name}</div><div className="person-sub">{k.workspace}</div></> },
+    { key: 'label', title: 'Label', render: k => <div className="tags breakable">{k.labels.map(l => <Tag key={l.key}>{l.key}: {l.value}</Tag>)}</div> },
+    { key: 'people', title: 'Seen by', render: k => (
+      <div className="sk-people">
+        {k.people.length ? k.people.map(e => <div key={e}>{e}</div>) : <Tag tone="warning">No one</Tag>}
+        {k.unknown.length > 0 && <div className="muted">Not matched: {k.unknown.join(', ')}</div>}
+      </div>) },
+  ];
+
+  return (
+    <StepFrame title="Service keys" guide={doc('install.html#service-keys')}
+      intro="Optional. Hand service keys to the people who own them. Owners see them in the user portal and can show them whenever they need."
+      actions={<><Back to="keyadmin" go={go} />
+        {setup.steps.servicekeys && <Button variant="ghost" loading={busy === 'remove'} onClick={remove}>Remove</Button>}
+        {!setup.steps.servicekeys && <Button variant="ghost" onClick={() => go('review')}>Skip</Button>}
+        <Button onClick={check} loading={busy === 'preview'} disabled={!setup.steps.scm}>Preview</Button>
+        <Button variant="primary" loading={busy === 'save'} disabled={!setup.steps.scm} onClick={save}>Save and continue</Button></>}>
+      {!setup.steps.scm ? (
+        <NeedScm go={go}>Set up the service account first. It reads the service keys in your workspaces.</NeedScm>
+      ) : (
+        <>
+          <Field label="Metadata keys" help="A service key goes to the people its label names. Add the default metadata keys you use for owners.">
+            <TagInput value={keys} onChange={k => { setKeys(k); changed(); }} placeholder="service_owner" aria-label="Metadata keys" />
+          </Field>
+          <Field label="Labels name owners by">
+            <RadioCards value={mode} onChange={m => { setMode(m); changed(); }} aria-label="Labels name owners by" options={[
+              { value: 'email', title: 'Email address', description: 'For example service_owner: ana@example.com. Several owners can be listed, separated by commas.' },
+              { value: 'map', title: 'Another identifier', description: 'A team name, an employee ID or anything else. Add a list that matches each one to email addresses.' },
+            ]} />
+          </Field>
+          {mode === 'map' && (
+            <Field label="Identifiers and email addresses" help="One line per identifier: the identifier, then one or more email addresses. A CSV file works too. Emails in a label still match on their own.">
+              <div className="stack tight">
+                <textarea className="input mono area" rows={7} value={list} spellCheck={false} aria-label="Identifiers and email addresses"
+                  placeholder={'team-payments, ana@example.com, raj@example.com\nE10442, li.wei@example.com'}
+                  onChange={e => { setList(e.target.value); changed(); }} />
+                <div className="people-foot">
+                  <label className="btn btn-secondary btn-md file-btn"><Icon name="upload" size={16} />Upload a CSV
+                    <input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={upload} className="sr-only" /></label>
+                  <span className="hint">{ids ? `${plural(ids, 'identifier')}, ${plural(people, 'person', 'people')}` : 'No identifiers yet'}</span>
+                </div>
+              </div>
+            </Field>
+          )}
+          {!setup.steps.keyadmin && (
+            <div className="hint">Owners see each key's name and label. To let them show its value, add a key admin, then hand the key off on Keys.</div>
+          )}
+          {preview && (preview.keys.length ? (
+            <div className="stack tight sk-preview">
+              <p className="hint">{plural(preview.keys.length, 'service key')} with {listNames(keys)} {keys.length === 1 ? 'label' : 'labels'}. People see a key only in workspaces they are a member of.</p>
+              <Table label="Service keys" columns={columns} rows={preview.keys} rowKey="id" />
+            </div>
+          ) : (
+            <Alert tone="warning">No service key in your workspaces has a {listNames(keys)} label yet. Add one to a key in Strata Cloud Manager, then preview again.</Alert>
+          ))}
+          {preview?.skipped?.length > 0 && <Alert tone="warning">Could not read {listNames(preview.skipped)}. Check the service account's role.</Alert>}
+          {removed && <Alert tone="success">Removed. Redeploy the user portal so people stop seeing service keys there.</Alert>}
+          {error && <Alert tone="danger">{error}</Alert>}
+        </>
+      )}
+    </StepFrame>
+  );
+};
+
 /* ── Review ─────────────────────────────────────────────────────────────── */
 const ReviewStep = ({ setup, go }) => {
   const [busy, setBusy] = useState(false);
@@ -563,7 +691,7 @@ const ReviewStep = ({ setup, go }) => {
 
   return (
     <StepFrame title="Review" intro={setup.setupDone ? 'Redeploy the user portal after a change.' : 'Finish to get your deploy files.'}
-      actions={<><Back to="keyadmin" go={go} />
+      actions={<><Back to="servicekeys" go={go} />
         {setup.setupDone ? <Button variant="primary" href="/#deploy">Go to Deploy</Button>
           : <Button variant="primary" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}</>}>
       {missing.length > 0 && !setup.setupDone && (
@@ -581,7 +709,7 @@ const ReviewStep = ({ setup, go }) => {
 };
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
-const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, people: PeopleStep, keyadmin: KeyAdminStep, review: ReviewStep };
+const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, people: PeopleStep, keyadmin: KeyAdminStep, servicekeys: ServiceKeysStep, review: ReviewStep };
 
 // Where to land without a hash: the first unfinished required step, or Review.
 const firstStep = s => (s.setupDone ? 'review' : REQUIRED.find(k => !s.steps[k]) || 'review');

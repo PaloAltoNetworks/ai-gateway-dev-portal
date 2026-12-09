@@ -19,7 +19,7 @@ const REPO = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal';
 
 // The admin console links to these anchors, so each page must define them and list them in its sidebar.
 const ANCHORS = {
-  'install.html': ['install', 'service-account', 'gateway', 'sso', 'people', 'key-admin', 'update', 'troubleshooting'],
+  'install.html': ['install', 'service-account', 'gateway', 'sso', 'people', 'key-admin', 'service-keys', 'update', 'troubleshooting'],
   'deploy.html': ['docker', 'kubernetes', 'linux', 'try-locally', 'check', 'scale', 'reference'],
 };
 const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];
@@ -178,7 +178,7 @@ if (sh) {
 const source = ['server.js', 'gateway.js', 'config.js'].map(read).join('\n');
 const startup = source.match(/for \(const v of \[([^\]]+)\]\) if \(!env\[v\]\)/)?.[1].match(/[A-Z_]+/g) || [];
 if (startup.length < 4) fail('server.js', 'could not find the required settings check; update this check');
-const written = ['SESSION_SECRET', 'PUBLIC_URL', 'PORTAL_NAME', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'USER_DIRECTORY'];
+const written = ['SESSION_SECRET', 'PUBLIC_URL', 'PORTAL_NAME', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'USER_DIRECTORY', 'SERVICE_KEY_METADATA', 'SERVICE_KEY_OWNERS'];
 const mustDocument = [...new Set([...startup, ...written])];
 const reference = (html['deploy.html'] || '').split('id="reference"')[1]?.split('</main>')[0] || '';
 for (const v of mustDocument) {

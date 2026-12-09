@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0 · 10 December 2026
+
+Hand service keys to the people who own them. Owners see their service keys in the user portal and can show one whenever they need it.
+
+- **Owners by label.** In setup's new Service keys step, name the default metadata keys that say who owns a service key, such as `service_owner`. A label can hold email addresses, or identifiers such as a team name, with a list that matches each one to emails. Paste the list or upload a CSV. Preview shows every labelled key and who would see it, before you save.
+- **Service keys in the user portal.** On API keys, below their personal keys, each person sees the service keys whose label names them, with the label, limits and status. Nobody else sees them, and a person sees nothing from a workspace they are not in.
+- **Shown as often as needed.** Unlike a personal key, which is shown once, an owner can show a service key's value again and again. Every showing goes to the portal's log, with who, which key and its label.
+- **Hand off from Keys.** With a key admin, Keys lists the labelled service keys and who each reaches. Hand off rotates a key and seals its new value for the user portal, bound to that key. The old value works 30 more minutes, and the console never sees the new one. Each hand-off goes to `audit.log`.
+- Redeploy with the new files from Deploy. They carry `SERVICE_KEY_METADATA` and, for identifiers, `SERVICE_KEY_OWNERS`. Without them, the portal reads no service keys.
+
 ## 1.6.0 · 10 December 2026
 
 Show key shows each key once, as Strata Cloud Manager does with a new key, and the key admin screens say plainly what happens.

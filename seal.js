@@ -29,6 +29,10 @@ export const checkDeliveryKey = raw => { privateKeyOf(raw); return raw; };
 // A short name for the public half: /healthz shows it, so the console can tell the deployed portal has the key.
 export const deliveryFingerprint = raw => crypto.createHash('sha256').update(rawPublic(privateKeyOf(raw))).digest('hex').slice(0, 16);
 
+// A service key belongs to no one person: its value is bound to the key itself, so a sealed value copied
+// onto another key does not open, and the portal decides who may see it from the key's owner label.
+export const serviceSeal = (workspaceId, keyId) => ({ workspaceId, userId: `service:${keyId}` });
+
 // who = { workspaceId, userId }. Returns the text for the key's description.
 export function sealForDescription(secret, deliveryKey, who) {
   const eph = crypto.generateKeyPairSync('x25519');

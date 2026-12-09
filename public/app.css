@@ -468,6 +468,7 @@ input + .num-affix { padding: 0 10px 0 0; }
 .section { margin-top: var(--space-7); }
 .section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
 .section-head > div { flex: 1 1 280px; min-width: 0; }
+.section-head > .page-header-actions { flex: none; }
 .section-head h2 { font-size: var(--text-lg); line-height: var(--lh-lg); }
 .section-desc { margin-top: var(--space-1); font-size: 15px; line-height: 24px; color: var(--ink-2); }
 
@@ -486,6 +487,8 @@ input + .num-affix { padding: 0 10px 0 0; }
 .tag-warning { background: var(--warning-soft); color: var(--warning); }
 .tag-danger { background: var(--danger-soft); color: var(--danger); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags.breakable { min-width: 0; }
+.tags.breakable .tag { height: auto; min-height: 22px; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--text-sm); white-space: nowrap; }
 .status-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .status-success .status-dot { background: var(--success); }

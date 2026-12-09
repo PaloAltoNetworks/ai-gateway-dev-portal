@@ -14,8 +14,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp, compilePage, newNonce, SIGN_IN_NOTICES } from './server.js';
-import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES } from './gateway.js';
-import { newDeliveryKey, deliveryFingerprint, sealForDescription } from './seal.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels } from './gateway.js';
+import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
   text, httpsUrl, origin, isEmail, isUserId,
@@ -40,7 +40,7 @@ const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 
 // Only the newest printed link works, and only once.
 const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
-const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin' };
+const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin', servicekeys: 'Service keys' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
 const REQUIRED_STEPS = ['scm', 'gateway'];
 // Where a deployed portal can record which key values it has shown, so each is shown once across restarts and replicas.
@@ -234,7 +234,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const g = gateway();
     // One workspace the service account cannot read must not hide the others.
     const [keys, synced] = await Promise.all([
-      Promise.allSettled(workspaces.map(w => within(g.listKeys(w, 'all'), 20))),
+      Promise.allSettled(workspaces.map(w => within(g.listKeys(w, 'users'), 20))),
       Promise.allSettled(workspaces.map(w => within(g.members(w.id), 20))),
     ]);
     const byUser = new Map(), skipped = new Set();
@@ -325,6 +325,62 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true, workspaces, redeploy: fresh };
   }
 
+  /* ── Service keys (optional): which service keys each person sees, by a label in the key's default metadata ── */
+  // metadataKeys: the labels to read (service_owner, say). owners: identifier → emails, for values that are
+  // not email addresses (a team name, an employee number). An email in a value needs no entry.
+  const IDENTIFIER = /^[^\s'",;]{1,200}$/;
+  function serviceKeySettings(b) {
+    const keys = Array.isArray(b.metadataKeys) ? b.metadataKeys.map(k => String(k).trim()).filter(Boolean) : [];
+    if (!keys.length) fail('Add at least one metadata key, for example service_owner.');
+    if (keys.length > 10) fail('Use up to 10 metadata keys.');
+    const bad = keys.find(k => !METADATA_KEY.test(k));
+    if (bad) fail(`${bad.slice(0, 64)} is not a metadata key. Use letters, numbers, dots, dashes and underscores.`);
+    const src = b.owners ?? {};
+    if (typeof src !== 'object' || Array.isArray(src)) fail('The list must map identifiers to email addresses.');
+    if (Object.keys(src).length > 5000) fail('The list can hold up to 5000 identifiers.');
+    const owners = {};
+    for (const [rawId, rawEmails] of Object.entries(src)) {
+      const id = String(rawId).trim().toLowerCase();
+      if (!IDENTIFIER.test(id)) fail(`${id.slice(0, 100) || 'An empty identifier'} cannot be used. Identifiers cannot contain spaces, commas, semicolons or quotes.`);
+      const emails = [].concat(rawEmails).map(e => String(e).trim().toLowerCase()).filter(Boolean);
+      if (!emails.length) fail(`${id} has no email address.`);
+      const notEmail = emails.find(e => !isEmail(e));
+      if (notEmail) fail(`${notEmail.slice(0, 100)}, for ${id}, is not an email address.`);
+      owners[id] = [...new Set([...(owners[id] || []), ...emails])];
+    }
+    return { metadataKeys: [...new Set(keys)], owners };
+  }
+  // Every service key the settings hand to someone, in every workspace the service account can read, with the
+  // people each one reaches. Run on settings not yet saved, so the admin sees what Save would do.
+  async function previewServiceKeys(b) {
+    needScm();
+    const settings = serviceKeySettings(b);
+    const workspaces = await listWorkspaces();
+    const g = gateway();
+    const found = await Promise.allSettled(workspaces.map(w => within(g.labelledServiceKeys(w, settings), 20)));
+    const keys = [], skipped = [];
+    workspaces.forEach((w, i) => {
+      if (found[i].status === 'rejected') return skipped.push(w.name);
+      for (const k of found[i].value) keys.push({ id: k.id, name: k.name, workspace: w.name, labels: k.labels,
+        people: [...new Set(k.labels.flatMap(l => l.emails))].sort(), unknown: [...new Set(k.labels.flatMap(l => l.unknown))] });
+    });
+    keys.sort((a, b) => a.workspace.localeCompare(b.workspace) || a.name.localeCompare(b.name));
+    return { keys, skipped, workspaces: workspaces.length };
+  }
+  function setupServiceKeys(b) {
+    const next = draft();
+    if (b.remove === true) {
+      next.serviceKeys = emptyConfig().serviceKeys;
+      delete next.steps.servicekeys;
+      save(next);
+      return { ok: true, removed: true };
+    }
+    next.serviceKeys = serviceKeySettings(b);
+    next.steps.servicekeys = now();
+    save(next);
+    return { ok: true, serviceKeys: next.serviceKeys };
+  }
+
   /* ── Keys: people's user keys, with the key admin account. The console never shows a key's value: a new
      value is sealed to the user portal's delivery key, and only the person it belongs to sees it there. ── */
   const auditFile = () => path.join(path.dirname(configPath), 'audit.log');
@@ -353,7 +409,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // people added in setup's People step, and anyone who already holds a user key there.
   async function keyPeople(w) {
     const g = keyAdmin();
-    const [synced, keys] = await Promise.all([within(g.members(w.id), 20), within(g.listKeys(w, 'all'), 20)]);
+    const [synced, keys] = await Promise.all([within(g.members(w.id), 20), within(g.listKeys(w, 'users'), 20)]);
     const byId = new Map();
     const person = id => byId.get(id) || byId.set(id, { userId: id, email: null, name: null, source: 'unknown', keys: [] }).get(id);
     for (const m of synced) {
@@ -373,10 +429,23 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const last = cfg.deploy.lastCheck;
     return last?.delivery === deliveryFingerprint(cfg.portal.deliveryKey) && LASTING.includes(last?.reveals) ? 'deployed' : 'not_deployed';
   };
+  // The workspace's service keys with an owner label, and who each reaches. Empty until Service keys is set up.
+  async function keyServices(w) {
+    if (!cfg.serviceKeys.metadataKeys.length) return [];
+    return (await within(keyAdmin().labelledServiceKeys(w, cfg.serviceKeys), 20)).map(k => ({
+      id: k.id, name: k.name, key: k.key, status: k.status, created_at: k.created_at, expires_at: k.expires_at,
+      last_rotated_at: k.last_rotated_at, sealed: k.sealed, labels: k.labels.map(({ key, value }) => ({ key, value })),
+      people: [...new Set(k.labels.flatMap(l => l.emails))].sort(), unknown: [...new Set(k.labels.flatMap(l => l.unknown))],
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  }
   async function keysInfo(q) {
     const workspaces = await listWorkspaces(keyAdmin(), 'Superuser');
     const w = workspaces.find(x => x.id === q.get('workspace')) || workspaces[0] || null;
-    return { workspaces, workspace: w, people: w ? await keyPeople(w) : [], delivery: deliveryState() };
+    // A service key list SCM refuses does not hide people's keys; the section says what went wrong instead.
+    let servicesError = null;
+    const [people, services] = w ? await Promise.all([keyPeople(w),
+      keyServices(w).catch(err => { servicesError = keyError(err, 'list the service keys'); return []; })]) : [[], []];
+    return { workspaces, workspace: w, people, services, servicesError, serviceKeys: cfg.serviceKeys.metadataKeys.length > 0, delivery: deliveryState() };
   }
 
   // A person may get a new key only when the console can name them in that workspace.
@@ -420,7 +489,33 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!k?.user_id || k.workspace_id && k.workspace_id !== w.id) fail('This is not a personal key in this workspace.');
     return k;
   };
+  // The key, checked to be a service key in this workspace that names its owners, before anything changes.
+  const handedKey = async (w, keyId) => {
+    if (typeof keyId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(keyId)) fail('Choose a key.');
+    const k = await keyAdmin().serviceKeys.get(w.id, keyId);
+    if (!k || k.user_id || k.workspace_id && k.workspace_id !== w.id) fail('This is not a service key in this workspace.');
+    const people = serviceKeyLabels(k.defaults?.metadata, cfg.serviceKeys).flatMap(l => l.emails);
+    if (!people.length) fail(`No one could see this key in the user portal. Give it a ${cfg.serviceKeys.metadataKeys.join(' or ')} label in Strata Cloud Manager that names its owners.`);
+    return { ...k, people: [...new Set(people)] };
+  };
   const keysApi = {
+    // A new value for a service key, sealed into its description for the user portal, where each of its
+    // owners can show it whenever they need it. The old value works 30 more minutes.
+    handOff: keyAction('servicekey.rotate', 'rotate the key', async (w, b) => {
+      if (!cfg.serviceKeys.metadataKeys.length) fail('Set up Service keys in Settings first.');
+      const k = await handedKey(w, b.keyId);
+      const g = keyAdmin();
+      const r = await g.serviceKeys.rotate(w.id, k.id);
+      try {
+        await g.serviceKeys.update(w.id, k.id, { description: sealForDescription(r.key, cfg.portal.deliveryKey, serviceSeal(w.id, k.id)) });
+      } catch (err) {
+        audit('servicekey.rotate', { outcome: 'partial', ws: w.id, key_id: k.id, reason: 'not_delivered' });
+        const until = r.key_transition_expires_at ? new Date(r.key_transition_expires_at).toISOString().slice(11, 16) + ' UTC' : 'in 30 minutes';
+        fail(`The key was rotated, but its new value could not be handed off. The old value works until ${until}. Rotate again after that.`);
+      }
+      audit('servicekey.rotate', { outcome: 'ok', ws: w.id, key_id: k.id, people: k.people });
+      return { oldWorksUntil: r.key_transition_expires_at || null, people: k.people };
+    }),
     create: keyAction('key.create', 'make the key', async (w, b) => {
       const name = text(b.name, 'Key name', { max: 60 });
       if (!KEY_NAME.test(name)) fail('Name the key with up to 60 letters, numbers, spaces, dots, dashes or underscores.');
@@ -483,6 +578,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim },
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
+      serviceKeys: cfg.serviceKeys,
     },
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
@@ -697,6 +793,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'GET /api/setup/people': () => people(),
       'POST /api/setup/people': () => setupPeople(body),
       'POST /api/setup/keyadmin': () => setupKeyAdmin(body),
+      'POST /api/setup/servicekeys': () => setupServiceKeys(body),
+      'POST /api/setup/servicekeys/preview': () => previewServiceKeys(body),
       'POST /api/setup/done': () => finishSetup(),
     }[route];
     if (setup) return json(res, 200, await setup());
@@ -717,6 +815,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/rotate': () => keysApi.rotate(body),
       'POST /api/keys/expire': () => keysApi.expire(body),
       'POST /api/keys/revoke': () => keysApi.revoke(body),
+      'POST /api/keys/hand-off': () => keysApi.handOff(body),
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });

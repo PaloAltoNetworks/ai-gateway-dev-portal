@@ -241,9 +241,9 @@ const KeyName = ({ k, onShow }) => <>
     {k.sealed && onShow && <button type="button" className="link-btn" onClick={() => onShow(k)} aria-label={`Show the key ${k.name}`}>Show key</button>}</div>
 </>;
 
-// POST from the page; the portal checks it comes from its own address.
-const reveal = async (ws, k) => {
-  const r = await fetch(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
+// POST from the page; the portal checks it comes from its own address. kind: keys | service-keys.
+const reveal = async (ws, k, kind = 'keys') => {
+  const r = await fetch(`/api/w/${ws.id}/${kind}/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
   if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
@@ -298,6 +298,47 @@ const keyColumns = onShow => [
   { key: 'status', title: 'Status', render: k => <Status status={k.status} /> },
 ];
 
+// A service key handed to the person (its owner label names them, or their team). Its value can be shown as
+// often as they need, so Show key opens it straight away and Hide puts it away.
+const labelText = l => `${l.key}: ${l.value}`;
+const ShowService = ({ ws, open, setOpen }) => {
+  if (!open) return null;
+  const { k } = open;
+  if (open.step === 'failed') return <Alert tone="danger" action={<Button size="sm" onClick={() => setOpen(null)}>Close</Button>}>{open.error}</Alert>;
+  if (open.step === 'busy') return <Alert title={k.name}><Spinner /> Opening the key</Alert>;
+  return (
+    <Alert title={k.name} action={<Button size="sm" onClick={() => setOpen(null)}>Hide</Button>}>
+      <CopyField value={open.secret} aria-label={`The key ${k.name}`} />
+    </Alert>
+  );
+};
+const serviceColumns = onShow => [
+  { key: 'name', title: 'Name', render: k => <KeyName k={{ ...k, sealed: k.showable }} onShow={onShow} /> },
+  { key: 'label', title: 'Owner', render: k => <div className="tags breakable">{k.labels.map(l => <Tag key={l.key}>{labelText(l)}</Tag>)}</div> },
+  ...keyColumns().slice(1),
+];
+
+const ServiceKeys = ({ ws }) => {
+  const keys = useApi(`/api/w/${ws.id}/service-keys`);
+  const [open, setOpen] = useState(null);
+  const show = async k => {
+    setOpen({ k, step: 'busy' });
+    try { setOpen({ k, step: 'shown', secret: await reveal(ws, k, 'service-keys') }); } catch (err) { setOpen({ k, step: 'failed', error: err.message }); }
+  };
+  // Shown only to people with a service key here, so everyone else sees one list, as before.
+  if (!keys.error && !keys.data?.length) return null;
+  return (
+    <Section title="Service keys" description="Keys for the services you own. Show one whenever you need it.">
+      <div className="stack">
+        <ShowService ws={ws} open={open} setOpen={setOpen} />
+        <Loaded state={keys} what="service keys" skeleton={<SkeletonTable rows={2} cols={6} />}>{data => (
+          <Table label="Service keys" columns={serviceColumns(show)} rows={data} rowKey="id" />
+        )}</Loaded>
+      </div>
+    </Section>
+  );
+};
+
 const ApiKeysPage = ({ ws, me }) => {
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const [open, setOpen] = useState(null);
@@ -310,6 +351,7 @@ const ApiKeysPage = ({ ws, me }) => {
         <Table label="API keys" columns={keyColumns(k => setOpen({ k, step: 'ask' }))} rows={data} rowKey="id"
           empty={<Empty title={`No keys in ${ws.name}`}>Ask your admin for one.</Empty>} />
       )}</Loaded>
+      {me.config.serviceKeys && <ServiceKeys key={ws.id} ws={ws} />}
     </div>
   </>;
 };

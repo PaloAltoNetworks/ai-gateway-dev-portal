@@ -40,6 +40,7 @@ test('the allowlist admits exactly the portal\'s reads', () => {
     ['GET', 'workspace', '/workspaces', ['limit', 'offset']],
     ['GET', 'control', '/workspaces/ws-data', ['workspace_id']],
     ['GET', 'control', '/api-keys/user', ['workspace_id', 'page_size', 'current_page']],
+    ['GET', 'control', '/api-keys/service', ['workspace_id', 'page_size', 'current_page']],
     ['GET', 'control', '/providers', ['workspace_id']],
     ['GET', 'control', '/providers/models', ['workspace_id']],
     ['GET', 'control', '/mcp-servers', ['workspace_id']],
@@ -48,7 +49,8 @@ test('the allowlist admits exactly the portal\'s reads', () => {
   ];
   for (const [m, plane, path, keys] of ok) assert.ok(allowedCall(m, plane, path, keys), `${m} ${plane} ${path}`);
   const refused = [
-    ['GET', 'control', '/api-keys/service', ['workspace_id']], ['POST', 'control', '/api-keys/service'], ['PUT', 'control', '/api-keys/user'], ['DELETE', 'control', '/api-keys/user'],
+    ['POST', 'control', '/api-keys/service'], ['PUT', 'control', '/api-keys/user'], ['DELETE', 'control', '/api-keys/user'],
+    ['GET', 'control', '/api-keys/service/k1'], ['PUT', 'control', '/api-keys/service/k1'], ['POST', 'control', '/api-keys/service/k1/rotate'],
     ['POST', 'control', '/api-keys/user/k1/rotate'], ['GET', 'control', '/api-keys'], ['GET', 'control', '/api-keys/user/k1'],
     ['GET', 'control', '/iam/v1/access_policies'], ['GET', 'control', '/admin/users'], ['GET', 'control', '/configs'],
     ['GET', 'control', '/integrations'], ['GET', 'control', '/integrations/anthropic/models'],
@@ -75,7 +77,7 @@ test('whatever a signed-in person sends, only allowlisted calls reach the manage
   const hostile = ['ws-data', '..', '..%2F..%2Fapi-keys%2Fservice', '%2E%2E', 'ws-data%2F..%2F..', 'ws-data%3Fx%3D1',
     'a'.repeat(300), '%00', 'ws-data%23', '__proto__', 'constructor', "'%20OR%201=1"];
   const paths = ['/', '/api/me', '/auth/login', '/healthz', '/api/admin/keys', '/api/w/ws-data/keys?scope=all',
-    ...hostile.flatMap(id => ['overview', 'keys', 'catalog', 'logs', 'api-keys/service', 'rotate'].map(p => `/api/w/${id}/${p}`))];
+    ...hostile.flatMap(id => ['overview', 'keys', 'service-keys', 'catalog', 'logs', 'api-keys/service', 'rotate'].map(p => `/api/w/${id}/${p}`))];
   const bodies = [];
   for (const path of paths) {
     for (const method of ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']) {
@@ -119,17 +121,15 @@ test('the route lists are exactly these', () => {
   const portal = [
     'GET workspace ^\\/workspaces$ limit,offset',
     'GET control ^\\/workspaces\\/[A-Za-z0-9_-]{1,128}$ workspace_id',
-    'GET control ^\\/api-keys\\/user$ workspace_id,page_size,current_page',
+    'GET control ^\\/api-keys\\/(user|service)$ workspace_id,page_size,current_page',
     'GET control ^\\/(providers|providers\\/models|mcp-servers)$ workspace_id,page_size,current_page',
     'GET control ^\\/logs$ workspace_id,timeOfGenerationMin,timeOfGenerationMax',
     'GET control ^\\/dp-members$ workspace_id,search,page_size,current_page',
   ];
   assert.deepEqual(show(PORTAL_ROUTES), portal);
   assert.equal(READ_ROUTES, PORTAL_ROUTES);
-  assert.deepEqual(show(CONSOLE_ROUTES), [...portal, 'GET control ^\\/api-keys\\/service$ workspace_id,page_size,current_page']);
-  // The console's extra read is refused to the portal.
-  assert.equal(allowedCall('GET', 'control', '/api-keys/service', ['workspace_id']), null);
-  assert.ok(allowedCall('GET', 'control', '/api-keys/service', ['workspace_id'], false, CONSOLE_ROUTES));
+  // The portal reads service keys too, to list the ones handed to each person; the console reads the same.
+  assert.equal(CONSOLE_ROUTES, PORTAL_ROUTES);
 });
 
 test('a workspace ID from upstream that would change the path is never called', async () => {

@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
-import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId } from './seal.js';
+import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
 import { createRevealLog } from './reveals.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
@@ -100,6 +100,8 @@ export function createApp(env = process.env, opts = {}) {
       portalName: env.PORTAL_NAME || 'AI User Portal',
       gatewayUrl: trim(env.GATEWAY_URL),
       docsUrl: env.DOCS_URL || null,
+      // Whether the admin hands service keys to people (SERVICE_KEY_METADATA), so the page lists them.
+      serviceKeys: gw.serviceKeySettings.metadataKeys.length > 0,
     },
   };
   const userPage = userPageNamed(cfg.userUi.portalName);
@@ -315,9 +317,10 @@ export function createApp(env = process.env, opts = {}) {
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
-    // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus one POST:
-    // showing a key's value, which can happen once. Nothing else is left to forge cross-site.
-    const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/keys\/([A-Za-z0-9_-]{1,128})\/reveal$/);
+    // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus POST to show
+    // a key's value: a user key once, a service key handed to the person as often as they need it. Nothing
+    // else is left to forge cross-site.
+    const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/(keys|service-keys)\/([A-Za-z0-9_-]{1,128})\/reveal$/);
     if (req.method !== 'GET' && !reveal) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
@@ -326,7 +329,7 @@ export function createApp(env = process.env, opts = {}) {
     if (reveal) {
       const site = req.headers['sec-fetch-site'];
       if (req.headers.origin !== new URL(cfg.publicUrl).origin || (site && site !== 'same-origin')) return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
-      return revealApi(res, session, reveal[0], reveal[1]);
+      return revealApi(res, session, ...reveal);
     }
     return userApi(res, p, session);
   }
@@ -336,7 +339,7 @@ export function createApp(env = process.env, opts = {}) {
 
   /* The person's own workspaces, usage and keys. No admin data or flags. */
   async function userApi(res, p, session) {
-    const m = p === '/api/me' ? null : match(p, /^\/api\/w\/([^/]+)\/(overview|keys|catalog)$/);
+    const m = p === '/api/me' ? null : match(p, /^\/api\/w\/([^/]+)\/(overview|keys|service-keys|catalog)$/);
     // A page loaded before 1.6.0 asks for a value with GET; it can be shown only once now, from a fresh page.
     if (/^\/api\/w\/[^/]+\/keys\/[^/]+\/secret$/.test(p)) return json(res, 409, { error: 'Reload the page to show this key.', code: 'RELOAD' });
     if (p !== '/api/me' && !m) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });   // before any management call
@@ -352,6 +355,7 @@ export function createApp(env = process.env, opts = {}) {
     if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
     if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user)));
     if (m[1] === 'keys') return json(res, 200, await ownKeys(ws));
+    if (m[1] === 'service-keys') return json(res, 200, await handedKeys(ws, user));
     return json(res, 200, await gw.catalog(ws));
   }
 
@@ -366,11 +370,43 @@ export function createApp(env = process.env, opts = {}) {
     return keys.map(({ sealId: seal, ...k }) => ({ ...k, sealed: !!(seal && shown && !shown.has(`${ws.id}/${k.id}/${seal}`)) }));
   }
 
-  async function revealApi(res, session, wsId, keyId) {
+  // The service keys handed to this person: those whose owner label names their email, or an identifier the
+  // admin maps to it. showable: its value is sealed for this portal, so Show key can open it.
+  const ownsKey = (labels, email) => labels.some(l => l.emails.includes(email));
+  async function handedKeys(ws, user) {
+    const email = user.email.toLowerCase();
+    return (await gw.labelledServiceKeys(ws)).filter(k => ownsKey(k.labels, email)).map(({ sealId: _s, sealed, user_id: _u, owner: _o, labels, ...k }) => ({
+      ...k, labels: labels.map(({ key, value }) => ({ key, value })), showable: !!(deliveryKey && sealed),
+    }));
+  }
+
+  async function revealApi(res, session, wsId, kind, keyId) {
     const user = await loadUser(session);
     const ws = user.workspaces.find(w => w.id === wsId);
     if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
-    return revealKey(res, user, ws, keyId);
+    return kind === 'keys' ? revealKey(res, user, ws, keyId) : revealServiceKey(res, user, ws, keyId);
+  }
+
+  const noStore = (res, secret) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ secret }));
+  };
+
+  /* A service key handed to this person: its value, sealed in the key's description when the admin console
+     rotated it. Shown as often as they need, like a shared secret in a vault; every showing is logged. */
+  async function revealServiceKey(res, user, ws, keyId) {
+    const log = (outcome, extra) => audit('servicekey.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId, ...extra });
+    if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.', code: 'RATE_LIMITED' }); }
+    const k = await gw.sealedServiceKey(ws, keyId);
+    if (!k || !ownsKey(k.labels, user.email.toLowerCase())) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
+    if (!deliveryKey) {
+      log('delivery_off');
+      return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
+    }
+    const secret = openSealed(k.description, deliveryKey, serviceSeal(ws.id, keyId));
+    if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to hand it off from the admin console.', code: 'NOT_SEALED' }); }
+    log('ok', { labels: k.labels.map(l => `${l.key}=${l.value}`) });
+    noStore(res, secret);
   }
 
   /* A key the admin console made or rotated for this person: its value, sealed in the key's description, shown once. */
@@ -389,11 +425,11 @@ export function createApp(env = process.env, opts = {}) {
     if (!own) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
       log('delivery_off');
-      return json(res, 409, { error: 'This portal cannot show new keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
+      return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
     }
     if (!reveals) {
       log('reveals_off');
-      return json(res, 409, { error: 'This portal cannot show new keys yet. Ask your admin to deploy its latest files.', code: 'REVEALS_OFF' });
+      return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'REVEALS_OFF' });
     }
     const secret = openSealed(own.description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
     if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'NOT_SEALED' }); }
@@ -411,8 +447,7 @@ export function createApp(env = process.env, opts = {}) {
     revealsOk = true;
     if (!first) { log('already_shown'); return json(res, 410, { error: 'This key was already shown. If you did not keep it, ask your admin to rotate it.', code: 'ALREADY_SHOWN' }); }
     log('ok');
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ secret }));
+    noStore(res, secret);
   }
 
   const server = http.createServer((req, res) => handle(req, res).catch(err => {
