@@ -61,14 +61,6 @@
   .before b { font-weight: var(--weight-medium); color: var(--ink); }
 
 
-  /* Workspace access: one row per workspace */
-  .ws-list { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-  .ws-row { display: flex; flex-direction: column; gap: var(--space-2); padding: 14px; }
-  .ws-row + .ws-row { border-top: 1px solid var(--line); }
-  .ws-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; }
-  .ws-name { min-width: 0; font-weight: var(--weight-medium); color: var(--ink); overflow-wrap: anywhere; }
-  .ws-summary { color: var(--ink-2); }
-
   /* People */
   .people td .input { min-width: 180px; }
   .people td.email .input { min-width: 200px; }
@@ -149,13 +141,12 @@ const STEPS = [
   { key: 'scm', title: 'Service account' },
   { key: 'gateway', title: 'Gateway' },
   { key: 'sso', title: 'Sign-in' },
-  { key: 'access', title: 'Workspace access' },
   { key: 'people', title: 'People', optional: true },
   { key: 'keyadmin', title: 'Key admin', optional: true },
   { key: 'review', title: 'Review' },
 ];
 // Sign-in can wait until the portal goes live; Review and Deploy say so.
-const REQUIRED = ['scm', 'gateway', 'access'];
+const REQUIRED = ['scm', 'gateway'];
 const SCM_ACCESS = 'https://stratacloudmanager.paloaltonetworks.com/settings/iam/access';
 const ext = { target: '_blank', rel: 'noopener noreferrer' };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -323,7 +314,7 @@ const parseOrigin = s => {
 const SsoStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.sso || {}, pv = setup.values.portal || {};
   const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || '', clientId: v.clientId || '', clientSecret: '',
-    groupsClaim: v.groupsClaim || 'groups', emailClaim: v.emailClaim || 'email' };
+    emailClaim: v.emailClaim || 'email' };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -339,7 +330,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
     const r = await post('/api/setup/sso', { publicUrl: origin.origin, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
-      clientSecret: f.clientSecret, groupsClaim: f.groupsClaim.trim() || 'groups', emailClaim: f.emailClaim.trim() || 'email' });
+      clientSecret: f.clientSecret, emailClaim: f.emailClaim.trim() || 'email' });
     setBusy(false);
     setResult(r);
     if (r.ok) { setF(p => ({ ...p, publicUrl: origin.origin, clientSecret: '' })); reload(); }
@@ -349,8 +340,8 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     <StepFrame title="Sign-in" guide={doc('install.html#sso')}
       intro="Developers sign in with your identity provider over OpenID Connect."
       actions={<><Back to="gateway" go={go} />
-        {!passed && <Button variant="ghost" onClick={() => go('access')}>Skip for now</Button>}
-        <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('access')} /></>}>
+        {!passed && <Button variant="ghost" onClick={() => go('people')}>Skip for now</Button>}
+        <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('people')} /></>}>
       <Field label="User portal address" help="Where developers will open it. Scheme and host only.">
         <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
       </Field>
@@ -360,7 +351,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
         <>Allow this redirect URI:
           {origin?.redirectUri ? <CopyField value={origin.redirectUri} aria-label="Redirect URI" />
             : <div className="before-sub muted">Enter the address above to see it.</div>}</>,
-        <>Allow <Code>openid</Code>, <Code>email</Code> and <Code>profile</Code>, and send a groups claim.</>,
+        <>Allow <Code>openid</Code>, <Code>email</Code> and <Code>profile</Code>, and mark people's email addresses as verified.</>,
       ]} />
       <Field label="Issuer URL">
         <Input value={f.issuer} onChange={set('issuer')} placeholder="https://login.example.com" />
@@ -370,9 +361,6 @@ const SsoStep = ({ setup, reload, go, doc }) => {
       </Field>
       <Field label="Client secret" help={v.hasSecret ? 'Leave empty to keep the saved secret.' : null}>
         <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={v.hasSecret ? 'Saved' : ''} />
-      </Field>
-      <Field label="Groups claim" help="The ID token claim that lists a person's groups.">
-        <Input value={f.groupsClaim} onChange={set('groupsClaim')} width={200} />
       </Field>
       <Field label="Email claim" help="The ID token claim with a person's email. Microsoft Entra ID may need preferred_username.">
         <Input value={f.emailClaim} onChange={set('emailClaim')} width={200} />
@@ -384,91 +372,6 @@ const SsoStep = ({ setup, reload, go, doc }) => {
         </Alert>
       )}
       <Failed result={result} />
-    </StepFrame>
-  );
-};
-
-/* ── Workspace access ───────────────────────────────────────────────────── */
-const AccessStep = ({ setup, reload, go, doc }) => {
-  const v = setup.values.access || {};
-  const wsState = useApi(setup.steps.scm ? '/api/setup/workspaces' : null);
-  const [mode, setMode] = useState(v.mode || 'everyone');
-  const [groups, setGroups] = useState(v.workspaceGroups || {});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const workspaces = wsState.data?.workspaces || [];
-
-  const everyone = id => (groups[id] || []).includes('*');
-  // Groups already typed for any workspace, offered as suggestions for the others.
-  const known = useMemo(() => [...new Set(Object.values(groups).flat().filter(g => g && g !== '*'))], [groups]);
-  const setFor = (id, list) => { setGroups(g => ({ ...g, [id]: list })); setError(null); };
-
-  const save = async () => {
-    const out = {};
-    for (const w of workspaces) {
-      const list = [...new Set((groups[w.id] || []).map(s => String(s).trim()).filter(Boolean))];
-      if (list.length) out[w.id] = list.includes('*') ? ['*'] : list;
-    }
-    if (mode === 'groups') {
-      const bad = Object.values(out).flat().find(g => /["'\n\r]/.test(g));
-      if (bad) return setError(`The group name ${bad} contains a quote or a line break.`);
-      if (!Object.keys(out).length) return setError('Give at least one workspace a group, or choose Everyone for it.');
-    }
-    setBusy(true);
-    const r = await post('/api/setup/access', { mode, workspaceGroups: out });
-    setBusy(false);
-    if (!r.ok) return setError(r.error);
-    reload();
-    go('people');
-  };
-
-  return (
-    <StepFrame title="Workspace access" guide={doc('install.html#access')}
-      intro="Choose which workspaces developers see."
-      actions={<><Back to="sso" go={go} />
-        <Button variant="primary" loading={busy} disabled={!setup.steps.scm || (mode === 'groups' && !wsState.data)} onClick={save}>Save and continue</Button></>}>
-      {!setup.steps.scm ? (
-        <NeedScm go={go}>Set up the service account first. It lists your workspaces.</NeedScm>
-      ) : (
-        <>
-          <RadioCards aria-label="Who sees which workspace" value={mode} onChange={m => { setMode(m); setError(null); }} options={[
-            { value: 'everyone', title: 'Everyone sees every workspace', description: 'No group rules.' },
-            { value: 'groups', title: 'Groups per workspace', description: 'People see a workspace when they are in one of its groups.' },
-          ]} />
-          {mode === 'groups' && (wsState.error ? (
-            <Alert tone="danger" action={<Button size="sm" onClick={wsState.reload}>Try again</Button>}>{wsState.error.message}</Alert>
-          ) : !wsState.data ? (
-            <div className="stack tight" aria-busy="true" aria-label="Loading"><Skeleton h={64} r={10} /><Skeleton h={64} r={10} /></div>
-          ) : !workspaces.length ? (
-            <Alert tone="warning">The service account cannot reach any workspace. Give it a role, then come back.</Alert>
-          ) : (
-            <div className="stack tight">
-              <div className="hint">Names must match the <Code>{setup.values.sso?.groupsClaim || 'groups'}</Code> claim. A workspace with no groups is hidden.</div>
-              <div className="ws-list">
-                {workspaces.map(w => {
-                  const all = everyone(w.id), list = (groups[w.id] || []).filter(g => g !== '*');
-                  return (
-                    <div key={w.id} className="ws-row">
-                      <div className="ws-head">
-                        <span className="ws-name">{w.name}</span>
-                        <Checkbox checked={all} onChange={on => setFor(w.id, on ? ['*'] : [])}>Everyone</Checkbox>
-                      </div>
-                      <TagInput value={all ? [] : list} disabled={all} suggestions={known} aria-label={`Groups for ${w.name}`}
-                        placeholder={all ? 'Everyone sees it' : 'Type a group, then Enter'} onChange={vals => setFor(w.id, vals)} />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          {mode === 'everyone' && wsState.data && (
-            <p className="ws-summary">
-              {workspaces.length ? `Shows ${plural(workspaces.length, 'workspace')}: ${workspaces.map(w => w.name).join(', ')}.` : 'No workspaces yet.'}
-            </p>
-          )}
-          {error && <Alert tone="danger">{error}</Alert>}
-        </>
-      )}
     </StepFrame>
   );
 };
@@ -536,7 +439,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   return (
     <StepFrame title="People" guide={doc('install.html#people')}
       intro="Developers synced from your directory are found by their email. Add anyone else here."
-      actions={<><Back to="access" go={go} /><Button variant="ghost" onClick={() => go('keyadmin')}>Skip</Button>
+      actions={<><Back to="sso" go={go} /><Button variant="ghost" onClick={() => go('keyadmin')}>Skip</Button>
         <Button variant="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue</Button></>}>
       {!setup.steps.scm ? (
         <NeedScm go={go}>Set up the service account first. It finds the people in your workspaces.</NeedScm>
@@ -549,7 +452,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
           {none.length > 0 && (
             <Alert tone="warning" action={<Button size="sm" onClick={() => { setRows(null); people.reload(); }}>Check again</Button>}>
               <div>No one is synced from your directory into {listNames(none)}.</div>
-              <div className="alert-sub">Developers there see no keys until a directory group is mapped to the workspace in Strata Cloud Manager, or you add them below.</div>
+              <div className="alert-sub">No one can open {none.length === 1 ? 'it' : 'them'} in the user portal until a directory group is mapped to the workspace in Strata Cloud Manager. Or add people below and give them a key there.</div>
             </Alert>
           )}
           {people.data.skipped?.length > 0 && (
@@ -648,8 +551,6 @@ const ReviewStep = ({ setup, go }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const missing = REQUIRED.filter(k => !setup.steps[k]);
-  // Names for the workspaces that have groups; the summary shows IDs until they load.
-  const ws = useApi(setup.values.access?.mode === 'groups' ? '/api/setup/workspaces' : null);
 
   const finish = async () => {
     setBusy(true);
@@ -672,14 +573,14 @@ const ReviewStep = ({ setup, go }) => {
           Sign-in is not set up. Developers cannot use the user portal until it is.
         </Alert>
       )}
-      <SetupSummary setup={setup} workspaces={ws.data?.workspaces} edit={step => ({ onClick: () => go(step) })} />
+      <SetupSummary setup={setup} edit={step => ({ onClick: () => go(step) })} />
       {error && <Alert tone="danger">{error}</Alert>}
     </StepFrame>
   );
 };
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
-const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, access: AccessStep, people: PeopleStep, keyadmin: KeyAdminStep, review: ReviewStep };
+const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, people: PeopleStep, keyadmin: KeyAdminStep, review: ReviewStep };
 
 // Where to land without a hash: the first unfinished required step, or Review.
 const firstStep = s => (s.setupDone ? 'review' : REQUIRED.find(k => !s.steps[k]) || 'review');

@@ -18,7 +18,7 @@ import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADM
 import { newDeliveryKey, deliveryFingerprint, sealForDescription } from './seal.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
-  text, httpsUrl, origin, isEmail, isGroupName, isUserId,
+  text, httpsUrl, origin, isEmail, isUserId,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -40,9 +40,9 @@ const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 
 // Only the newest printed link works, and only once.
 const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
-const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People', keyadmin: 'Key admin' };
+const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
-const REQUIRED_STEPS = ['scm', 'gateway', 'access'];
+const REQUIRED_STEPS = ['scm', 'gateway'];
 const BODY_LIMIT = 64 * 1024;
 const newSecret = () => crypto.randomBytes(32).toString('base64url');
 
@@ -182,8 +182,6 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const clientId = text(b.clientId, 'Client ID');
     const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.sso.clientSecret;
     if (!clientSecret) fail('Client secret is required.');
-    const groupsClaim = text(b.groupsClaim, 'Groups claim', { required: false, max: 200 }) || 'groups';
-    if (/\s|"/.test(groupsClaim)) fail('Groups claim cannot contain spaces or quotes.');
     const emailClaim = text(b.emailClaim, 'Email claim', { required: false, max: 200 }) || 'email';
     if (/\s|"/.test(emailClaim)) fail('Email claim cannot contain spaces or quotes.');
 
@@ -218,37 +216,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     }
     const next = draft();
     next.portal = { ...next.portal, publicUrl, sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
-    next.sso = { issuer, clientId, clientSecret, groupsClaim, emailClaim };
+    next.sso = { ...next.sso, issuer, clientId, clientSecret, emailClaim };
     next.steps.sso = now();
     save(next);
     return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials };
-  }
-
-  /* ── Workspace access ── */
-  async function setupAccess(b) {
-    if (b.mode !== 'everyone' && b.mode !== 'groups') fail('Choose who sees which workspace.');
-    const next = draft();
-    next.access = { ...next.access, mode: b.mode };
-    if (b.mode === 'groups') {
-      needScm();
-      const src = b.workspaceGroups;
-      if (!src || typeof src !== 'object' || Array.isArray(src)) fail('Add groups to at least one workspace.');
-      const byId = new Map((await listWorkspaces()).map(w => [w.id, w]));
-      const out = {};
-      for (const [id, groups] of Object.entries(src)) {
-        const w = byId.get(id);
-        if (!w) fail(`The service account cannot reach the workspace ${id}. Reload the list of workspaces and choose again.`);
-        if (!Array.isArray(groups)) fail(`The groups for ${w.name} must be a list.`);
-        const clean = [...new Set(groups.map(g => (typeof g === 'string' ? g.trim() : g)))];
-        if (!clean.every(isGroupName)) fail(`A group name for ${w.name} is empty or contains a quote or a line break.`);
-        if (clean.length) out[id] = clean;
-      }
-      if (!Object.keys(out).length) fail('Add at least one group to at least one workspace. Developers do not see workspaces that have no groups.');
-      next.access.workspaceGroups = out;
-    }
-    next.steps.access = now();
-    save(next);
-    return { ok: true };
   }
 
   /* ── People: who the user portal recognises ── */
@@ -505,8 +476,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
-      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, groupsClaim: cfg.sso.groupsClaim, emailClaim: cfg.sso.emailClaim },
-      access: { mode: cfg.access.mode, workspaceGroups: cfg.access.workspaceGroups },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim },
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
     },
@@ -716,8 +686,6 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/setup/scm': () => setupScm(body),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
-      'GET /api/setup/workspaces': async () => { needScm(); return { workspaces: await listWorkspaces() }; },
-      'POST /api/setup/access': () => setupAccess(body),
       'GET /api/setup/people': () => people(),
       'POST /api/setup/people': () => setupPeople(body),
       'POST /api/setup/keyadmin': () => setupKeyAdmin(body),

@@ -399,7 +399,7 @@ const SettingsPage = ({ me, setupInfo }) => (
     <Loaded state={setupInfo} what="your setup" skeleton={<SkeletonLines rows={8} />}>{s => (
       <>
         {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
-        <SetupSummary setup={s} workspaces={me.workspaces} edit={step => ({ href: `/setup#${step}` })} />
+        <SetupSummary setup={s} edit={step => ({ href: `/setup#${step}` })} />
         <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
         <Terminal label="To start the console again">{me.startCommand}</Terminal>
       </>

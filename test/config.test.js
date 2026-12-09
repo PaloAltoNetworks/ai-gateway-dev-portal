@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   defaultConfigPath, moveOldConfig, emptyConfig, loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE,
-  ConfigError, text, httpsUrl, origin, isEmail, isGroupName, envSafe,
+  ConfigError, text, httpsUrl, origin, isEmail, envSafe,
 } from '../config.js';
 import { createApp } from '../server.js';
 
@@ -17,8 +17,7 @@ const full = (over = {}) => {
   Object.assign(c.scm, { clientId: 'portal@1000000001.iam.panserviceaccount.com', clientSecret: 'scm-secret', tsgId: '1000000001' });
   Object.assign(c.gateway, { url: 'https://gateway.example.com/v1', portalName: 'Acme AI Portal' });
   Object.assign(c.portal, { publicUrl: 'https://portal.example.com', sessionSecret: 's'.repeat(64) });
-  Object.assign(c.sso, { issuer: 'https://login.example.com', clientId: 'portal-app', clientSecret: 'sso"secret\\x', groupsClaim: 'groups' });
-  c.access = { mode: 'groups', workspaceGroups: { 'ws-data': ['data-team', '*'] } };
+  Object.assign(c.sso, { issuer: 'https://login.example.com', clientId: 'portal-app', clientSecret: 'sso"secret\\x' });
   c.directory = { 'ana@example.com': 'u-ana' };
   return Object.assign(c, over);
 };
@@ -87,7 +86,11 @@ test('loadConfig fills sections missing from an older file and refuses a broken 
   const c = loadConfig(file);
   assert.equal(c.scm.clientId, 'a');
   assert.equal(c.scm.clientSecret, '');
-  assert.deepEqual(c.access, { mode: 'everyone', workspaceGroups: {} });
+  assert.equal(c.sso.emailClaim, 'email');
+  // The Workspace access step of earlier versions is dropped on load: people see the workspaces they are in.
+  fs.writeFileSync(file, JSON.stringify({ version: 1, sso: { groupsClaim: 'roles' }, access: { mode: 'groups', workspaceGroups: { a: ['b'] } }, steps: { scm: 'x', access: 'y' } }));
+  const old = loadConfig(file);
+  assert.deepEqual(['access' in old, 'groupsClaim' in old.sso, old.steps], [false, false, { scm: 'x' }]);
   fs.writeFileSync(file, '{nope');
   assert.throws(() => loadConfig(file), /not valid JSON/);
 });
@@ -95,20 +98,19 @@ test('loadConfig fills sections missing from an older file and refuses a broken 
 test('configToEnv lists the user portal variables in order, secrets marked', () => {
   const env = configToEnv(full());
   assert.deepEqual(env.map(e => e.name), ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL', 'PORTAL_NAME', 'PUBLIC_URL',
-    'SESSION_SECRET', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'WORKSPACE_GROUPS', 'USER_DIRECTORY', 'NODE_ENV']);
+    'SESSION_SECRET', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'USER_DIRECTORY', 'NODE_ENV']);
   assert.deepEqual(env.filter(e => e.secret).map(e => e.name), ['SCM_CLIENT_SECRET', 'SESSION_SECRET', 'OIDC_CLIENT_SECRET']);
   const m = envMap(full());
-  assert.equal(m.WORKSPACE_GROUPS.value, '{"ws-data":["data-team","*"]}');
   assert.equal(m.USER_DIRECTORY.value, '{"ana@example.com":"u-ana"}');
   assert.equal(m.NODE_ENV.value, 'production');
 });
 
 test('configToEnv leaves out what is not needed and adds endpoint overrides only when set', () => {
-  const c = full({ access: { mode: 'everyone', workspaceGroups: { 'ws-data': ['x'] } }, directory: {} });
-  c.sso.groupsClaim = 'roles';
+  const c = full({ directory: {} });
   let m = envMap(c);
-  assert.ok(!m.WORKSPACE_GROUPS && !m.USER_DIRECTORY && !m.SCM_AUTH_URL && !m.AIGW_API_BASE_URL && !m.WORKSPACE_API_URL);
-  assert.equal(m.OIDC_GROUPS_CLAIM.value, 'roles');
+  assert.ok(!m.USER_DIRECTORY && !m.OIDC_EMAIL_CLAIM && !m.SCM_AUTH_URL && !m.AIGW_API_BASE_URL && !m.WORKSPACE_API_URL);
+  c.sso.emailClaim = 'preferred_username';
+  assert.equal(envMap(c).OIDC_EMAIL_CLAIM.value, 'preferred_username');
   c.endpoints = { authUrl: 'http://localhost:1/oauth2/access_token', controlUrl: 'http://localhost:1/ai_gw', workspaceUrl: 'http://localhost:1/ws' };
   m = envMap(c);
   assert.deepEqual([m.SCM_AUTH_URL.value, m.AIGW_API_BASE_URL.value, m.WORKSPACE_API_URL.value], Object.values(c.endpoints));
@@ -128,7 +130,7 @@ test('docker: portal.env takes values literally, with no quotes, and the docker 
   assert.deepEqual(files.map(f => [f.name, f.secret]), [['portal.env', true]]);
   const lines = files[0].content.split('\n').filter(l => l && !l.startsWith('#'));
   assert.ok(lines.includes('OIDC_CLIENT_SECRET=sso"secret\\x'));
-  assert.ok(lines.includes('WORKSPACE_GROUPS={"ws-data":["data-team","*"]}'));
+  assert.ok(lines.includes('USER_DIRECTORY={"ana@example.com":"u-ana"}'));
   assert.ok(lines.every(l => /^[A-Z_]+=/.test(l) && !/^[A-Z_]+='/.test(l)));
   assert.equal(commands[0].command, `docker run -d --name ai-user-portal --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}`);
 });
@@ -172,7 +174,7 @@ test('kubernetes: one file with Namespace, Secret (JSON-escaped), hardened Deplo
   const docs = y.split('\n---\n');
   assert.deepEqual(docs.map(d => d.match(/^kind: (\w+)$/m)?.[1]), ['Namespace', 'Secret', 'Deployment', 'Service', 'Ingress']);
   assert.ok(y.includes('  OIDC_CLIENT_SECRET: "sso\\"secret\\\\x"'), 'Secret values are JSON strings');
-  assert.ok(y.includes('  WORKSPACE_GROUPS: "{\\"ws-data\\":[\\"data-team\\",\\"*\\"]}"'));
+  assert.ok(y.includes('  USER_DIRECTORY: "{\\"ana@example.com\\":\\"u-ana\\"}"'));
   for (const line of docs[1].split('stringData:\n')[1].trimEnd().split('\n')) assert.match(line, /^ {2}[A-Z_]+: ".*"$/);
   for (const s of ['replicas: 3', `image: ${IMAGE}`, 'runAsNonRoot: true', 'runAsUser: 10001', 'readOnlyRootFilesystem: true',
     'allowPrivilegeEscalation: false', 'drop: ["ALL"]', 'cpu: 100m', 'memory: 128Mi', 'cpu: 500m', 'memory: 256Mi',
@@ -222,5 +224,4 @@ test('validation: URLs, origins, emails, group names, and no quotes or line brea
   assert.equal(text('', 'Name', { required: false }), '');
   assert.ok(envSafe('a"b') && !envSafe("a'b"));
   assert.ok(isEmail('ana@example.com') && !isEmail('ana') && !isEmail("o'neil@example.com") && !isEmail('a b@example.com'));
-  assert.ok(isGroupName('data-team') && isGroupName('*') && !isGroupName('') && !isGroupName('a"b') && !isGroupName("a'b") && !isGroupName('a\nb'));
 });

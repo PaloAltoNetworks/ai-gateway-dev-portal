@@ -72,13 +72,10 @@ test('the user portal has no admin pages: /admin and /api/admin/* are 404, befor
 
 /* ── User portal: read-only, nothing admin ── */
 
-test('/api/me lists the person\'s workspaces and whether the portal can find their keys, and nothing admin', async () => {
+test('/api/me lists only the workspaces the person is a member of, and nothing admin', async () => {
   const { status, body } = await diane.call('GET', '/api/me');
   assert.equal(status, 200);
-  const byId = Object.fromEntries(body.workspaces.map(w => [w.id, w]));
-  assert.equal(byId['ws-data'].member, true);
-  assert.equal(byId['ws-quant'].member, false);
-  assert.equal(byId['ws-data'].slug, 'ws-data-3c4d');
+  assert.deepEqual(body.workspaces, [{ id: 'ws-data', name: 'Data Platform', slug: 'ws-data-3c4d' }]);
   assert.deepEqual(Object.keys(body.config).sort(), ['docsUrl', 'gatewayUrl', 'portalName']);
   assert.ok(!JSON.stringify(body).includes('mock-secret'));
   assert.ok(![...mock.state.tokens].some(t => JSON.stringify(body).includes(t)));
@@ -86,7 +83,7 @@ test('/api/me lists the person\'s workspaces and whether the portal can find the
   const other = (await sarah.call('GET', '/api/me')).body;
   assert.ok(!/admin/i.test(JSON.stringify(other)), JSON.stringify(other));
   assert.deepEqual(Object.keys(other.user).sort(), ['email', 'name']);
-  assert.deepEqual(Object.keys(other.workspaces[0]).sort(), ['id', 'member', 'name', 'slug']);
+  assert.deepEqual(Object.keys(other.workspaces[0]).sort(), ['id', 'name', 'slug']);
 });
 
 test('the user portal page carries no admin code', async () => {
@@ -203,7 +200,7 @@ test('after a quiet minute, /api/me answers from the warmed copies while they re
   }
 });
 
-test('a person lookup the gateway does not answer holds sign-in for at most two seconds', async () => {
+test('a person lookup the gateway does not answer holds the page for at most two seconds, then says it could not check', async () => {
   const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com' });
   const base = await listen(server);
   await server.warm();
@@ -212,10 +209,17 @@ test('a person lookup the gateway does not answer holds sign-in for at most two 
   mock.state.hold = new Promise(r => { release = r; });
   try {
     const t0 = Date.now();
-    const r = await fetch(`${base}/api/me`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
-    assert.equal(r.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const r = await fetch(`${base}/api/me`, { headers: { cookie } });
     assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
-    assert.ok(!(await r.json()).workspaces.some(w => w.member));
+    // Ana is found only through the directory lookup, so with it unanswered the portal cannot say she is in
+    // no workspace: it says it could not check, rather than show the no-workspace page.
+    assert.deepEqual([r.status, (await r.json()).code], [502, 'MEMBERSHIP_UNKNOWN']);
+    release();
+    mock.state.hold = null;
+    await new Promise(res => setTimeout(res, 50));
+    const again = await fetch(`${base}/api/me`, { headers: { cookie } });
+    assert.deepEqual((await again.json()).workspaces.map(w => w.id), ['ws-data'], 'the lookup finished behind it');
   } finally {
     release();
     mock.state.hold = null;
@@ -267,20 +271,15 @@ test('the workspace list is served stale while one request refreshes it, and a f
   }
 });
 
-test('WORKSPACE_GROUPS limits workspaces by IdP group; no group means no workspace', async () => {
-  const groups = JSON.stringify({ 'Data Platform': ['data-team'], ws_quant_research: ['quant-team'] });
-  const dataOnly = await signIn('diane.kowalski@example.com', { WORKSPACE_GROUPS: groups, DEV_LOGIN_GROUPS: 'data-team' });
-  assert.deepEqual((await dataOnly.call('GET', '/api/me')).body.workspaces.map(w => w.id), ['ws-data']);
-  assert.equal((await dataOnly.call('GET', '/api/w/ws-quant/keys')).status, 404);
-  const both = await signIn('sarah.chen@example.com', { WORKSPACE_GROUPS: groups, DEV_LOGIN_GROUPS: 'data-team,quant-team' });
-  assert.deepEqual((await both.call('GET', '/api/me')).body.workspaces.map(w => w.id).sort(), ['ws-data', 'ws-quant']);
-  const nobody = await signIn('diane.kowalski@example.com', { WORKSPACE_GROUPS: groups, DEV_LOGIN_GROUPS: 'sales' });
+test('a person sees only the workspaces they are a member of; a member of none sees none', async () => {
+  assert.equal((await diane.call('GET', '/api/w/ws-quant/keys')).status, 404);
+  assert.equal((await diane.call('GET', '/api/w/ws-quant/overview')).status, 404);
+  assert.deepEqual((await sarah.call('GET', '/api/me')).body.workspaces.map(w => w.id).sort(), ['ws-data', 'ws-quant']);
+  const nobody = await signIn('nobody@example.com');
   const r = await nobody.call('GET', '/api/me');
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.workspaces, []);
   assert.equal((await nobody.call('GET', '/api/w/ws-data/keys')).status, 404);
-  const everyone = await signIn('x@example.com', { WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['*'] }) });
-  assert.deepEqual((await everyone.call('GET', '/api/me')).body.workspaces.map(w => w.id), ['ws-data']);
 });
 
 test('a person sees only their own user keys, masked, read through the typed route', async () => {
@@ -293,13 +292,9 @@ test('a person sees only their own user keys, masked, read through the typed rou
   assert.ok(sarahs.length && sarahs.every(k => k.user_id === 'u-sarah'));
 });
 
-test('someone the portal cannot match to an SCM identity in a workspace sees no keys there', async () => {
-  assert.deepEqual((await diane.call('GET', '/api/w/ws-quant/keys')).body, []);
-});
-
-test('USER_DIRECTORY maps an email to an SCM user ID when the gateway\'s member list does not name the person', async () => {
+test('USER_DIRECTORY maps an email to an SCM user ID, in the workspaces where that ID holds a user key', async () => {
   const tom = await signIn('tom@example.com', { USER_DIRECTORY: JSON.stringify({ 'Tom@example.com': 'u-tom' }) });
-  assert.ok((await tom.call('GET', '/api/me')).body.workspaces.every(w => w.member));
+  assert.deepEqual((await tom.call('GET', '/api/me')).body.workspaces.map(w => w.id), ['ws-quant']);
   assert.deepEqual((await tom.call('GET', '/api/w/ws-quant/keys')).body.map(k => k.name), ['tom-console-key']);
 });
 
@@ -397,10 +392,6 @@ test('startup refuses a missing required variable', () => {
   }
 });
 
-test('startup refuses WORKSPACE_GROUPS that is not JSON', () => {
-  assert.throws(() => createApp(validEnv({ WORKSPACE_GROUPS: 'ws-data=ml-team' })), /WORKSPACE_GROUPS must be JSON/);
-});
-
 test('startup needs SESSION_SECRET of at least 32 characters', () => {
   const msg = /SESSION_SECRET must be at least 32 characters/;
   assert.throws(() => createApp(validEnv({ SESSION_SECRET: undefined })), msg);
@@ -469,7 +460,7 @@ test('production OIDC login redirects to the IdP with PKCE and the configured sc
 test('forged, tampered, expired and malformed sessions get 401', async () => {
   const me = cookie => fetch(`${sarah.base}/api/me`, { headers: { cookie } }).then(r => r.status);
   const exp = Date.now() + 3_600_000;
-  assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', groups: [], exp })), 200);
+  assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp })), 200);
   assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp }, 'w'.repeat(32))), 401);
   assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp: Date.now() - 1000 })), 401);
   const [p, s] = forgeSid({ email: 'diane.kowalski@example.com', exp }).slice(4).split('.');
@@ -477,7 +468,7 @@ test('forged, tampered, expired and malformed sessions get 401', async () => {
   assert.equal(await me(`sid=${swapped}.${s}`), 401);
   assert.equal(await me(`sid=${p}`), 401);
   assert.equal(await me('sid=garbage'), 401);
-  assert.equal(await me(forgeSid({ groups: [], exp })), 401);   // no email
+  assert.equal(await me(forgeSid({ name: 'Sarah', exp })), 401);   // no email
   assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp, typ: 'oidc' })), 401);
   assert.equal(await me(`sid=${p}.${'é'.repeat(s.length)}`), 401);
 });
@@ -494,7 +485,7 @@ test('the sign-in state cookie cannot be used as a session', async () => {
 
 /* ── SCM access token ── */
 
-test('OIDC callback signs in a verified email with only the configured groups, and refuses an unverified one', async () => {
+test('OIDC callback signs in a verified email, keeps only email and name, and refuses an unverified one', async () => {
   let claims;
   const idp = http.createServer(async (req, res) => {
     const issuer = `http://localhost:${idp.address().port}`;
@@ -505,7 +496,7 @@ test('OIDC callback signs in a verified email with only the configured groups, a
   });
   const issuer = await listen(idp);
   const portal = extra => listen(createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, PUBLIC_URL: 'http://localhost',
-    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['portal-users'] }), ...extra }));
+    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', ...extra }));
   let base = await portal();
   const state = () => {
     const p = Buffer.from(JSON.stringify({ typ: 'oidc', state: 'st', nonce: 'n', verifier: 'v', exp: Date.now() + 600_000 })).toString('base64url');
@@ -513,13 +504,13 @@ test('OIDC callback signs in a verified email with only the configured groups, a
   };
   const back = () => fetch(`${base}/auth/callback?state=st&code=c`, { headers: { cookie: state() }, redirect: 'manual' });
 
-  claims = { email: 'Ana@Example.com', email_verified: true, groups: ['portal-users', 'unrelated'] };
+  claims = { email: 'Ana@Example.com', email_verified: true, name: 'Ana Lee', groups: ['portal-users', 'unrelated'] };
   const ok = await back();
   assert.equal(ok.status, 302);
   assert.equal(ok.headers.get('location'), '/');
   const sid = ok.headers.get('set-cookie').match(/sid=([^;]+)/)[1];
   const session = JSON.parse(Buffer.from(sid.split('.')[0], 'base64url'));
-  assert.deepEqual({ email: session.email, groups: session.groups }, { email: 'ana@example.com', groups: ['portal-users'] });
+  assert.deepEqual([session.email, session.name, 'groups' in session], ['ana@example.com', 'Ana Lee', false]);
 
   claims = { email: 'mallory@example.com', email_verified: false };
   const bad = await back();
@@ -581,7 +572,7 @@ test('someone with no SCM identity is found by email and sees only their own key
     const ana = await signIn('ana.lee@example.com');
     const me = await ana.call('GET', '/api/me');
     assert.equal(me.status, 200);
-    assert.deepEqual(me.body.workspaces.filter(w => w.member).map(w => w.id), ['ws-data']);
+    assert.deepEqual(me.body.workspaces.map(w => w.id), ['ws-data']);
     const keys = await ana.call('GET', '/api/w/ws-data/keys');
     assert.deepEqual(keys.body.map(k => k.name), ['ana-notebook']);
   } finally {
@@ -597,16 +588,16 @@ test('an email that is only part of someone else\'s is not taken for theirs', as
     // ana.lee@ is inside diana.lee@, and inside ana.lee@example.com.au: neither is Ana.
     w.people = [person('gu-diana', 'diana.lee@example.com'), person('gu-au', 'ana.lee@example.com.au')];
     const ana = await signIn('ana.lee@example.com');
-    assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.some(x => x.id === 'ws-data'));
     const diana = await signIn('diana.lee@example.com');
-    assert.ok((await diana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    assert.ok((await diana.call('GET', '/api/me')).body.workspaces.some(x => x.id === 'ws-data'));
     // a_b@ is not axb@.
     w.people = [person('gu-axb', 'axb@example.com')];
     const ab = await signIn('a_b@example.com');
-    assert.ok(!(await ab.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    assert.ok(!(await ab.call('GET', '/api/me')).body.workspaces.some(x => x.id === 'ws-data'));
     w.people = [person('gu-axb', 'axb@example.com'), person('gu-ab', 'a_b@example.com')];
     const ab2 = await signIn('a_b@example.com');
-    assert.ok((await ab2.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    assert.ok((await ab2.call('GET', '/api/me')).body.workspaces.some(x => x.id === 'ws-data'));
   } finally {
     w.people = saved;
   }
@@ -616,7 +607,7 @@ test('the lookup is one search for the email; case does not matter, and two rows
   const w = mock.state.workspaces.find(x => x.id === 'ws-data');
   const saved = w.people;
   const person = (id, email) => ({ object: 'workspace-user', id, email, first_name: 'X', last_name: 'Y', role: 'member', status: 'active' });
-  const memberOf = async email => (await (await signIn(email)).call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member;
+  const memberOf = async email => (await (await signIn(email)).call('GET', '/api/me')).body.workspaces.some(x => x.id === 'ws-data');
   try {
     w.people = [person('gu-mia', 'Mia.Wong@Example.com')];
     const from = mock.state.calls.length;

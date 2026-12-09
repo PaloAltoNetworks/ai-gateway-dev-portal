@@ -89,10 +89,6 @@ function trustedEndpoint(v) {
 // The gateway settings from the user portal's environment variables. The admin console uses
 // this too (on the variables it generates), so both apps read the same settings the same way.
 export function gatewayConfigFromEnv(env) {
-  let workspaceGroups = null;
-  if (env.WORKSPACE_GROUPS) {
-    try { workspaceGroups = JSON.parse(env.WORKSPACE_GROUPS); } catch { throw new Error('WORKSPACE_GROUPS must be JSON, for example {"<workspace id>":["data-team"]}'); }
-  }
   // A user key belongs to an SCM identity (its user_id). To show a person their own keys, the portal
   // needs their SCM user ID: from the workspace's member list, else from this email -> ID map.
   const userDirectory = {};
@@ -115,9 +111,6 @@ export function gatewayConfigFromEnv(env) {
       control: `${trim(env.AIGW_API_BASE_URL || DEFAULT_ENDPOINTS.apiBase)}/v2`,
       workspace: trim(env.WORKSPACE_API_URL || DEFAULT_ENDPOINTS.workspaceUrl),
     },
-    // Access comes from IdP groups. workspaceGroups maps a workspace (id, name or scope_name) to the
-    // groups that may use it; "*" means everyone who can sign in. Unset: everyone sees every workspace.
-    workspaceGroups,
     userDirectory,
   };
 }
@@ -126,7 +119,7 @@ export function gatewayConfigFromEnv(env) {
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
 export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {}) {
-  cfg = { ...cfg, userDirectory: cfg.userDirectory || {}, workspaceGroups: cfg.workspaceGroups || null };
+  cfg = { ...cfg, userDirectory: cfg.userDirectory || {} };
   const { call: CALL_SECONDS, logs: LOGS_SECONDS, token: TOKEN_SECONDS } = { ...TIMEOUTS, ...timeouts };
   const planeBase = Object.fromEntries(Object.entries(cfg.planes).map(([k, v]) => [k, new URL(v)]));
 
@@ -307,27 +300,24 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
   const freshWorkspaces = () => refresh('workspaces', fetchWorkspaces, { join: false });
   const wsDetail = id => swr(`ws:${id}`, 60_000, 3_600_000, () => mgmt('GET', `/workspaces/${encodeURIComponent(id)}`, { query: { workspace_id: id } }));
 
-  const allowed = (w, groups) => {
-    if (!cfg.workspaceGroups) return true;
-    const want = cfg.workspaceGroups[w.id] ?? cfg.workspaceGroups[w.name] ?? cfg.workspaceGroups[w.scope_name];
-    return Array.isArray(want) && (want.includes('*') || want.some(g => groups.includes(g)));
-  };
-  // The person's gateway user ID: from the workspace's member list, else the admin's directory, else the
-  // workspace's directory-provisioned members (lookupUser). Null when none of them knows the email.
-  const memberFor = async (detail, email) => {
+  // A person sees a workspace only when they are a member of it, and the member's ID is the user ID their
+  // keys belong to. Member means one of: in the workspace's member list (users[]), synced into it from the
+  // customer's directory (lookupUser), or added by hand in setup (USER_DIRECTORY) and holding a user key
+  // there. Resolves to the ID, or null for "not a member". Rejects when Strata Cloud Manager could not say.
+  // A slow lookup must not hold the page: after LOOKUP_WAIT_MS the workspace counts as "could not say", and
+  // the lookup finishes behind it, so the next visit has the answer.
+  const LOOKUP_WAIT_MS = 2_000;
+  const membership = async (detail, email) => {
     const m = (detail.users || []).find(u => String(u.email || '').toLowerCase() === email);
     if (m) return m.user_id || m.id;
-    if (cfg.userDirectory[email]) return cfg.userDirectory[email];
     if (!detail.id) return null;
-    const found = lookupUser(detail.id, email).catch(err => {
-      console.error(`Looking up a person in workspace ${detail.id} failed: ${err.message}`);
-      return null;
-    });
-    // A slow gateway must not hold up sign-in: after LOOKUP_WAIT_MS the page loads without this workspace's
-    // keys, and the lookup finishes behind it for the next visit.
     let timer;
-    const late = new Promise(r => { timer = setTimeout(() => r(null), LOOKUP_WAIT_MS); });
-    return Promise.race([found, late]).finally(() => clearTimeout(timer));
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new HttpError(504, 'Strata Cloud Manager is slow to say who is in this workspace.', 'TIMEOUT')), LOOKUP_WAIT_MS); });
+    const synced = await Promise.race([lookupUser(detail.id, email), late]).finally(() => clearTimeout(timer));
+    if (synced) return synced;
+    const byHand = cfg.userDirectory[email];
+    if (byHand && (await listType({ id: detail.id }, 'user')).some(k => k.user_id === byHand)) return byHand;
+    return null;
   };
 
   // The gateway's directory-provisioned members: the people synced into a workspace from the customer's
@@ -336,10 +326,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
   // also returns diana@example.com: only a row whose own email is exactly the person's counts, and exactly one
   // ID must be left. One GET (more only past 100 matches); the answer is served for a day while it refreshes
   // every 10 minutes behind the request.
-  const LOOKUP_WAIT_MS = 2_000;
-  // Everyone synced into a workspace, for the admin console's People step. Never cached: an admin who just
-  // mapped a group in Strata Cloud Manager checks again and expects to see it.
-  const members = wsId => all('/dp-members', { workspace_id: wsId });
   const lookupUser = (wsId, email) => swr(`lookup:${wsId}:${email}`, 600_000, DAY, async () => {
     if (!/^[^\s@]+@[^\s@]+$/.test(email || '')) return null;
     const want = email.toLowerCase();
@@ -348,6 +334,9 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
       .map(m => m.id).filter(id => typeof id === 'string' && id));
     return ids.size === 1 ? [...ids][0] : null;
   });
+  // Everyone synced into a workspace, for the admin console's People step. Never cached: an admin who just
+  // mapped a group in Strata Cloud Manager checks again and expects to see it.
+  const members = wsId => all('/dp-members', { workspace_id: wsId });
 
   /* ── API keys ── */
   // SCM authorises key calls only with the type in the path: /api-keys/{user|service}.
@@ -475,7 +464,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     // Mints the token ahead of the first request without handing it out.
     warmToken: async () => { await accessToken(); },
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
-    cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
-    memberFor, members, ownKeyDescription, userKeys, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
+    cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
+    membership, members, ownKeyDescription, userKeys, userDirectory: cfg.userDirectory,
   };
 }

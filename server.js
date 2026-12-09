@@ -1,5 +1,5 @@
 // The user portal: a backend-for-frontend over the Prisma AIRS AI Gateway management APIs, for
-// everyone who signs in. Their IdP groups decide which workspaces they see. It is read-only: their
+// everyone who signs in. They see only the workspaces they are a member of. It is read-only: their
 // usage, their own API keys, the catalog. It runs on the customer's infrastructure, configured by
 // environment variables that the admin console (admin.js) generates.
 //
@@ -57,7 +57,6 @@ const userPageNamed = name => (name === 'AI User Portal' ? USER_PAGE
 const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
   "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
-const list = v => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 
 /** How a sign-in ends. Every outcome but ok redirects to /?auth=<outcome>; the page shows SIGN_IN_NOTICES[outcome]. */
 export const SIGN_IN_OUTCOMES = Object.freeze(['ok', 'denied', 'provider_error', 'tx_expired', 'provider_unavailable', 'failed', 'unverified_email', 'no_email']);
@@ -91,11 +90,9 @@ export function createApp(env = process.env) {
     sessionHours: Number(env.SESSION_HOURS) || 8,
     oidc: {
       issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, clientSecret: env.OIDC_CLIENT_SECRET,
-      groupsClaim: env.OIDC_GROUPS_CLAIM || 'groups', emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
+      emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
     },
-    workspaceGroups: gw.workspaceGroups,
     devEmail: env.DEV_LOGIN_EMAIL?.toLowerCase(),
-    devGroups: list(env.DEV_LOGIN_GROUPS),
     // What the browser code is told.
     userUi: {
       portalName: env.PORTAL_NAME || 'AI User Portal',
@@ -139,16 +136,23 @@ export function createApp(env = process.env) {
   const setCookie = (res, name, value, maxAgeSec) => res.appendHeader('Set-Cookie',
     `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
 
-  /* ── Identity: SSO session → workspaces (IdP groups) → the person's SCM user ID in each ── */
-  const loadUser = session => cached(`user:${JSON.stringify([session.email, session.groups || []])}`, 60_000, async () => {
-    const visible = (await gw.allWorkspaces()).filter(w => gw.allowed(w, session.groups || []));
-    // One workspace the service account can list but not read must not take the others down with it.
-    const settled = await Promise.allSettled(visible.map(async w => {
+  /* ── Identity: SSO session → the workspaces the person is a member of, with their user ID in each ── */
+  // Nobody sees a workspace they are not a member of (gw.membership). One workspace Strata Cloud Manager will
+  // not answer for must not take the others down with it; but if it answered for none and found nothing,
+  // the portal cannot say the person is in no workspace, so it says it could not check.
+  const loadUser = session => cached(`user:${session.email}`, 60_000, async () => {
+    const all = await gw.allWorkspaces();
+    const settled = await Promise.allSettled(all.map(async w => {
       const d = await gw.wsDetail(w.id);
-      return { id: w.id, name: w.name, slug: d.slug, gatewayUserId: await gw.memberFor(d, session.email) };
+      const id = await gw.membership(d, session.email);
+      return id ? { id: w.id, name: w.name, slug: d.slug, gatewayUserId: id } : null;
     }));
-    settled.forEach((r, i) => { if (r.status === 'rejected') console.error(`workspace ${visible[i].id} skipped: ${r.reason?.message}`); });
-    const workspaces = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+    settled.forEach((r, i) => { if (r.status === 'rejected') console.error(`workspace ${all[i].id} skipped: ${r.reason?.message}`); });
+    const workspaces = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+    const unknown = settled.filter(r => r.status === 'rejected').length;
+    if (!workspaces.length && unknown) throw new HttpError(502, 'Could not check which workspaces you are in. Try again in a minute.', 'MEMBERSHIP_UNKNOWN');
+    // Some workspaces could not say: show the ones that did, and ask again on the next request, not in a minute.
+    if (unknown) gw.forget(`user:${session.email}`);
     return { email: session.email, name: session.name || session.email, workspaces };
   });
 
@@ -172,14 +176,13 @@ export function createApp(env = process.env) {
   });
   const txCookie = state => `oidc_${state.slice(0, 12)}`;
   const isUrl = v => { try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; } };
-  // The sign-in groups are a snapshot: a change in the IdP shows at the next sign-in, within SESSION_HOURS.
   const startSession = (res, s) => setCookie(res, 'sid', sign('sid', { ...s, exp: Date.now() + cfg.sessionHours * 3_600_000 }), cfg.sessionHours * 3600);
   const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
   const rand = () => crypto.randomBytes(32).toString('base64url');
 
   // After sign-in, always back to /: the portal has one page, so there is nothing to remember.
   async function login(req, res) {
-    if (cfg.devEmail) { startSession(res, { email: cfg.devEmail, groups: cfg.devGroups }); return redirect(res, '/'); }
+    if (cfg.devEmail) { startSession(res, { email: cfg.devEmail }); return redirect(res, '/'); }
     const d = await discovery();
     const t = { state: rand(), nonce: rand(), verifier: rand(), exp: Date.now() + 600_000 };
     // One cookie per sign-in, so two tabs signing in at once do not undo each other. At most 3 stay: the oldest go.
@@ -239,10 +242,7 @@ export function createApp(env = process.env) {
     if (c.email_verified === false) signInFail('unverified_email', 'email_verified is false');
     const email = String(c[cfg.oidc.emailClaim] || '').toLowerCase();
     if (!email.includes('@')) signInFail('no_email', `no email in the ${cfg.oidc.emailClaim} claim`);
-    // Groups keep the cookie small: only those the portal is configured to look at are kept.
-    const known = new Set(Object.values(cfg.workspaceGroups || {}).flat());
-    const groups = [].concat(c[cfg.oidc.groupsClaim] || []).map(String).filter(g => known.has(g));
-    startSession(res, { email, name: c.name || null, groups });
+    startSession(res, { email, name: c.name || null });
     redirect(res, '/');
   }
 
@@ -329,7 +329,7 @@ export function createApp(env = process.env) {
     if (p === '/api/me') {
       return json(res, 200, {
         user: { name: user.name, email: user.email },
-        workspaces: user.workspaces.map(w => ({ id: w.id, name: w.name, slug: w.slug, member: !!w.gatewayUserId })),
+        workspaces: user.workspaces.map(w => ({ id: w.id, name: w.name, slug: w.slug })),
         config: cfg.userUi,
       });
     }

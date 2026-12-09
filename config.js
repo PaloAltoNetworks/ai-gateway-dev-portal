@@ -36,8 +36,7 @@ export const emptyConfig = () => ({
   gateway: { url: '', portalName: DEFAULT_NAME },
   // deliveryKey: the private half the user portal opens sealed key values with (seal.js). Made with the key admin.
   portal: { publicUrl: '', sessionSecret: '', deliveryKey: '' },
-  sso: { issuer: '', clientId: '', clientSecret: '', groupsClaim: 'groups', emailClaim: 'email' },
-  access: { mode: 'everyone', workspaceGroups: {} },
+  sso: { issuer: '', clientId: '', clientSecret: '', emailClaim: 'email' },
   directory: {},
   // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
   // deletes people's user keys. It never reaches the user portal's settings.
@@ -60,6 +59,11 @@ export function loadConfig(file) {
   }
   // The default name before the rename follows the product's new name.
   if (cfg.gateway?.portalName === 'AI Developer Portal') cfg.gateway.portalName = DEFAULT_NAME;
+  // Before 1.5.0, setup had a Workspace access step that matched IdP groups to workspaces. People now see
+  // only the workspaces they are a member of, so those settings go.
+  delete cfg.access;
+  if (cfg.sso) delete cfg.sso.groupsClaim;
+  if (cfg.steps) delete cfg.steps.access;
   return cfg;
 }
 
@@ -132,7 +136,6 @@ export function origin(v, label, example) {
 }
 
 export const isEmail = v => typeof v === 'string' && /^[^\s@'"<>,;]+@[^\s@'"<>,;]+\.[^\s@'"<>,;]+$/.test(v) && v.length <= 254;
-export const isGroupName = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 256 && !/['"\r\n]/.test(v);
 export const isUserId = v => typeof v === 'string' && /^[^\s'"]{1,200}$/.test(v);
 
 /* ── The user portal's environment ── */
@@ -151,10 +154,8 @@ export function configToEnv(cfg) {
   add('OIDC_ISSUER', cfg.sso.issuer);
   add('OIDC_CLIENT_ID', cfg.sso.clientId);
   add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
-  if (cfg.sso.groupsClaim && cfg.sso.groupsClaim !== 'groups') add('OIDC_GROUPS_CLAIM', cfg.sso.groupsClaim);
   if (cfg.sso.emailClaim && cfg.sso.emailClaim !== 'email') add('OIDC_EMAIL_CLAIM', cfg.sso.emailClaim);
   if (cfg.portal.deliveryKey) add('KEY_DELIVERY_KEY', cfg.portal.deliveryKey, true);
-  if (cfg.access.mode === 'groups') add('WORKSPACE_GROUPS', compact(cfg.access.workspaceGroups || {}));
   if (Object.keys(cfg.directory || {}).length) add('USER_DIRECTORY', compact(cfg.directory));
   const ep = cfg.endpoints || {};
   if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);

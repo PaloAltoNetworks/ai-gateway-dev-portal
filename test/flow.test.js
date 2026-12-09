@@ -81,7 +81,7 @@ test('before setup, / is setup with the shared code inlined', async () => {
   assert.equal(s.setupDone, false);
   assert.equal(s.docsBase, 'https://docs.example.com/');
   assert.equal(s.configPath, configPath);
-  assert.deepEqual(s.steps, { scm: false, gateway: false, sso: false, access: false, people: false, keyadmin: false });
+  assert.deepEqual(s.steps, { scm: false, gateway: false, sso: false, people: false, keyadmin: false });
   assert.equal((await get('/api/admin/me')).status, 409);
 });
 
@@ -100,20 +100,13 @@ test('step 3, gateway: reached from this machine', async () => {
 });
 
 test('step 4, sign-in: discovery and credentials checked, redirect URI returned', async () => {
-  const r = await post('/api/setup/sso', { publicUrl: `${PUBLIC_URL}/`, issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups' });
+  const r = await post('/api/setup/sso', { publicUrl: `${PUBLIC_URL}/`, issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body, { ok: true, redirectUri: `${PUBLIC_URL}/auth/callback`, credentials: 'accepted' });
   assert.equal((await get('/api/setup')).body.redirectUri, `${PUBLIC_URL}/auth/callback`);
 });
 
-test('step 5, workspace access: groups per workspace, from the live list', async () => {
-  const ws = (await get('/api/setup/workspaces')).body.workspaces;
-  assert.deepEqual(ws.map(w => w.id), ['ws-quant', 'ws-data']);
-  const r = await post('/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-quant': ['quant-team'], 'ws-data': ['*'] } });
-  assert.deepEqual(r.body, { ok: true });
-});
-
-test('step 6, people: key holders listed, an email mapped to the one nobody can name', async () => {
+test('step 5, people: key holders listed, an email mapped to the one nobody can name', async () => {
   const { people, skipped } = (await get('/api/setup/people')).body;
   assert.deepEqual(skipped, []);
   const tom = people.find(p => p.userId === 'u-tom');
@@ -123,9 +116,9 @@ test('step 6, people: key holders listed, an email mapped to the one nobody can 
   assert.deepEqual(r.body, { ok: true, directory: { 'tom.baker@example.com': 'u-tom' } });
 });
 
-test('step 7, review and finish: / becomes Deploy and Settings, with the shared code inlined', async () => {
+test('step 6, review and finish: / becomes Deploy and Settings, with the shared code inlined', async () => {
   const s = (await get('/api/setup')).body;
-  assert.deepEqual(s.steps, { scm: true, gateway: true, sso: true, access: true, people: true, keyadmin: false });
+  assert.deepEqual(s.steps, { scm: true, gateway: true, sso: true, people: true, keyadmin: false });
   assert.equal(s.values.scm.hasSecret, true);
   assert.ok(!JSON.stringify(s).includes(mock.env.SCM_CLIENT_SECRET) && !JSON.stringify(s).includes(idp.clientSecret), 'a secret came back');
   assert.deepEqual((await post('/api/setup/done')).body, { ok: true });
@@ -163,7 +156,7 @@ test('deploy files for every target carry the saved setup', async () => {
   const env = Object.fromEntries(d.env.map(e => [e.name, e.value]));
   assert.equal(env.PUBLIC_URL, PUBLIC_URL);
   assert.equal(env.PORTAL_NAME, 'Example AI Portal');
-  assert.equal(env.WORKSPACE_GROUPS, '{"ws-quant":["quant-team"],"ws-data":["*"]}');
+  assert.ok(!('WORKSPACE_GROUPS' in env) && !('OIDC_GROUPS_CLAIM' in env));
   assert.equal(env.USER_DIRECTORY, '{"tom.baker@example.com":"u-tom"}');
   assert.deepEqual(d.env.filter(e => e.secret).map(e => e.name), ['SCM_CLIENT_SECRET', 'SESSION_SECRET', 'OIDC_CLIENT_SECRET']);
   assert.equal(d.files[0].name, 'portal.env');
@@ -215,8 +208,8 @@ test('try it on this machine: the user portal starts from the saved setup and si
   const me = await (await fetch(`${at}/api/me`, { headers: { cookie: sid } })).json();
   assert.equal(me.user.email, 'sarah.chen@example.com');
   assert.equal(me.config.portalName, 'Example AI Portal');
-  // The stub SSO provider sends no groups, so WORKSPACE_GROUPS shows only the workspace open to everyone.
-  assert.deepEqual(me.workspaces.map(w => w.id), ['ws-data']);
+  // Sarah is a member of both workspaces.
+  assert.deepEqual(me.workspaces.map(w => w.id).sort(), ['ws-data', 'ws-quant']);
   const keys = await (await fetch(`${at}/api/w/ws-data/keys`, { headers: { cookie: sid } })).json();
   assert.deepEqual(keys.map(k => k.name), ['pipeline-dev']);
 

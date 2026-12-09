@@ -115,7 +115,7 @@ test('only the key admin list writes, and only user keys; the portal and console
 test('setup without a key admin: no Keys, and the keys API says to add one', async () => {
   for (const [p, b] of [['/api/setup/scm', mock.env.SCM_CLIENT_ID && { clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID }],
     ['/api/setup/gateway', { url: 'https://gateway.example.com/v1', portalName: 'AI User Portal', skipCheck: true }],
-    ['/api/setup/access', { mode: 'everyone' }], ['/api/setup/done', {}]]) {
+    ['/api/setup/done', {}]]) {
     const r = await post(p, b);
     assert.equal(r.status, 200, `${p}: ${JSON.stringify(r.body)}`);
   }

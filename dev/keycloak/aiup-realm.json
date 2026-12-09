@@ -3,14 +3,6 @@
   "enabled": true,
   "sslRequired": "none",
   "displayName": "AI User Portal test",
-  "groups": [
-    {
-      "name": "ml-team"
-    },
-    {
-      "name": "platform"
-    }
-  ],
   "clients": [
     {
       "clientId": "ai-user-portal",
@@ -43,21 +35,7 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "+"
-      },
-      "protocolMappers": [
-        {
-          "name": "groups",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "claim.name": "groups",
-            "full.path": "false",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
-            "userinfo.token.claim": "true"
-          }
-        }
-      ]
+      }
     }
   ],
   "users": [
@@ -74,9 +52,6 @@
           "value": "ana-password",
           "temporary": false
         }
-      ],
-      "groups": [
-        "/ml-team"
       ]
     },
     {
@@ -92,9 +67,6 @@
           "value": "ben-password",
           "temporary": false
         }
-      ],
-      "groups": [
-        "/platform"
       ]
     },
     {
@@ -110,8 +82,7 @@
           "value": "cara-password",
           "temporary": false
         }
-      ],
-      "groups": []
+      ]
     },
     {
       "username": "dan",
@@ -126,9 +97,6 @@
           "value": "dan-password",
           "temporary": false
         }
-      ],
-      "groups": [
-        "/ml-team"
       ]
     }
   ]
