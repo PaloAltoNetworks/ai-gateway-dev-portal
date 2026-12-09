@@ -353,19 +353,34 @@ test('workspace access: workspaces listed live; groups mode checks ids and group
   assert.deepEqual(loadConfig(configPath).access, { mode: 'groups', workspaceGroups: { 'ws-data': ['data-team', '*'] } });
 });
 
-test('people: key holders from every workspace, a workspace that errors is skipped, directory entries without keys listed', async () => {
+test('people: synced members and key holders from every workspace; a workspace that errors is skipped', async () => {
   mock.state.keysDenied = 'ws-quant';
   try {
     const { body } = await api('GET', '/api/setup/people');
     assert.deepEqual(body.skipped, ['Quant Research']);
-    assert.deepEqual(body.people.map(p => p.userId).sort(), ['u-diane', 'u-sarah']);
+    assert.ok(!body.people.some(p => p.userId === 'u-tom'), 'no keys read from the workspace that refused');
+    assert.ok(body.people.some(p => p.userId === 'u-marco'), 'its synced members are still listed');
   } finally { mock.state.keysDenied = null; }
   const { body } = await api('GET', '/api/setup/people');
   assert.deepEqual(body.skipped, []);
+  assert.deepEqual(body.workspaces.map(w => [w.name, w.members]), [['Quant Research', 2], ['Data Platform', 3]]);
   const sarah = body.people.find(p => p.userId === 'u-sarah');
-  assert.deepEqual(sarah, { userId: 'u-sarah', email: null, keys: 3, workspaces: ['Quant Research', 'Data Platform'] });
-  assert.ok(body.people.some(p => p.userId === 'u-tom'));
+  assert.deepEqual(sarah, { userId: 'u-sarah', email: 'sarah.chen@example.com', name: 'Sarah Chen', keys: 3, workspaces: ['Quant Research', 'Data Platform'], source: 'directory' });
+  const tom = body.people.find(p => p.userId === 'u-tom');
+  assert.deepEqual(tom, { userId: 'u-tom', email: null, name: null, keys: 1, workspaces: ['Quant Research'], source: 'unknown' });
+  assert.equal(body.people[0].source, 'unknown', 'people who need an email come first');
   assert.ok(!body.people.some(p => p.userId == null), 'service keys are not people');
+});
+
+test('people: a workspace with no synced members says so', async () => {
+  const w = mock.state.workspaces.find(x => x.id === 'ws-quant');
+  const saved = w.users;
+  w.users = [];
+  try {
+    const { body } = await api('GET', '/api/setup/people');
+    assert.deepEqual(body.workspaces.find(x => x.id === 'ws-quant'), { id: 'ws-quant', name: 'Quant Research', members: 0 });
+    assert.equal(body.people.find(p => p.userId === 'u-marco').source, 'unknown', 'a key holder no directory names');
+  } finally { w.users = saved; }
 });
 
 test('people: emails are checked and lowercased, and the list is saved', async () => {
@@ -376,8 +391,8 @@ test('people: emails are checked and lowercased, and the list is saved', async (
   r = await api('POST', '/api/setup/people', { directory: { 'Tom@Example.com': 'u-tom', 'new@example.com': 'u-new' } });
   assert.deepEqual(r.body, { ok: true, directory: { 'tom@example.com': 'u-tom', 'new@example.com': 'u-new' } });
   const { body } = await api('GET', '/api/setup/people');
-  assert.equal(body.people.find(p => p.userId === 'u-tom').email, 'tom@example.com');
-  assert.deepEqual(body.people.find(p => p.userId === 'u-new'), { userId: 'u-new', email: 'new@example.com', keys: 0, workspaces: [] });
+  assert.deepEqual([body.people.find(p => p.userId === 'u-tom').email, body.people.find(p => p.userId === 'u-tom').source], ['tom@example.com', 'added']);
+  assert.deepEqual(body.people.find(p => p.userId === 'u-new'), { userId: 'u-new', email: 'new@example.com', name: null, keys: 0, workspaces: [], source: 'added' });
   assert.equal((await api('GET', '/api/setup')).body.steps.people, true);
 });
 

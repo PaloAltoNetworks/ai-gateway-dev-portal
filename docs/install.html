@@ -261,11 +261,11 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 
 <h2 id="people">People</h2>
 <p>Optional, and usually not needed. A user key belongs to a gateway user ID. When someone signs in, the portal finds their ID by their email among the workspace's members synced from your directory (Cloud Identity Engine), so they see their own keys.</p>
-<p>A workspace with no synced members shows no keys until directory sync maps a group to it in Strata Cloud Manager. Until then, or for someone who isn't synced, map their sign-in email to their user ID here.</p>
 <ol>
-  <li>The console lists everyone who holds a user key, with their SCM user ID and workspaces.</li>
-  <li>Type the email each person signs in with next to their ID.</li>
-  <li>For someone with no key yet, click <strong>Add a person</strong> and enter their SCM user ID.</li>
+  <li>The console lists everyone synced into your workspaces, marked <strong>Directory</strong>. They need nothing here.</li>
+  <li>If a workspace has no synced members, the console says so. Developers there see no keys until a directory group is mapped to the workspace in Strata Cloud Manager. Map one, then click <strong>Check again</strong>.</li>
+  <li>Key holders the directory does not name are marked <strong>Needs an email</strong>. Type the email they sign in with.</li>
+  <li>For anyone else, click <strong>Add a person</strong> and enter their user ID and email.</li>
   <li>Click <strong>Save and continue</strong>, or skip and come back from <strong>Settings</strong>.</li>
 </ol>
 <p>After you add people, generate the files again and redeploy.</p>

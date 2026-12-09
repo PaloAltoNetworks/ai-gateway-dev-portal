@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.2 · 9 December 2026
+
+Setup's People step shows who the portal already recognises.
+
+- **Synced people are listed, marked Directory.** Everyone synced from your directory into your workspaces, with their keys. They need nothing in setup.
+- **Workspaces nobody can use are named.** If no one is synced into a workspace, the step says so: developers there see no keys until a directory group is mapped to it.
+- **Hand-mapping is only for the rest.** Key holders the directory doesn't name are marked Needs an email, and Add a person covers anyone else.
+
 ## 1.2.1 · 9 December 2026
 
 The portal finds each person by their exact email among the workspace's directory-synced members.
