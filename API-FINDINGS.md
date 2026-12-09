@@ -33,6 +33,11 @@ Other facts about keys:
 - **A user key's `user_id` is an SCM identity ID, not a gateway member ID.** `POST /api-keys/user` with `user_id` set to the service account's own token `sub` returned 200 and a real `workspace-user` key, even though the workspace's `users[]` is empty. A random UUID or an email gives AB03 ("Invalid user_id"); no `user_id` gives AB01. So the backend checks the ID against the tenant's SCM identities.
 - **`scopes` is required** on user keys: without it, AB01 "Validation failed … param: scopes". The portal sends `["completions.write"]`.
 - **The full user-key lifecycle works live**: create, get, rotate (`key_transition_expires_at` 30 minutes out) and delete on `/api-keys/user[/{id}[/rotate]]`. Verified on the test workspace on 2026-12-09; the probe key was deleted.
+- **Every key write works on both types** (re-verified 2026-12-09 on `user` and `service`): create, get, update (`PUT` changes `name` and `usage_limits`; `defaults.metadata._user` is kept), rotate and delete. A deleted key's get returns 404.
+- **Create needs `workspace_id` in the body as well as the query.** Without it the create answers 404 "Invalid request".
+- **Rotate's `key_transition_period_ms` must be at least 30 minutes.** 300000, 600000 and 0 give 400 "Validation failed: Invalid value"; 1800000 works. Larger values were not tested.
+- **One rotation per transition window.** While the previous key version is still valid, a second rotate gives 400 "Cannot rotate: a previous key version is still active". So rotate cannot cut off a leaked key at once; deleting the key can.
+- Rotate returns the new full key (28 characters) and `key_transition_expires_at`; the old key keeps working until then.
 - **`?user_id=` on `GET /api-keys/user` is ignored**: it returns every user key in the workspace. Filtering to a person's own keys has to happen in the portal, which it does.
 - The organisation ID for this tenant is `<org-uuid>` (from a key's `organisation_id`).
 
