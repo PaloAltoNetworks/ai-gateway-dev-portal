@@ -29,29 +29,78 @@ const SEG = '[A-Za-z0-9_-]{1,128}';
 const PAGED = ['workspace_id', 'page_size', 'current_page'];
 // body: the call may send a JSON body. Only key admin routes do.
 const route = (method, plane, path, query, { body = false } = {}) => Object.freeze({ method, plane, path, query: Object.freeze(query), body });
-// The user portal's calls. A person sees their own user keys, so it reads user keys and nothing else.
+// The user portal's calls. A person sees their own user keys, and the service keys handed to them (by a
+// default-metadata label, SERVICE_KEY_METADATA), so it reads both lists.
 export const PORTAL_ROUTES = Object.freeze([
   route('GET', 'workspace', /^\/workspaces$/, ['limit', 'offset']),
   route('GET', 'control', new RegExp(`^/workspaces/${SEG}$`), ['workspace_id']),
-  route('GET', 'control', /^\/api-keys\/user$/, PAGED),
+  route('GET', 'control', /^\/api-keys\/(user|service)$/, PAGED),
   route('GET', 'control', /^\/(providers|providers\/models|mcp-servers)$/, PAGED),
   route('GET', 'control', /^\/logs$/, ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']),
   // The workspace's directory-provisioned members, searched by the signed-in person's email: their gateway user ID.
   route('GET', 'control', /^\/dp-members$/, ['workspace_id', 'search', 'page_size', 'current_page']),
 ]);
-// The admin console also lists every key in a workspace, service keys included.
-export const CONSOLE_ROUTES = Object.freeze([...PORTAL_ROUTES, route('GET', 'control', /^\/api-keys\/service$/, PAGED)]);
+// The admin console reads the same lists.
+export const CONSOLE_ROUTES = PORTAL_ROUTES;
 export const READ_ROUTES = PORTAL_ROUTES;
-// The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys.
+// The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys,
+// and changes and rotates service keys to hand them off (never makes or deletes one).
 // The user portal never gets this list, and never holds that account.
 const USER_KEY = new RegExp(`^/api-keys/user/${SEG}$`);
+const SERVICE_KEY = new RegExp(`^/api-keys/service/${SEG}$`);
 export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('POST', 'control', /^\/api-keys\/user$/, ['workspace_id'], { body: true }),
   route('GET', 'control', USER_KEY, ['workspace_id']),
   route('PUT', 'control', USER_KEY, ['workspace_id'], { body: true }),
   route('POST', 'control', new RegExp(`^/api-keys/user/${SEG}/rotate$`), ['workspace_id'], { body: true }),
   route('DELETE', 'control', USER_KEY, ['workspace_id']),
+  route('GET', 'control', SERVICE_KEY, ['workspace_id']),
+  route('PUT', 'control', SERVICE_KEY, ['workspace_id'], { body: true }),
+  route('POST', 'control', new RegExp(`^/api-keys/service/${SEG}/rotate$`), ['workspace_id'], { body: true }),
 ]);
+
+/* ── Service keys handed to people ── */
+// SERVICE_KEY_METADATA names default-metadata keys (service_owner, say). A service key that carries one of them
+// belongs to the people its value names: an email, or an identifier SERVICE_KEY_OWNERS maps to emails. A value
+// may list several, split by commas, semicolons or spaces.
+export const METADATA_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+export const isOwnerEmail = v => typeof v === 'string' && EMAIL.test(v);
+export function parseServiceKeys(metadataSrc, ownersSrc) {
+  const metadataKeys = [...new Set(String(metadataSrc || '').split(',').map(x => x.trim()).filter(Boolean))];
+  const bad = metadataKeys.find(k => !METADATA_KEY.test(k));
+  if (bad) throw new Error(`SERVICE_KEY_METADATA has "${bad}", which is not a metadata key name (letters, digits, '.', '-', '_')`);
+  const owners = {};
+  if (ownersSrc) {
+    let parsed;
+    try { parsed = JSON.parse(ownersSrc); } catch { throw new Error('SERVICE_KEY_OWNERS must be JSON, for example {"team-payments":["ana@example.com"]}'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('SERVICE_KEY_OWNERS must be a JSON object');
+    for (const [id, v] of Object.entries(parsed)) {
+      const emails = [].concat(v).map(e => String(e).trim().toLowerCase());
+      if (!emails.every(isOwnerEmail)) throw new Error(`SERVICE_KEY_OWNERS maps "${id}" to something that is not an email`);
+      owners[id.trim().toLowerCase()] = [...new Set([...(owners[id.trim().toLowerCase()] || []), ...emails])];
+    }
+  }
+  return { metadataKeys, owners };
+}
+// [{ key, value, emails, unknown }] for each configured metadata key a service key carries. unknown: the
+// identifiers in the value that are not emails and that SERVICE_KEY_OWNERS does not map.
+export function serviceKeyLabels(metadata, { metadataKeys = [], owners = {} } = {}) {
+  const out = [];
+  for (const key of metadataKeys) {
+    const raw = metadata?.[key];
+    if (raw == null || String(raw).trim() === '') continue;
+    const value = String(raw).trim();
+    const emails = new Set(), unknown = [];
+    for (const t of value.split(/[\s,;]+/).filter(Boolean).map(x => x.toLowerCase())) {
+      if (isOwnerEmail(t)) emails.add(t);
+      else if (!owners[t]) unknown.push(t);
+      for (const e of owners[t] || []) emails.add(e);
+    }
+    out.push({ key, value, emails: [...emails], unknown });
+  }
+  return out;
+}
 
 // The allowlist entry for a call, or null. keys: the query keys it sets; hasBody: whether it sends one.
 export function allowedCall(method, plane, path, keys = [], hasBody = false, routes = PORTAL_ROUTES) {
@@ -112,6 +161,7 @@ export function gatewayConfigFromEnv(env) {
       workspace: trim(env.WORKSPACE_API_URL || DEFAULT_ENDPOINTS.workspaceUrl),
     },
     userDirectory,
+    serviceKeys: parseServiceKeys(env.SERVICE_KEY_METADATA, env.SERVICE_KEY_OWNERS),
   };
 }
 
@@ -119,7 +169,7 @@ export function gatewayConfigFromEnv(env) {
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
 export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {}) {
-  cfg = { ...cfg, userDirectory: cfg.userDirectory || {} };
+  cfg = { ...cfg, userDirectory: cfg.userDirectory || {}, serviceKeys: cfg.serviceKeys || { metadataKeys: [], owners: {} } };
   const { call: CALL_SECONDS, logs: LOGS_SECONDS, token: TOKEN_SECONDS } = { ...TIMEOUTS, ...timeouts };
   const planeBase = Object.fromEntries(Object.entries(cfg.planes).map(([k, v]) => [k, new URL(v)]));
 
@@ -375,9 +425,27 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     return { description: String(k.description || ''), sealed };
   }
 
+  /* ── Service keys with a configured label: who each belongs to ── */
+  // [{ ...toKey, labels }] for the workspace's service keys that carry one of the metadata keys in settings
+  // (SERVICE_KEY_METADATA by default; the console passes its own while the admin tries settings out).
+  async function labelledServiceKeys(ws, settings = cfg.serviceKeys) {
+    if (!settings.metadataKeys.length) return [];
+    return (await listType(ws, 'service'))
+      .map(k => ({ ...toKey(k), labels: serviceKeyLabels(k.defaults?.metadata, settings) }))
+      .filter(k => k.labels.length);
+  }
+  // One service key read fresh, so a key rotated a moment ago opens to its new value: { description, labels },
+  // or null when it carries no configured label.
+  async function sealedServiceKey(ws, keyId) {
+    if (!cfg.serviceKeys.metadataKeys.length) return null;
+    const k = (await all('/api-keys/service', { workspace_id: ws.id })).find(x => x.id === keyId);
+    const labels = k ? serviceKeyLabels(k.defaults?.metadata, cfg.serviceKeys) : [];
+    return labels.length ? { description: String(k.description || ''), labels } : null;
+  }
+
   /* ── User key writes: the console's key admin account only (KEY_ADMIN_ROUTES; any other list refuses them) ── */
   const wsQuery = wsId => ({ query: { workspace_id: wsId } });
-  const forgetKeys = wsId => cache.delete(`keys:user:${wsId}`);
+  const forgetKeys = wsId => { cache.delete(`keys:user:${wsId}`); cache.delete(`keys:service:${wsId}`); };
   const userKeys = {
     get: (wsId, id) => mgmt('GET', `/api-keys/user/${id}`, wsQuery(wsId)),
     create: (wsId, body) => mgmt('POST', '/api-keys/user', { ...wsQuery(wsId), body: { ...body, workspace_id: wsId } }).finally(() => forgetKeys(wsId)),
@@ -399,13 +467,17 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
       }
     },
   };
+  // Service keys: the key admin changes and rotates one to hand it off. It never makes or deletes one.
+  const serviceKeys = {
+    get: (wsId, id) => mgmt('GET', `/api-keys/service/${id}`, wsQuery(wsId)),
+    update: (wsId, id, body) => mgmt('PUT', `/api-keys/service/${id}`, { ...wsQuery(wsId), body }).finally(() => forgetKeys(wsId)),
+    rotate: (wsId, id) => mgmt('POST', `/api-keys/service/${id}/rotate`, { ...wsQuery(wsId), body: { key_transition_period_ms: 1_800_000 } }).finally(() => forgetKeys(wsId)),
+  };
 
-  // scope 'mine': ws.gatewayUserId's user keys. 'all': every user and service key in the workspace.
+  // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come
+  // from labelledServiceKeys, so a refused service list never hides people's keys).
   async function listKeys(ws, scope) {
-    if (scope === 'all') {
-      const [users, services] = await Promise.all([listType(ws, 'user'), listType(ws, 'service')]);
-      return [...users, ...services].map(toKey);
-    }
+    if (scope === 'users') return (await listType(ws, 'user')).map(toKey);
     // The list ignores ?user_id=, so filter here: a person sees only the user keys bound to them.
     if (!ws.gatewayUserId) return [];
     return (await listType(ws, 'user')).filter(k => k.user_id === ws.gatewayUserId).map(toKey);
@@ -470,5 +542,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     membership, members, ownSealedKey, userKeys, userDirectory: cfg.userDirectory,
+    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys,
   };
 }

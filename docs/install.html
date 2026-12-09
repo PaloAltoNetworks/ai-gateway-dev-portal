@@ -59,6 +59,7 @@
         <li><a href="#keycloak">Keycloak</a></li>
         <li><a href="#people">People</a></li>
         <li><a href="#key-admin">Key admin</a></li>
+        <li><a href="#service-keys">Service keys</a></li>
         <li><a href="#update">Update</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
       </ul>
@@ -274,6 +275,38 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, or revoke the key.</td></tr>
 </table></div>
 
+<h2 id="service-keys">Service keys</h2>
+<p>Optional. Hand service keys to the people who own them. Each owner sees their service keys on <strong>API keys</strong> in the user portal, below their personal keys, and can show a key's value whenever they need it. Everyone else sees nothing of them.</p>
+<p>A service key goes to the people its label names: a default metadata key on the service key in Strata Cloud Manager, such as <code>service_owner</code>. A label can name owners in two ways.</p>
+<ul>
+  <li><strong>Email address</strong>: <code>service_owner: ana@example.com</code>. List several owners with commas: <code>ana@example.com, raj@example.com</code>.</li>
+  <li><strong>Another identifier</strong>: a team name, an employee ID or anything else, such as <code>service_owner: team-payments</code>. Give the console a list that matches each identifier to email addresses.</li>
+</ul>
+<ol>
+  <li>In Strata Cloud Manager, add the label to each service key you want to hand off, under the key's default metadata.</li>
+  <li>In the console, open <strong>Service keys</strong> in setup. Enter the metadata keys you use. You can add more than one.</li>
+  <li>Choose how labels name owners. For identifiers, paste or upload a CSV with one line per identifier: the identifier, then one or more email addresses.
+    <div class="code"><pre>team-payments, ana@example.com, raj@example.com
+E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Click <strong>Preview</strong>. It lists every service key with one of those labels, and who would see it. Identifiers the list does not match are marked <strong>Not matched</strong>.</li>
+  <li>Click <strong>Save and continue</strong>, then generate the files again on <strong>Deploy</strong> and redeploy. They now carry <code>SERVICE_KEY_METADATA</code> and, for identifiers, <code>SERVICE_KEY_OWNERS</code>.</li>
+</ol>
+<p>Owners see a service key only in workspaces they are a member of. Matching ignores case.</p>
+<h3>Hand off a key</h3>
+<p>A service key's value exists only when it is made or rotated, so owners can show it once the console hands it off. This needs the <a href="#key-admin">key admin</a>. On <strong>Keys</strong>, under <strong>Service keys</strong>, click <strong>Hand off</strong>. The console rotates the key and seals the new value into its description, bound to that key and workspace, with the user portal's <code>KEY_DELIVERY_KEY</code>. The console never sees the value.</p>
+<ul>
+  <li>The old value keeps working for 30 minutes. Update the services that use the key in that time.</li>
+  <li>The sealed value replaces the key's description in Strata Cloud Manager. The label and other metadata stay.</li>
+  <li>Unlike a personal key, an owner can show a service key as often as they need. Every showing is written to the user portal's log, with who and which key. Hand-offs go to <code>audit.log</code> beside the config. Neither holds a key value.</li>
+  <li>Without a hand-off, owners see the key's name, label and limits, but not its value.</li>
+</ul>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"No one could see this key in the user portal. ..."</td><td>The key has no label that names an email, or the list does not match its identifier. Add or fix the label in Strata Cloud Manager, or add the identifier in <strong>Service keys</strong>.</td></tr>
+  <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, then hand it off again.</td></tr>
+</table></div>
+
 <h3>Finish setup</h3>
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
@@ -311,10 +344,11 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><td>"Could not check which workspaces you are in. ..."</td><td>Strata Cloud Manager did not say in time who is in the workspaces. It usually passes on the next try. The log names the workspace.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account. The log names the failing call.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer in time. ..."</td><td>A call took longer than 15 seconds (30 for usage). The log names it. If it keeps happening, check the portal's network path to <code>api.sase.paloaltonetworks.com</code>.</td></tr>
-  <tr><td>"This portal cannot show new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>, or without somewhere to record which keys it has shown (<code>STATE_DIR</code>, or the ConfigMap on Kubernetes). Redeploy with the files from <strong>Deploy</strong>.</td></tr>
+  <tr><td>"This portal cannot show keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>, or without somewhere to record which keys it has shown (<code>STATE_DIR</code>, or the ConfigMap on Kubernetes). Redeploy with the files from <strong>Deploy</strong>.</td></tr>
   <tr><td>"This key was already shown. ..."</td><td>Each key is shown once. Rotate it on <strong>Keys</strong> to give the person a new value.</td></tr>
   <tr><td>"Could not show the key right now. ..."</td><td>The portal could not record that it showed the key, so it did not show it. On Kubernetes, check the ConfigMap <code>ai-user-portal-reveals</code> and its Role. The log says why.</td></tr>
-  <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>.</td></tr>
+  <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>. For a service key, hand it off there.</td></tr>
+  <tr><td>A service key they own is missing</td><td>Its label does not name their email, or an identifier mapped to it, or they are not a member of its workspace. Check the preview in <a href="#service-keys">Service keys</a>, then redeploy after a change.</td></tr>
 </table></div>
 
 <p class="next"><a href="deploy.html">Deploy and scale <span aria-hidden="true">&rarr;</span></a></p>

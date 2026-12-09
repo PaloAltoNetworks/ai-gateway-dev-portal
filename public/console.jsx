@@ -89,6 +89,10 @@ const SetupSummary = ({ setup, edit }) => {
     { key: 'keyadmin', title: 'Key admin', optional: true, done: steps.keyadmin,
       body: steps.keyadmin ? <KeyValue rows={[['Client ID', mono(v.keyAdmin?.clientId)], ['Client secret', saved(v.keyAdmin?.hasSecret)]]} />
         : <p className="muted">Not added. Keys are made in Strata Cloud Manager.</p> },
+    { key: 'servicekeys', title: 'Service keys', optional: true, done: steps.servicekeys,
+      body: steps.servicekeys ? <KeyValue rows={[['Metadata keys', mono(v.serviceKeys?.metadataKeys.join(', '))],
+        ['Identifiers', Object.keys(v.serviceKeys?.owners || {}).length ? plural(Object.keys(v.serviceKeys.owners).length, 'identifier') : 'None. Labels name owners by email.']]} />
+        : <p className="muted">Not set up. People see only their personal keys.</p> },
   ];
   return (
     <section className="card summary">
