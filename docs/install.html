@@ -59,6 +59,7 @@
         <li><a href="#keycloak">Keycloak</a></li>
         <li><a href="#access">Workspace access</a></li>
         <li><a href="#people">People</a></li>
+        <li><a href="#key-admin">Key admin</a></li>
         <li><a href="#update">Update</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
       </ul>
@@ -269,6 +270,34 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <li>Click <strong>Save and continue</strong>, or skip and come back from <strong>Settings</strong>.</li>
 </ol>
 <p>After you add people, generate the files again and redeploy.</p>
+
+<h2 id="key-admin">Key admin</h2>
+<p>Optional. Without it, keys are made in Strata Cloud Manager, as before. With it, the console gets a <strong>Keys</strong> page where you make, rotate, end and revoke people's personal keys, and each person opens their new key in the user portal.</p>
+<ol>
+  <li>In <a href="https://stratacloudmanager.paloaltonetworks.com/settings/iam/access" target="_blank" rel="noopener">Identity &amp; Access</a>, add a second service account. Do not reuse the user portal's.</li>
+  <li>Set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>Superuser</strong>. Leave <strong>Scopes</strong> empty, then save.</li>
+  <li>Enter its client ID, secret and TSG ID in the console and click <strong>Check</strong>. The TSG ID must be the same as the service account's.</li>
+  <li>Generate the files again on <strong>Deploy</strong> and redeploy. They now carry <code>KEY_DELIVERY_KEY</code>. Then run the check on <strong>Deploy</strong>; <strong>Keys reach people</strong> must pass.</li>
+</ol>
+<p>The key admin account stays in the config on this computer. It never goes into the deploy files, and the user portal keeps its View Only account.</p>
+<h3>How a new key reaches its owner</h3>
+<p>The console never shows a key's value. When it makes or rotates a key, it seals the new value into the key's description for that person and workspace, with a key only the user portal holds (<code>KEY_DELIVERY_KEY</code>). The owner signs in to the user portal and clicks <strong>Show key</strong> on <strong>API keys</strong>. Nobody else can open it there, and Strata Cloud Manager stores only the sealed text.</p>
+<ul>
+  <li><strong>Make key</strong> gives a person in the workspace a key named Personal key. <strong>Make keys for all</strong> does it for everyone listed under <strong>No key yet</strong>.</li>
+  <li><strong>Rotate</strong> gives the key a new value. The old value keeps working for 30 minutes, and a key can be rotated once in that time. To stop a leaked key at once, revoke it.</li>
+  <li><strong>End in 7, 30 or 90 days</strong> sets the date the key stops working.</li>
+  <li><strong>Revoke</strong> deletes the key. Anything using it stops working at once.</li>
+</ul>
+<p>Every change is written to <code>audit.log</code> beside the config, and every <strong>Show key</strong> to the user portal's log. Neither holds a key value.</p>
+<p>Keys made in Strata Cloud Manager carry no sealed value. Rotate one here to deliver it. If you remove the key admin, the delivery key stays, so keys already delivered still open.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Use a second service account. ..."</td><td>Add another service account for keys. The user portal's stays View Only.</td></tr>
+  <tr><td>"The key admin account can read but not change keys. ..."</td><td>Give it the Superuser role on All Apps &amp; Services. The check makes nothing.</td></tr>
+  <tr><td>"People cannot open new keys until the user portal runs its latest files."</td><td>Redeploy with the files from <strong>Deploy</strong>, then run the check there.</td></tr>
+  <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, or revoke the key.</td></tr>
+</table></div>
+
 <h3>Finish setup</h3>
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
@@ -303,6 +332,8 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><td>"No workspace yet"</td><td>Their groups match nothing in <a href="#access">Workspace access</a>, or the ID token has no groups claim.</td></tr>
   <tr><td>"... is not matched to a gateway user in ... yet."</td><td>Add the person in <a href="#people">People</a> and redeploy.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account or did not answer. The log names the failing call.</td></tr>
+  <tr><td>"This portal cannot open new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>. Redeploy with the files from <strong>Deploy</strong>.</td></tr>
+  <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>.</td></tr>
 </table></div>
 
 <p class="next"><a href="deploy.html">Deploy and scale <span aria-hidden="true">&rarr;</span></a></p>

@@ -82,9 +82,13 @@ const PLANES = [['control', '/ai_gw/v2'], ['workspace', '/airs/workspace/v1']];
 const DENIED = { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } };
 const backend = (message, errorCode) => ({ success: false, data: { message, errorCode } });
 
-export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientSecret = 'mock-secret', tsgId = '1000000001', expiresIn = 900, orgId = 'org-mock' } = {}) {
+// Two service accounts: clientId is View Only, as the user portal's; keysClientId is a Superuser, as the
+// admin console's optional key admin. Only the Superuser may write keys; View Only gets 403, as live.
+export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientSecret = 'mock-secret', keysClientId = 'mock-keys', keysClientSecret = 'mock-keys-secret',
+  tsgId = '1000000001', expiresIn = 900, orgId = 'org-mock' } = {}) {
   const s = seed(orgId);
   s.tokens = new Set();
+  s.writers = new Set();   // tokens issued to the Superuser
   s.tokenRequests = 0;
   s.raw = [];   // every request that arrives, before any check, for the security tests
   const page = (rows, q) => {
@@ -123,6 +127,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     ['control', 'POST', /^\/api-keys\/(user|service)$/, (q, [type], body) => {
       const w = ws(q.get('workspace_id'));
       if (!w) return [403, backend('You do not have enough permissions to execute this request', 'AB03')];
+      if (body.workspace_id !== w.id) return [404, backend('Invalid request', 'AB08')];
       if (type === 'user' && !body.user_id) return [400, backend('Invalid request. Please check and try again.', 'AB01')];
       if (type === 'user' && !s.scmUsers.includes(body.user_id)) return [403, backend('Invalid user_id', 'AB03')];
       if (!Array.isArray(body.scopes) || !body.scopes.length) return [400, { success: false, data: { message: 'Validation failed: undefined: Invalid value', errorCode: 'AB01', error_details: [{ msg: 'Invalid value', param: 'scopes', location: 'body' }] } }];
@@ -132,14 +137,21 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       return { id, key: full, object: type };
     }],
     ['control', 'GET', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id]) => findKey(type, id, q) || [404, backend('Resource not found. Please try again.', 'AB08')]],
-    ['control', 'PUT', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id], body) => { const k = findKey(type, id, q); if (!k) return 404; Object.assign(k, body); return {}; }],
+    ['control', 'PUT', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id], body) => {
+      const k = findKey(type, id, q); if (!k) return 404;
+      if (body.expires_at && Date.parse(body.expires_at) <= Date.now()) return [400, backend('API key expiry date must be in the future', 'AB01')];
+      if (s.failPut) return [500, backend('Something went wrong', 'AB00')];
+      Object.assign(k, body); return {};
+    }],
     ['control', 'DELETE', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id]) => {
       const k = findKey(type, id, q); if (!k) return 404; s.keys = s.keys.filter(x => x !== k); return {};
     }],
     ['control', 'POST', /^\/api-keys\/(user|service)\/([^/]+)\/rotate$/, (q, [type, id]) => {
       const k = findKey(type, id, q); if (!k) return 404;
+      if (k.transitionUntil > Date.now()) return [400, backend('Cannot rotate: a previous key version is still active', 'AB01')];
       const full = fresh(); k.key = `${full.slice(0, 2)}*****${full.slice(-2)}`; k.last_rotated_at = new Date().toISOString();
-      return { id, key: full, key_transition_expires_at: new Date(Date.now() + 1_800_000).toISOString(), object: type };
+      k.transitionUntil = Date.now() + 1_800_000;
+      return { id, key: full, key_transition_expires_at: new Date(k.transitionUntil).toISOString(), object: type };
     }],
     ['control', 'GET', /^\/logs$/, (q) => {
       const from = Date.parse(q.get('timeOfGenerationMin')), to = Date.parse(q.get('timeOfGenerationMax'));
@@ -193,11 +205,13 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       if (req.method === 'POST' && url.pathname === '/oauth2/access_token') {
         s.tokenRequests++;
         const form = new URLSearchParams(raw);
-        const basic = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-        if (req.headers.authorization !== `Basic ${basic}`) return send(401, { error: 'invalid_client' });
+        const basic = (id, secret) => `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`;
+        const writer = req.headers.authorization === basic(keysClientId, keysClientSecret);
+        if (!writer && req.headers.authorization !== basic(clientId, clientSecret)) return send(401, { error: 'invalid_client' });
         if (form.get('grant_type') !== 'client_credentials' || form.get('scope') !== `tsg_id:${tsgId}`) return send(400, { error: 'invalid_scope' });
         const access_token = `mock-token-${crypto.randomBytes(8).toString('hex')}`;
         s.tokens.add(access_token);
+        if (writer && !s.keysReadOnly) s.writers.add(access_token);   // s.keysReadOnly: the Superuser was given View Only
         return send(200, { access_token, token_type: 'Bearer', expires_in: expiresIn });
       }
 
@@ -208,6 +222,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       const path = url.pathname.slice(prefix.length);
       const body = raw ? JSON.parse(raw) : undefined;
       s.calls.push({ plane, method: req.method, path, query: Object.fromEntries(url.searchParams), body });
+      if (req.method !== 'GET' && !s.writers.has(bearer)) return send(403, DENIED);
       for (const [p, method, re, fn] of routes) {
         const m = p === plane && (method === '*' || req.method === method) && path.match(re);
         if (!m) continue;
@@ -231,6 +246,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         SCM_CLIENT_ID: clientId, SCM_CLIENT_SECRET: clientSecret, SCM_TSG_ID: tsgId,
         SCM_AUTH_URL: `${url}/oauth2/access_token`, AIGW_API_BASE_URL: `${url}/ai_gw`, WORKSPACE_API_URL: `${url}/airs/workspace/v1`,
       },
+      keyAdmin: { clientId: keysClientId, clientSecret: keysClientSecret, tsgId },
       state: s,
       close: () => new Promise(r => server.close(r)),
     });

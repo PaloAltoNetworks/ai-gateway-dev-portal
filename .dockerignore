@@ -8,6 +8,7 @@
 !gateway.js
 !config.js
 !admin.js
+!seal.js
 !public/*.html
 !public/*.jsx
 !public/*.css

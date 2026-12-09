@@ -151,6 +151,7 @@ const STEPS = [
   { key: 'sso', title: 'Sign-in' },
   { key: 'access', title: 'Workspace access' },
   { key: 'people', title: 'People', optional: true },
+  { key: 'keyadmin', title: 'Key admin', optional: true },
   { key: 'review', title: 'Review' },
 ];
 // Sign-in can wait until the portal goes live; Review and Deploy say so.
@@ -511,7 +512,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
     setBusy(false);
     if (!r.ok) return setError(r.error);
     reload();
-    go('review');
+    go('keyadmin');
   };
 
   const none = (people.data?.workspaces || []).filter(w => w.members === 0).map(w => w.name);
@@ -535,7 +536,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   return (
     <StepFrame title="People" guide={doc('install.html#people')}
       intro="Developers synced from your directory are found by their email. Add anyone else here."
-      actions={<><Back to="access" go={go} /><Button variant="ghost" onClick={() => go('review')}>Skip</Button>
+      actions={<><Back to="access" go={go} /><Button variant="ghost" onClick={() => go('keyadmin')}>Skip</Button>
         <Button variant="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue</Button></>}>
       {!setup.steps.scm ? (
         <NeedScm go={go}>Set up the service account first. It finds the people in your workspaces.</NeedScm>
@@ -568,6 +569,80 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   );
 };
 
+/* ── Key admin (optional) ───────────────────────────────────────────────── */
+// A second, Superuser account that lets this console make, rotate and revoke people's keys. It stays in the
+// config on this computer and never goes into the user portal's deploy files.
+const KeyAdminStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.keyAdmin || {};
+  const [f, setF] = useState({ clientId: v.clientId || '', clientSecret: '', tsgId: v.tsgId || setup.values.scm?.tsgId || '' });
+  const [busy, setBusy] = useState(null);   // 'check' | 'remove' | null
+  const [result, setResult] = useState(null);
+  const dirty = f.clientId !== (v.clientId || '') || f.clientSecret !== '';
+  const passed = result?.ok && !result.removed || (setup.steps.keyadmin && !dirty && !result);
+  const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
+  const onClientId = clientId => {
+    setF(p => ({ ...p, clientId, tsgId: tsgFromClientId(clientId) || p.tsgId }));
+    setResult(null);
+  };
+
+  const check = async () => {
+    const missing = !f.clientId.trim() ? 'Enter the client ID.' : !f.clientSecret && !(v.hasSecret && f.clientId.trim() === v.clientId) ? 'Enter the client secret.'
+      : !f.tsgId.trim() ? 'Enter the TSG ID.' : null;
+    if (missing) return setResult({ ok: false, error: missing });
+    setBusy('check');
+    const r = await post('/api/setup/keyadmin', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
+    setBusy(null);
+    setResult(r);
+    if (r.ok) { setF(p => ({ ...p, clientSecret: '' })); reload(); }
+  };
+  const remove = async () => {
+    setBusy('remove');
+    const r = await post('/api/setup/keyadmin', { remove: true });
+    setBusy(null);
+    setResult(r);
+    if (r.ok) { setF({ clientId: '', clientSecret: '', tsgId: setup.values.scm?.tsgId || '' }); reload(); }
+  };
+
+  return (
+    <StepFrame title="Key admin" guide={doc('install.html#key-admin')}
+      intro="Make, rotate and revoke people's keys from this console. Each person sees their new key in the user portal."
+      actions={<><Back to="people" go={go} />
+        {setup.steps.keyadmin && <Button variant="ghost" loading={busy === 'remove'} onClick={remove}>Remove</Button>}
+        {!passed && <Button variant="ghost" onClick={() => go('review')}>Skip</Button>}
+        <CheckButtons passed={passed} busy={busy === 'check'} onCheck={check} onNext={() => go('review')} /></>}>
+      {!setup.steps.scm ? (
+        <NeedScm go={go}>Set up the service account first. The key admin account must be in the same tenant.</NeedScm>
+      ) : (
+        <>
+          <Before items={[
+            <>In Strata Cloud Manager, open <a href={SCM_ACCESS} {...ext}>Identity &amp; Access</a>. Add a second <b>Service Account</b>.</>,
+            'Copy its client ID and client secret, and paste them below.',
+            <>Set <b>Apps &amp; Services</b> to <b>All Apps &amp; Services</b> and the role to <b>Superuser</b>. Leave <b>Scopes</b> empty, then save.</>,
+          ]} />
+          <div className="hint">This account stays on this computer. The user portal keeps its View Only account.</div>
+          <Field label="Client ID">
+            <Input mono value={f.clientId} onChange={onClientId} placeholder="keys@1234567890.iam.panserviceaccount.com" />
+          </Field>
+          <Field label="Client secret" help={v.hasSecret ? 'Leave empty to keep the saved secret.' : null}>
+            <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={v.hasSecret ? 'Saved' : ''} />
+          </Field>
+          <Field label="TSG ID" help="The same tenant as the service account.">
+            <Input mono value={f.tsgId} onChange={set('tsgId')} inputMode="numeric" width={200} placeholder="1234567890" />
+          </Field>
+          {result?.ok && result.removed && <Alert tone="success">Removed. Keys already delivered still open in the user portal.</Alert>}
+          {result?.ok && !result.removed && (
+            <Alert tone="success">
+              <div>Signed in. {plural(result.workspaces.length, 'workspace')} can be managed.</div>
+              {result.redeploy && <div className="alert-sub">Redeploy the user portal so it can open new keys. Deploy has the updated files.</div>}
+            </Alert>
+          )}
+          <Failed result={result} />
+        </>
+      )}
+    </StepFrame>
+  );
+};
+
 /* ── Review ─────────────────────────────────────────────────────────────── */
 const ReviewStep = ({ setup, go }) => {
   const [busy, setBusy] = useState(false);
@@ -586,7 +661,7 @@ const ReviewStep = ({ setup, go }) => {
 
   return (
     <StepFrame title="Review" intro={setup.setupDone ? 'Redeploy the user portal after a change.' : 'Finish to get your deploy files.'}
-      actions={<><Back to="people" go={go} />
+      actions={<><Back to="keyadmin" go={go} />
         {setup.setupDone ? <Button variant="primary" href="/#deploy">Go to Deploy</Button>
           : <Button variant="primary" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}</>}>
       {missing.length > 0 && !setup.setupDone && (
@@ -604,7 +679,7 @@ const ReviewStep = ({ setup, go }) => {
 };
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
-const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, access: AccessStep, people: PeopleStep, review: ReviewStep };
+const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, access: AccessStep, people: PeopleStep, keyadmin: KeyAdminStep, review: ReviewStep };
 
 // Where to land without a hash: the first unfinished required step, or Review.
 const firstStep = s => (s.setupDone ? 'review' : REQUIRED.find(k => !s.steps[k]) || 'review');
