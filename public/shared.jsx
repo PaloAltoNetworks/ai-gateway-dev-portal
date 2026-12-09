@@ -83,7 +83,12 @@ const fillDays = (series, n = 30) => {
 // GET only. Pages whose session is a token set window.apiHeaders to send it; otherwise the cookie goes.
 const api = async path => {
   const r = await fetch(path, { headers: window.apiHeaders?.() || {} });
-  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
+  if (r.status === 401) {
+    // reason: absent, invalid or expired. The sign-in screen says "Your session ended" for expired.
+    window.signedOutReason = (await r.json().catch(() => ({}))).reason || null;
+    window.dispatchEvent(new Event('signed-out'));
+    throw new Error('Signed out');
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
   return data;

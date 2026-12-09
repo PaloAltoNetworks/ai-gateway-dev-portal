@@ -150,7 +150,7 @@ sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="
 <p>On the Deploy page, enter the deployed portal's address and click <strong>Check</strong>. The checks run from your machine and do not sign in, so sign in once yourself after they pass.</p>
 <div class="table"><table>
   <tr><th>Check</th><th>Passes when</th><th>If it fails</th></tr>
-  <tr><td>Portal is up</td><td><code>/healthz</code> answers 200 and names the user portal.</td><td>The portal is not running, DNS is wrong, or the proxy does not forward to port 3000. Read the portal's log.</td></tr>
+  <tr><td>Portal is up</td><td><code>/healthz</code> answers 200, names the user portal, and its <code>phase</code> is <code>ready</code>.</td><td>The portal is not running, DNS is wrong, or the proxy does not forward to port 3000. Read the portal's log. If it says the service account is refused (<code>misconfigured</code>), check <code>SCM_CLIENT_ID</code>, <code>SCM_CLIENT_SECRET</code> and <code>SCM_TSG_ID</code>; if it is starting (<code>warming</code>), check again in a few seconds.</td></tr>
   <tr><td>Sign-in is wired</td><td><code>/auth/login</code> redirects to your identity provider with the saved client ID and redirect URI.</td><td>The deployment has old settings. Generate the files again and redeploy.</td></tr>
   <tr><td>Address matches</td><td>The address you checked matches the one saved in setup.</td><td>Change the address in Sign-in, update the redirect URI in your identity provider, then redeploy.</td></tr>
   <tr><td>Keys reach people</td><td>With a <a href="install.html#key-admin">key admin</a>: the portal holds the delivery key the console made.</td><td>The deployment has old settings. Generate the files again and redeploy.</td></tr>

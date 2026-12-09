@@ -199,8 +199,7 @@ test('a discovery document that names another issuer or token endpoint stops sig
     try {
       const url = await listen(server);
       const r = await fetch(`${url}/auth/login`, { redirect: 'manual' });
-      assert.equal(r.status, 502, JSON.stringify(tamper(issuer)));
-      assert.equal(r.headers.get('location'), null);
+      assert.deepEqual([r.status, r.headers.get('location')], [302, '/?auth=provider_error'], JSON.stringify(tamper(issuer)));
       assert.deepEqual(tokenHits, []);
     } finally {
       await new Promise(r => server.close(r));

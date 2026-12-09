@@ -245,6 +245,11 @@ spec:
           envFrom:
             - secretRef:
                 name: ${NS}
+          # Kubernetes stops routing to the pod while it sleeps; then the portal finishes open requests (up to 10 s).
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           readinessProbe:
             httpGet:
               path: /healthz
