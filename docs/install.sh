@@ -90,7 +90,8 @@ trap - EXIT
 say "Start it again later with: $shown admin"
 say ""
 
-# exec replaces this shell, so Ctrl+C in this terminal stops the admin console. This script's input is
-# the download, so give the console the terminal instead: pressing Enter there prints a new console link.
-if (exec </dev/tty) 2>/dev/null; then exec "$bin" admin "$@" </dev/tty; fi
-exec "$bin" admin "$@"
+# exec replaces this shell, so Ctrl+C in this terminal stops the admin console. The console is not given
+# /dev/tty as its input: Bun on macOS cannot watch that device (kqueue answers EINVAL) and the console
+# crashed. Without a terminal to read, it skips "Press Enter for a new link"; started again later from
+# the terminal, it has one.
+exec "$bin" admin "$@" </dev/null
