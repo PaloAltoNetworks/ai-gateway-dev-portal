@@ -44,7 +44,7 @@ test('the allowlist admits exactly the portal\'s reads', () => {
     ['GET', 'control', '/providers/models', ['workspace_id']],
     ['GET', 'control', '/mcp-servers', ['workspace_id']],
     ['GET', 'control', '/logs', ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']],
-    ['GET', 'control', '/mcp-servers/mcp-docs/user-access', ['workspace_id', 'search', 'page_size']],
+    ['GET', 'control', '/dp-members', ['workspace_id', 'search', 'page_size', 'current_page']],
   ];
   for (const [m, plane, path, keys] of ok) assert.ok(allowedCall(m, plane, path, keys), `${m} ${plane} ${path}`);
   const refused = [
@@ -55,15 +55,16 @@ test('the allowlist admits exactly the portal\'s reads', () => {
     ['GET', 'control', '/workspaces/../api-keys/user'], ['GET', 'control', '/workspaces/a%2Fb'], ['GET', 'control', '/workspaces/a/b'],
     ['GET', 'control', '/workspaces/a?x=1'], ['GET', 'control', '/workspaces/a#b'], ['GET', 'control', '/integrations/../../x/models'],
     ['GET', 'control', '/integrations/a%2E%2E/models'], ['GET', 'control', '/logs/'], ['GET', 'control', '//logs'],
-    ['GET', 'workspace', '/api-keys/user'], ['GET', 'auth', '/workspaces'], ['POST', 'control', '/mcp-servers/s1/user-access'],
-    ['PUT', 'control', '/mcp-servers/s1/user-access'], ['GET', 'control', '/mcp-servers/s1/user-access/u1'], ['GET', 'control', '/mcp-servers/a/b/user-access'],
-    ['GET', 'control', '/mcp-servers/../user-access'], ['GET', 'workspace', '/mcp-servers/s1/user-access'],
+    ['GET', 'workspace', '/api-keys/user'], ['GET', 'auth', '/workspaces'], ['POST', 'control', '/dp-members'],
+    ['PUT', 'control', '/dp-members'], ['GET', 'control', '/dp-members/u1'], ['GET', 'control', '/dp-members/'], ['GET', 'workspace', '/dp-members'],
+    // The organisation-wide list is the admin plane's, and the MCP people list is no longer needed.
+    ['GET', 'control', '/admin/v2/dp-members'], ['GET', 'control', '/mcp-servers/s1/user-access'], ['PUT', 'control', '/mcp-servers/s1/user-access'],
     ['get', 'control', '/providers'], ['GET', 'control', undefined], ['GET', 'control', ''],
   ];
   for (const [m, plane, path] of refused) assert.equal(allowedCall(m, plane, path, ['workspace_id']), null, `${m} ${plane} ${path}`);
   assert.equal(allowedCall('GET', 'control', '/providers', ['workspace_id', 'include_secrets']), null, 'unknown query key');
   assert.equal(allowedCall('GET', 'control', '/providers', ['workspace_id'], true), null, 'a GET with a body');
-  assert.equal(allowedCall('GET', 'control', '/mcp-servers/s1/user-access', ['workspace_id', 'search', 'enabled']), null, 'unknown query key');
+  assert.equal(allowedCall('GET', 'control', '/dp-members', ['workspace_id', 'search', 'email']), null, 'unknown query key');
   assert.ok(READ_ROUTES.every(r => r.method === 'GET'), 'reads only');
   assert.throws(() => READ_ROUTES.push({}), 'the list cannot be extended at run time');
   assert.throws(() => { READ_ROUTES[0].method = 'POST'; }, 'entries cannot be changed');
@@ -121,7 +122,7 @@ test('the route lists are exactly these', () => {
     'GET control ^\\/api-keys\\/user$ workspace_id,page_size,current_page',
     'GET control ^\\/(providers|providers\\/models|mcp-servers)$ workspace_id,page_size,current_page',
     'GET control ^\\/logs$ workspace_id,timeOfGenerationMin,timeOfGenerationMax',
-    'GET control ^\\/mcp-servers\\/[A-Za-z0-9_-]{1,128}\\/user-access$ workspace_id,search,page_size',
+    'GET control ^\\/dp-members$ workspace_id,search,page_size,current_page',
   ];
   assert.deepEqual(show(PORTAL_ROUTES), portal);
   assert.equal(READ_ROUTES, PORTAL_ROUTES);

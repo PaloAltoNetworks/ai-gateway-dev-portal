@@ -260,8 +260,8 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 </table></div>
 
 <h2 id="people">People</h2>
-<p>Optional. It lets the portal show each developer their own API keys.</p>
-<p>A user key belongs to an SCM user ID, and Strata Cloud Manager cannot look up that ID from an email address. The portal first looks for the person in the workspace's member list, then in the list you build here.</p>
+<p>Optional, and usually not needed. A user key belongs to a gateway user ID. When someone signs in, the portal finds their ID by their email among the workspace's members synced from your directory (Cloud Identity Engine), so they see their own keys.</p>
+<p>A workspace with no synced members shows no keys until directory sync maps a group to it in Strata Cloud Manager. Until then, or for someone who isn't synced, map their sign-in email to their user ID here.</p>
 <ol>
   <li>The console lists everyone who holds a user key, with their SCM user ID and workspaces.</li>
   <li>Type the email each person signs in with next to their ID.</li>

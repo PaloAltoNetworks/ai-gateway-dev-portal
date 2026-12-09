@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 · 9 December 2026
+
+The portal finds each person by their exact email among the workspace's directory-synced members.
+
+- **One exact match.** When someone signs in, the portal looks up their email in the members synced from your directory into the workspace, and takes the one row whose email is exactly theirs. It no longer needs an MCP server in the workspace, or the wildcard checks that went with it.
+- **A shorter list of calls.** The MCP people list is off the user portal's allowlist; the members list takes its place, still with the View Only role.
+- A workspace with no synced members shows no keys until directory sync maps a group to it. Until then, add people by hand in setup's People step.
+
 ## 1.2.0 · 9 December 2026
 
 Both apps look like the rest of the site, and setup walks you through Strata Cloud Manager.
