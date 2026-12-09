@@ -108,6 +108,7 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 - **`expires_at` can be set on create and moved by PUT** to any future time. A past time gives 400 "API key expiry date must be in the future".
 - **A create with an empty body tells the roles apart without making anything.** `POST /api-keys/user?workspace_id=<id>` with `{}`: Superuser gets 404 "Invalid request" (AB02, no `workspace_id` in the body), View Only gets 403 "Access denied". Setup's key admin check uses it.
 - **Sealed delivery works end to end.** A key made for a directory-synced person, its value sealed into the description (151 characters), opened by the user portal for that person: the value answers 200 at the gateway's `/models`, a made-up key 401. After a rotate the new value also answers 200, and a second rotate within 30 minutes is refused. The test key was revoked.
+- **The key admin can make a service key (2026-12-10).** `POST /api-keys/service?workspace_id=<id>` with `{ name, workspace_id, scopes: ["completions.write"], description, defaults: { metadata }, expires_at }` answers 200 with the full value once. A PUT of `description` right after seals it, and the label, `expires_at` and scopes stay. The test key was deleted.
 
 ## Directory-provisioned members: email to user ID (verified 2026-12-09)
 

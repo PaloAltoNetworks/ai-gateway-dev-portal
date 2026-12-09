@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0 · 10 December 2026
+
+Both apps move their navigation to a sidebar, and the console makes service keys.
+
+- **A sidebar in both apps.** The user portal's sidebar holds the workspace, the four pages and, at the foot, who is signed in with Sign out. The console's holds Deploy, Keys and Settings, with Docs at the foot. On a phone or narrow window, the menu button opens the same sidebar from the left.
+- **Make a service key on Keys.** With a key admin, click New service key under Service keys. Name the key, enter its owners by email or by an identifier from your list, and choose when it ends. The console makes the key with the owners' label and seals its value for them, as a hand-off does, so they can show it in the user portal right away. The console never sees the value and never deletes a service key.
+- Making a service key goes to `audit.log`, with the key, its label and who it reaches.
+
 ## 1.8.0 · 10 December 2026
 
 People and apps can call AI Gateway with tokens from your identity provider, in place of API keys.

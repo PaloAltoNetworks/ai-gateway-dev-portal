@@ -13,8 +13,6 @@
 <style>
   .prose-col { max-width: var(--prose); }
 
-  /* Top bar: the workspace name, plain when there is only one */
-  .ws-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-weight: var(--weight-medium); }
 
   /* Getting started */
   .req-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
@@ -62,32 +60,22 @@
   .cat-foot .copy-cell { flex: 1; }
 
   /* Boot skeleton: the same frame as the first screen */
-  .boot-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-  .boot-right { display: flex; align-items: center; gap: var(--space-5); }
+  .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+  .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
+  .boot-nav-v .sk { margin: 12px 10px; }
   .boot-step { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
-  @media (max-width: 759px) {
-    .ws-name { max-width: 180px; }
-  }
 </style>
 </head>
 <body>
-<div id="root">
-  <header class="topbar"><div class="wrap">
-    <div class="boot-bar">
-      <svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
-      <span class="sk" style="width:112px;height:14px"></span>
-      <span class="topbar-div hide-narrow"></span>
-      <span class="sk hide-narrow" style="width:120px;height:14px"></span>
-    </div>
-    <div class="boot-right">
-      <span class="sk hide-narrow" style="width:96px;height:12px"></span>
-      <span class="sk hide-narrow" style="width:62px;height:12px"></span>
-      <span class="sk hide-narrow" style="width:58px;height:12px"></span>
-      <span class="sk hide-narrow" style="width:54px;height:12px"></span>
-      <span class="sk hide-narrow" style="width:32px;height:32px;border-radius:50%"></span>
-      <span class="sk only-narrow" style="width:36px;height:36px"></span>
-    </div>
-  </div></header>
+<div id="root"><div class="shell">
+  <aside class="side" aria-hidden="true">
+    <div class="side-brand"><span class="boot-brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk" style="width:112px;height:14px"></span></span></div>
+    <div class="side-switch"><span class="sk" style="height:40px;border-radius:10px"></span></div>
+    <div class="boot-nav-v"><span class="sk" style="width:70%;height:12px"></span><span class="sk" style="width:52%;height:12px"></span><span class="sk" style="width:46%;height:12px"></span><span class="sk" style="width:40%;height:12px"></span></div>
+    <div class="side-foot"><div class="side-acct"><span class="sk" style="width:32px;height:32px;border-radius:50%"></span><span class="sk" style="width:120px;height:12px"></span></div></div>
+  </aside>
+  <header class="shell-bar" aria-hidden="true"><span class="sk" style="width:36px;height:36px"></span><span class="boot-brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk" style="width:112px;height:14px"></span></span></header>
+  <div class="shell-main">
   <main class="page wrap" aria-busy="true" aria-label="Loading"><div class="prose-col">
     <div class="page-header"><div class="page-header-text"><span class="sk sk-h1" style="width:200px"></span><span class="sk sk-desc" style="width:280px"></span></div></div>
     <ol class="steps">
@@ -95,7 +83,8 @@
       <li class="step"><span class="step-num"></span><div class="boot-step"><span class="sk" style="width:160px;height:16px"></span><span class="sk" style="height:190px"></span></div></li>
     </ol>
   </div></main>
-</div>
+  </div>
+</div></div>
 
 <!-- Pinned with Subresource Integrity, after #root so the loading screen paints while they download.
      To change a version, update the hash too (sha384 of the npm package file). -->
@@ -532,60 +521,49 @@ const CatalogPage = ({ ws, sub, go }) => {
 
 /* ── Shell ──────────────────────────────────────────────────────────────── */
 const NAV = [
-  { key: 'start', label: 'Getting started' },
-  { key: 'overview', label: 'Overview' },
-  { key: 'keys', label: 'API keys' },
-  { key: 'catalog', label: 'Catalog' },
+  { key: 'start', label: 'Getting started', icon: 'flag' },
+  { key: 'overview', label: 'Overview', icon: 'chart' },
+  { key: 'keys', label: 'API keys', icon: 'key' },
+  { key: 'catalog', label: 'Catalog', icon: 'grid' },
 ];
 const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
 const TITLES = { start: 'Getting started', overview: 'Overview', keys: 'API keys', catalog: 'Catalog' };
 
+// The workspace at the top of the sidebar: a menu when there are several, its name when there is one.
+const initialOf = name => (String(name).trim()[0] || '?').toUpperCase();
 const WorkspaceSwitcher = ({ me, ws, choose }) => {
-  if (me.workspaces.length < 2) return <span className="ws-name" title={ws.name}>{ws.name}</span>;
+  const face = <><span className="switch-initial" aria-hidden="true">{initialOf(ws.name)}</span><span className="switch-name" title={ws.name}>{ws.name}</span></>;
+  if (me.workspaces.length < 2) return <div className="side-plain">{face}</div>;
   return (
     <Dropdown label="Workspace"
       items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id, onSelect: () => choose(w.id) }))}
       trigger={p => (
-        <MenuButton icon="chevrons-up-down" aria-label={`Workspace: ${ws.name}`} title={ws.name} {...p}>{ws.name}</MenuButton>
+        <button type="button" className="switch-btn" aria-label={`Workspace: ${ws.name}`} {...p}>{face}<Icon name="chevrons-up-down" size={14} /></button>
       )} />
   );
 };
+// In the drawer, the workspaces are rows to tap rather than a menu over the nav.
+const WorkspaceRows = ({ me, ws, choose }) => (me.workspaces.length < 2 ? <WorkspaceSwitcher me={me} ws={ws} choose={choose} /> : <>
+  <div className="side-label" aria-hidden="true">Workspace</div>
+  <SheetChoices label="Workspace" items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id, onSelect: () => choose(w.id) }))} />
+</>);
 
 const Portal = ({ me, ws, choose }) => {
   const [page, sub, go] = useHashRoute(PAGES, 'start');
-  const narrow = useNarrow();
-  const [menu, setMenu] = useState(false);
   const name = me.config.portalName;
   useEffect(() => { document.title = `${TITLES[page]} · ${name}`; }, [page, name]);
-  useEffect(() => { if (!narrow) setMenu(false); }, [narrow]);
   const Page = PAGES[page];
-  const brand = <Brand name={name} href="#start" />;
 
-  return <>
-    <TopBar brand={brand}
-      right={narrow
-        ? <IconButton label="Open menu" icon="menu" size="lg" tip="bottom-end" aria-expanded={menu} onClick={() => setMenu(true)} />
-        : <>
-            <NavLinks items={NAV} active={page} />
-            <AccountMenu user={me.user} items={[{ key: 'out', label: 'Sign out', icon: 'sign-out', onSelect: signOut }]} />
-          </>}>
-      {!narrow && <><span className="topbar-div" aria-hidden="true" /><WorkspaceSwitcher me={me} ws={ws} choose={choose} /></>}
-    </TopBar>
-    <Sheet open={menu} onClose={() => setMenu(false)} label="Menu" brand={<Brand name={name} />}>
-      {me.workspaces.length > 1 && <>
-        <SheetChoices label="Workspace" items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id,
-          onSelect: () => { choose(w.id); setMenu(false); } }))} />
-        <SheetDivider />
-      </>}
-      <NavLinks items={NAV} active={page} vertical onSelect={() => setMenu(false)} />
-      <SheetDivider />
-      <Account user={me.user} />
-      <Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>
-    </Sheet>
-    <main id="main" className="page wrap">
-      <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} />
-    </main>
-  </>;
+  return (
+    <AppShell brand={<Brand name={name} href="#start" />} nav={NAV} active={page}
+      sideSwitch={<WorkspaceSwitcher me={me} ws={ws} choose={choose} />}
+      drawerSwitch={<WorkspaceRows me={me} ws={ws} choose={choose} />}
+      foot={<SideAccount user={me.user} onSignOut={signOut} />}>
+      <main id="main" className="page wrap">
+        <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} />
+      </main>
+    </AppShell>
+  );
 };
 
 /* ── Screens with nothing to show ───────────────────────────────────────── */
