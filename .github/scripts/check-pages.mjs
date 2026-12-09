@@ -1,6 +1,6 @@
 // Checks the GitHub Pages site in docs/ before it deploys:
 // the pages are well formed, every local link and #anchor resolves, every anchor the apps link to exists,
-// the top bar holds only Docs and the GitHub mark, the homepage stays short, the redirect stubs for old
+// the top bar holds only Docs, Changelog and the GitHub mark, the homepage stays short, the redirect stubs for old
 // links work, the installer is in place, the docs cover every setting the user portal reads, and the text
 // follows the writing rules.
 // Run: node .github/scripts/check-pages.mjs
@@ -22,7 +22,7 @@ const ANCHORS = {
   'install.html': ['install', 'service-account', 'gateway', 'sso', 'access', 'people', 'update', 'troubleshooting'],
   'deploy.html': ['docker', 'kubernetes', 'linux', 'try-locally', 'check', 'scale', 'reference'],
 };
-const PAGES = ['index.html', ...Object.keys(ANCHORS)];
+const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];
 // Earlier releases link to these pages; they redirect and stay out of every nav.
 const STUBS = { 'setup.html': 'install.html', 'scale.html': 'deploy.html' };
 const ALL = [...PAGES, ...Object.keys(STUBS)];
@@ -74,7 +74,7 @@ for (const [p, s] of Object.entries(html)) {
   if (s.includes('ADMIN_GROUPS')) fail(p, 'mentions ADMIN_GROUPS, which the user portal does not read');
 }
 
-// The top bar on every page: the brand, then exactly "Docs" and an icon-only GitHub link.
+// The top bar on every page: the brand, then exactly "Docs", "Changelog" and an icon-only GitHub link.
 for (const p of PAGES) {
   const s = html[p];
   if (!s) continue;
@@ -82,10 +82,11 @@ for (const p of PAGES) {
   const nav = s.match(/<nav class="nav" aria-label="Main">([\s\S]*?)<\/nav>/)?.[1];
   if (!nav) { fail(p, 'has no top nav (<nav class="nav" aria-label="Main">)'); continue; }
   const links = [...nav.matchAll(/<a\s([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, inner]) => ({ attrs, inner }));
-  if (links.length !== 2) fail(p, `top nav has ${links.length} links, want 2 (Docs and GitHub)`);
-  const [docsLink, gh] = links;
+  if (links.length !== 3) fail(p, `top nav has ${links.length} links, want 3 (Docs, Changelog and GitHub)`);
+  const [docsLink, logLink, gh] = links;
+  if (!logLink || !/href="changelog.html"/.test(logLink.attrs) || visible(logLink.inner) !== 'Changelog') fail(p, 'second top nav link must be "Changelog" to changelog.html');
   if (!docsLink || !/href="install.html"/.test(docsLink.attrs) || visible(docsLink.inner) !== 'Docs') fail(p, 'first top nav link must be "Docs" to install.html');
-  if (!gh || !gh.attrs.includes(`href="${REPO}"`) || !/aria-label="GitHub"/.test(gh.attrs)) fail(p, 'second top nav link must go to GitHub with aria-label="GitHub"');
+  if (!gh || !gh.attrs.includes(`href="${REPO}"`) || !/aria-label="GitHub"/.test(gh.attrs)) fail(p, 'third top nav link must go to GitHub with aria-label="GitHub"');
   else if (visible(gh.inner) || !/<svg/.test(gh.inner)) fail(p, 'the GitHub link must be the mark alone, with no visible text');
   if (/href="(setup|scale)\.html/.test(s)) fail(p, 'links a redirect stub; link install.html or deploy.html');
 }

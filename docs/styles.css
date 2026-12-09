@@ -298,3 +298,20 @@ td.w code { white-space: normal; }
   .prose h2 { margin-top: var(--space-7); }
   .foot .wrap { height: 64px; }
 }
+
+/* Changelog: one release per row, version and date on the left. */
+.changelog { padding-block: var(--space-7) var(--space-9); }
+.changelog h1 { font-size: 36px; line-height: 42px; letter-spacing: var(--tracking-tight); }
+.changelog .lead { margin: var(--space-3) 0 var(--space-6); font-size: 17px; line-height: 28px; color: var(--ink-2); max-width: var(--prose); }
+.rel { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: var(--space-6); border-top: 1px solid var(--line); padding-block: var(--space-6); scroll-margin-top: 72px; }
+.rel .when { display: flex; flex-direction: column; gap: 2px; }
+.rel .when a { font-size: var(--text-lg); font-weight: 600; letter-spacing: var(--tracking-tight); color: var(--ink); text-decoration: none; }
+.rel .when a:hover { color: var(--accent); }
+.rel .when span { font-size: var(--text-sm); color: var(--muted); }
+.rel .notes { max-width: var(--prose); color: var(--ink-2); }
+.rel .notes p { margin: 0 0 var(--space-3); }
+.rel .notes p:first-child { color: var(--ink); font-weight: 500; }
+.rel .notes ul { margin: 0; padding-left: 1.2em; display: grid; gap: var(--space-2); }
+.rel .notes strong { color: var(--ink); font-weight: 600; }
+.rel .notes code { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .rel { grid-template-columns: 1fr; gap: var(--space-2); } }

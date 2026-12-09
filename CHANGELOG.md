@@ -1,0 +1,59 @@
+# Changelog
+
+## 1.1.8 · 9 December 2026
+
+People are found by their sign-in email, with or without a Strata Cloud Manager account.
+
+- **Nothing to map by hand.** When someone signs in, the portal asks AI Gateway who they are in each workspace and shows their keys. It works for people who were added by email and never had an SCM account.
+- **Never someone else's keys.** An email that is only part of another one (ana@ inside diana@) doesn't count as a match. If the gateway's answer could mean more than one person, the portal shows no keys rather than guess.
+- **Sign-in doesn't wait on a slow gateway.** Finding someone takes at most 2 seconds. After that the page loads and the lookup finishes for the next visit.
+- The workspace needs at least one MCP server for this to work. Until it has one, add its people by hand in setup's People step.
+
+## 1.1.7 · 9 December 2026
+
+The user portal can make only the calls it needs, and the SCM token never leaves the server.
+
+- **A fixed list of calls.** The portal reads workspaces, a person's own user keys, the catalog and logs, and nothing else: no writes, no service keys, no IAM. Anything off the list is refused before a token is even fetched.
+- **The token stays on the server.** It appears in no page, response, error message or log line, it is sent only to Palo Alto Networks addresses, and never along a redirect.
+- **View Only Administrator, no scopes.** That's the only role the portal's service account needs now. The install guide has the exact steps in Strata Cloud Manager.
+- **The catalog shows models and MCP servers, without prices.**
+- **Sign-in is stricter.** The provider must name exactly the issuer you set up. The email comes only from the `email` claim, or the claim set in `OIDC_EMAIL_CLAIM` (Entra users without a mail attribute: `preferred_username`), and a token whose email is marked unverified is refused.
+- **A Keycloak guide** you can follow from an empty machine to a working sign-in.
+- A sharper favicon, and link previews for the site.
+
+## 1.1.6 · 9 December 2026
+
+- Every change is tested, built and scanned for secrets and vulnerable packages before it ships.
+- The favicon is the doorway and person, not something that reads as the letter A.
+
+## 1.1.5 · 9 December 2026
+
+- **The admin console no longer crashes on macOS right after install.** Before, it printed its link and then stopped. It now keeps running even when it can't read from the terminal. The only thing lost is Enter for a fresh link.
+
+## 1.1.4 · 9 December 2026
+
+- **Setup catches a wrong Keycloak client secret.** Keycloak reports it differently from other providers, so setup used to accept it.
+- Sign-in has been tested end to end against a real Keycloak.
+
+## 1.1.3 · 9 December 2026
+
+- **The catalog lists the workspace's models** instead of a placeholder.
+
+## 1.1.2 · 9 December 2026
+
+A new name: AI User Portal.
+
+- **New look.** One cobalt accent, the doorway mark, light and dark, shared by the site and both apps. The binary, image and config folder are `ai-user-portal`. Your old settings move over by themselves.
+- **A lean site.** The install command is front and centre. The docs are two pages: Install and set up, then Deploy and scale. Old links still work.
+- **A smaller admin console.** It has Setup, then Deploy and Settings.
+- **Faster pages.** Pages appear at once and fill in, and the portal fetches its token and workspace list before anyone asks.
+- MIT licence, with a security policy and contribution guide.
+
+## 1.0.1 · 9 December 2026
+
+The first release.
+
+- **Install with one command.** It downloads the build for your machine, checks it, and opens the admin console on your computer.
+- **Setup with a check at every step.** Service account, gateway, sign-in, workspace access and people.
+- **Deploy from the console.** It writes files for Docker, Kubernetes or a Linux server from your setup, with a local preview and a check of the deployed portal.
+- **The user portal.** People sign in with your company's identity provider and see Getting started, Overview, their API keys and the Catalog for each workspace they belong to. It is read-only.
