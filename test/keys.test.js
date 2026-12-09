@@ -231,14 +231,14 @@ test('the portal refuses to show a key to another site, without the delivery key
   for (const site of ['cross-site', 'same-site']) assert.equal((await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`, { 'sec-fetch-site': site })).status, 403);
   const off = await portalAs('ana.lee@example.com');
   let r = await off.json(`/api/w/ws-data/keys/${anaKey}/secret`);
-  assert.deepEqual([r.status, r.body.code], [409, 'delivery_off']);
+  assert.deepEqual([r.status, r.body.code], [409, 'DELIVERY_OFF']);
   const wrong = await portalAs('ana.lee@example.com', { KEY_DELIVERY_KEY: newDeliveryKey() });
   r = await wrong.json(`/api/w/ws-data/keys/${anaKey}/secret`);
-  assert.deepEqual([r.status, r.body.code], [409, 'not_sealed']);
+  assert.deepEqual([r.status, r.body.code], [409, 'NOT_SEALED']);
   // A key made elsewhere carries no sealed value.
   const sarah = await portalAs('sarah.chen@example.com', deliveryEnv());
   r = await sarah.json('/api/w/ws-data/keys/k7d8/secret');
-  assert.deepEqual([r.status, r.body.code], [409, 'not_sealed']);
+  assert.deepEqual([r.status, r.body.code], [409, 'NOT_SEALED']);
   assert.equal((await sarah.json('/api/w/ws-data/keys')).body.find(k => k.id === 'k7d8').sealed, false);
 });
 

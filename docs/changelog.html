@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-3-1">
+<div class="when"><a href="#v1-3-1">1.3.1</a><span>9 December 2026</span></div>
+<div class="notes">
+<p>A slow or unreachable Strata Cloud Manager now gets a clear answer in seconds instead of a page that never loads.</p>
+<ul><li><strong>Every call has a time limit.</strong> Signing the service account in may take 10 seconds, each management call 15, and the 30-day usage query 30. After that the portal answers &quot;Strata Cloud Manager did not answer in time&quot; rather than waiting on.</li><li><strong>Unreachable is named as such.</strong> When Strata Cloud Manager cannot be reached, the console says why (refused, unknown host, certificate) wherever it shows an error, including Keys.</li><li><strong>Every JSON error carries a code.</strong> Next to the sentence, a stable name such as <code>SIGNED_OUT</code>, <code>TIMEOUT</code> or <code>LINK_USED</code>, so scripts can tell errors apart. Show key's codes are now <code>DELIVERY_OFF</code> and <code>NOT_SEALED</code>.</li><li><strong>Fewer calls while Strata Cloud Manager is down.</strong> After a failed refresh, the portal serves its last copy for 30 seconds before it asks again, and logs once when that starts and once when it recovers.</li><li><strong>A clearer used-link message.</strong> Only the newest link the console prints works, and only once; the message now says a newer link may have been printed.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-3-0">
 <div class="when"><a href="#v1-3-0">1.3.0</a><span>9 December 2026</span></div>
 <div class="notes">

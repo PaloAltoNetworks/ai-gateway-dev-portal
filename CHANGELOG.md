@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1 · 9 December 2026
+
+A slow or unreachable Strata Cloud Manager now gets a clear answer in seconds instead of a page that never loads.
+
+- **Every call has a time limit.** Signing the service account in may take 10 seconds, each management call 15, and the 30-day usage query 30. After that the portal answers "Strata Cloud Manager did not answer in time" rather than waiting on.
+- **Unreachable is named as such.** When Strata Cloud Manager cannot be reached, the console says why (refused, unknown host, certificate) wherever it shows an error, including Keys.
+- **Every JSON error carries a code.** Next to the sentence, a stable name such as `SIGNED_OUT`, `TIMEOUT` or `LINK_USED`, so scripts can tell errors apart. Show key's codes are now `DELIVERY_OFF` and `NOT_SEALED`.
+- **Fewer calls while Strata Cloud Manager is down.** After a failed refresh, the portal serves its last copy for 30 seconds before it asks again, and logs once when that starts and once when it recovers.
+- **A clearer used-link message.** Only the newest link the console prints works, and only once; the message now says a newer link may have been printed.
+
 ## 1.3.0 · 9 December 2026
 
 An optional key admin lets the console make, rotate and revoke people's keys, and each person opens their new key in the user portal.

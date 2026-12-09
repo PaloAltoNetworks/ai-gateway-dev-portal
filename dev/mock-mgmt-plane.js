@@ -209,6 +209,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         const writer = req.headers.authorization === basic(keysClientId, keysClientSecret);
         if (!writer && req.headers.authorization !== basic(clientId, clientSecret)) return send(401, { error: 'invalid_client' });
         if (form.get('grant_type') !== 'client_credentials' || form.get('scope') !== `tsg_id:${tsgId}`) return send(400, { error: 'invalid_scope' });
+        if (s.tokenBody) return send(200, s.tokenBody);   // s.tokenBody: a 200 that is not a usable token
         const access_token = `mock-token-${crypto.randomBytes(8).toString('hex')}`;
         s.tokens.add(access_token);
         if (writer && !s.keysReadOnly) s.writers.add(access_token);   // s.keysReadOnly: the Superuser was given View Only

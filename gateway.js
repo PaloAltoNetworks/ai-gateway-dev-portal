@@ -59,9 +59,24 @@ export function allowedCall(method, plane, path, keys = [], hasBody = false, rou
   return r && (!hasBody || r.body) && keys.every(k => r.query.includes(k)) ? r : null;
 }
 
+// code: a stable name for the error, sent with the sentence in every JSON error (AX: scripts and agents
+// branch on the code, people read the sentence).
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code = HTTP_CODES[status] || 'ERROR') { super(message); this.status = status; this.code = code; }
 }
+const HTTP_CODES = { 400: 'BAD_REQUEST', 401: 'SIGNED_OUT', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT', 429: 'RATE_LIMITED', 500: 'INTERNAL', 502: 'UPSTREAM', 504: 'TIMEOUT' };
+// A fetch that timed out or never connected, as an HttpError the handlers answer with a sentence. cause keeps
+// the original error, so the admin console can say why (refused, DNS, TLS).
+export const upstreamError = (err, seconds) => (err?.name === 'TimeoutError' || err?.name === 'AbortError'
+  ? Object.assign(new HttpError(504, 'Strata Cloud Manager did not answer in time. Try again later.', 'TIMEOUT'), { seconds, cause: err })
+  : Object.assign(new HttpError(502, 'Could not reach Strata Cloud Manager. Try again later.', 'NETWORK'), { cause: err }));
+// How long one management call may take, in seconds. The 30-day /logs query gets longer; both are unmeasured
+// guesses. Tests pass shorter ones to createGateway.
+export const TIMEOUTS = Object.freeze({ call: 15, logs: 30, token: 10 });
+
+/** Where the service-account token is. One variable holds it: null, { promise } while minting, or { value, exp }. */
+export const TOKEN_STATES = Object.freeze(['none', 'minting', 'valid', 'expired']);
+export const tokenState = (t, now = Date.now()) => (!t ? 'none' : t.promise ? 'minting' : t.exp > now ? 'valid' : 'expired');
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 export const isLoopback = u => { try { return LOOPBACK.has(new URL(u).hostname); } catch { return false; } };
@@ -110,37 +125,54 @@ export function gatewayConfigFromEnv(env) {
 // cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, workspace}, userDirectory, workspaceGroups }
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
-export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
+export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {}) {
   cfg = { ...cfg, userDirectory: cfg.userDirectory || {}, workspaceGroups: cfg.workspaceGroups || null };
+  const { call: CALL_SECONDS, logs: LOGS_SECONDS, token: TOKEN_SECONDS } = { ...TIMEOUTS, ...timeouts };
   const planeBase = Object.fromEntries(Object.entries(cfg.planes).map(([k, v]) => [k, new URL(v)]));
 
   /* ── Small in-memory cache; failures are not cached ── */
+  // exp counts from the start of the load. A failed load removes only its own entry, never a newer one.
   const cache = new Map();
   const cached = (key, ttlMs, fn) => {
     const hit = cache.get(key);
     if (hit && hit.exp > Date.now()) return hit.value;
+    if (cache.size > 500) for (const [k, v] of cache) if (v.exp <= Date.now()) cache.delete(k);
     const value = fn();
     cache.set(key, { value, exp: Date.now() + ttlMs });
-    value.catch(() => cache.delete(key));
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
     return value;
   };
 
-  // Stale-while-revalidate: within ttl, the last good value; after it, still the last good value (for up
-  // to maxStale) while one background request refreshes it. Nothing good yet, or too old: wait for SCM.
-  const lastGood = new Map(), inflight = new Map();
-  const refresh = (key, fn) => {
-    if (!inflight.has(key)) {
-      inflight.set(key, (async () => fn())()
-        .then(value => { lastGood.set(key, { value, at: Date.now() }); return value; })
-        .finally(() => inflight.delete(key)));
-    }
-    return inflight.get(key);
+  // Stale-while-revalidate. A key is absent, fresh (younger than ttl), stale (served while one background
+  // request refreshes it), in backoff (stale, and a refresh failed under 30 s ago, so none is started) or
+  // expired (older than maxStale: callers wait for SCM). A result is stored only if its request started
+  // after the stored copy's did, so an older request finishing late cannot overwrite a newer copy.
+  const lastGood = new Map(), inflight = new Map(), failedAt = new Map();
+  const BACKOFF_MS = 30_000;
+  const refresh = (key, fn, { join = true } = {}) => {
+    if (join && inflight.has(key)) return inflight.get(key);
+    const startedAt = Date.now();
+    const p = (async () => fn())()
+      .then(value => {
+        if (startedAt >= (lastGood.get(key)?.startedAt ?? 0)) lastGood.set(key, { value, at: Date.now(), startedAt });
+        if (failedAt.delete(key)) console.error(`Refreshing ${key} works again.`);
+        return value;
+      }, err => {
+        if (!failedAt.has(key)) console.error(`Refreshing ${key} failed; trying again in 30 s at the earliest: ${err.message}`);
+        failedAt.set(key, Date.now());
+        throw err;
+      })
+      .finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+    inflight.set(key, p);
+    return p;
   };
   const swr = (key, ttlMs, maxStaleMs, fn) => {
     const hit = lastGood.get(key), age = hit ? Date.now() - hit.at : Infinity;
     if (age < ttlMs) return Promise.resolve(hit.value);
     if (age < maxStaleMs) {
-      refresh(key, fn).catch(err => console.error(`Refreshing ${key} failed, still serving the copy from ${Math.round(age / 1000)} s ago: ${err.message}`));
+      if (Date.now() - (failedAt.get(key) ?? 0) >= BACKOFF_MS) {
+        refresh(key, fn).catch(err => console.error(`Refreshing ${key} failed, still serving the copy from ${Math.round(age / 1000)} s ago: ${err.message}`));
+      }
       return Promise.resolve(hit.value);
     }
     return refresh(key, fn);
@@ -148,71 +180,96 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
 
   /* ── SCM access token: client_credentials for the service account, scoped to one TSG ── */
   // Tokens last 15 minutes (expires_in 900). Keep one in memory and refresh it a minute early.
-  let token = null;
+  //   none | expired  NEED → minting (concurrent callers share the one request)
+  //   minting         answer with a token → valid; refused, timed out (10 s), unreachable or no token → none
+  //   valid           a 401 for this very token → none (parallel 401s share one re-mint)
+  // lastAuthStatus: the HTTP status of the last refused mint, cleared by a good one.
+  let token = null, lastAuthStatus = null;
   const accessToken = () => {
-    if (token && token.exp > Date.now()) return token.value;
-    const entry = { exp: Infinity };   // concurrent callers share one in-flight request
-    entry.value = (async () => {
-      const r = await fetch(cfg.scm.authUrl, {
-        // verbose: false, so Bun's BUN_CONFIG_VERBOSE_FETCH debug switch cannot print the credentials.
-        method: 'POST', redirect: 'error', verbose: false,
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          authorization: 'Basic ' + Buffer.from(`${cfg.scm.clientId}:${cfg.scm.clientSecret}`).toString('base64'),
-        },
-        body: new URLSearchParams({ grant_type: 'client_credentials', scope: `tsg_id:${cfg.scm.tsgId}` }),
-      });
+    const state = tokenState(token);
+    if (state === 'valid') return Promise.resolve(token.value);
+    if (state === 'minting') return token.promise.then(t => t.value);
+    const entry = {};
+    entry.promise = (async () => {
+      let r;
+      try {
+        r = await fetch(cfg.scm.authUrl, {
+          // verbose: false, so Bun's BUN_CONFIG_VERBOSE_FETCH debug switch cannot print the credentials.
+          method: 'POST', redirect: 'error', verbose: false, signal: AbortSignal.timeout(TOKEN_SECONDS * 1000),
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: 'Basic ' + Buffer.from(`${cfg.scm.clientId}:${cfg.scm.clientSecret}`).toString('base64'),
+          },
+          body: new URLSearchParams({ grant_type: 'client_credentials', scope: `tsg_id:${cfg.scm.tsgId}` }),
+        });
+      } catch (err) { throw upstreamError(err, TOKEN_SECONDS); }
       if (!r.ok) {
-        console.error(`SCM token request -> ${r.status} ${(await r.text()).slice(0, 300)}`);
+        lastAuthStatus = r.status;
+        console.error(`SCM token request -> ${r.status} ${(await r.text().catch(() => '')).slice(0, 300)}`);
         // authStatus lets the admin console's setup check say what was wrong; the browser gets the message.
-        throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.'), { authStatus: r.status });
+        throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.', 'SCM_AUTH'), { authStatus: r.status });
       }
-      const t = await r.json();
-      entry.exp = Date.now() + (num(t.expires_in) || 900) * 1000 - 60_000;
-      return (entry.resolved = t.access_token);
+      let t;
+      try { t = await r.json(); } catch (err) { throw upstreamError(err, TOKEN_SECONDS); }
+      if (typeof t?.access_token !== 'string' || !t.access_token) {
+        console.error('SCM token request -> 200 without an access_token');
+        throw new HttpError(502, 'Strata Cloud Manager did not answer.', 'BAD_TOKEN_RESPONSE');
+      }
+      lastAuthStatus = null;
+      return { value: t.access_token, exp: Date.now() + (num(t.expires_in) || 900) * 1000 - 60_000 };
     })();
     token = entry;
-    entry.value.catch(() => { if (token === entry) token = null; });
-    return entry.value;
+    entry.promise.then(t => { if (token === entry) token = t; }, () => { if (token === entry) token = null; });
+    return entry.promise.then(t => t.value);
   };
 
   /* ── Management API client ── */
   // plane: 'control' (/ai_gw/v2) or 'workspace' (Workspace Service). Every control-plane call is
   // workspace-scoped: SCM authorises it against the role on that workspace's scope.
   // quiet: an answer that is expected to fail (the key admin's write check) is not logged as an error.
-  async function mgmt(method, path, { query, body, plane = 'control', quiet = false } = {}, retried = false) {
+  async function mgmt(method, path, { query, body, plane = 'control', quiet = false, seconds = CALL_SECONDS } = {}, retried = false) {
     const keys = Object.keys(query || {}).filter(k => query[k] != null);
     const base = planeBase[plane];
     const url = base && allowedCall(method, plane, path, keys, body !== undefined, routes) && new URL(base.href + path);
     if (!url || url.origin !== base.origin || url.pathname !== base.pathname + path) {
       console.error(`Refused a management call that is not on the allowlist: ${method} ${plane} ${String(path).slice(0, 200)}`);
-      throw new HttpError(500, 'Something went wrong. Try again later.');
+      throw new HttpError(500, 'Something went wrong. Try again later.', 'NOT_ALLOWED');
     }
     for (const k of keys) url.searchParams.set(k, query[k]);
     const bearer = await accessToken();
-    const r = await fetch(url, {
-      method, redirect: 'error', verbose: false,
-      headers: { authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) },
-      body: body && JSON.stringify(body),
-    });
-    // A token can be revoked or expire early; mint a new one and try once more. Only drop the
-    // cached token if it is the one that was rejected, so parallel 401s share one refresh.
-    if (r.status === 401 && !retried) {
-      if (token?.resolved === bearer) token = null;
-      return mgmt(method, path, { query, body, plane, quiet }, true);
+    // The signal covers the body as well as the headers.
+    const signal = AbortSignal.timeout(seconds * 1000);
+    let r, text;
+    try {
+      r = await fetch(url, {
+        method, redirect: 'error', verbose: false, signal,
+        headers: { authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) },
+        body: body && JSON.stringify(body),
+      });
+      // A token can be revoked or expire early; mint a new one and try once more. Only drop the
+      // cached token if it is the one that was rejected, so parallel 401s share one refresh.
+      if (r.status === 401 && !retried) {
+        await r.body?.cancel();
+        if (tokenState(token) === 'valid' && token.value === bearer) token = null;
+        return mgmt(method, path, { query, body, plane, quiet, seconds }, true);
+      }
+      text = await r.text();
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (!quiet) console.error(`management API ${method} ${url.pathname} -> ${err.name === 'TimeoutError' ? `no answer in ${seconds} s` : err.message}`);
+      throw upstreamError(err, seconds);
     }
-    const text = await r.text();
     if (r.ok) return text ? JSON.parse(text) : {};
     if (!quiet) console.error(`management API ${method} ${url.pathname} -> ${r.status} ${text.slice(0, 300)}`);
     // Backend errors look like {success:false,data:{message,errorCode}}; SCM's own like {error:{code}}.
     let msg, code; try { const j = JSON.parse(text); msg = j.message || j.data?.message; code = j.data?.errorCode; } catch {}
     // Fixed messages only: what SCM says stays in the server log above (detail), never in a response.
-    if ([400, 404, 409, 422].includes(r.status)) throw Object.assign(new HttpError(r.status, 'Strata Cloud Manager rejected the request.'), { detail: msg });
+    if ([400, 404, 409, 422].includes(r.status)) throw Object.assign(new HttpError(r.status, 'Strata Cloud Manager rejected the request.', 'UPSTREAM_REJECTED'), { detail: msg });
     // A backend 403 with an AB code is AI Gateway's answer about the request, not an outage.
-    if (r.status === 403 && /^AB\d+$/.test(code || '')) throw Object.assign(new HttpError(409, 'AI Gateway refused the request.'), { detail: msg });
+    if (r.status === 403 && /^AB\d+$/.test(code || '')) throw Object.assign(new HttpError(409, 'AI Gateway refused the request.', 'GATEWAY_REFUSED'), { detail: msg });
     // 401/403 here mean the service account lacks a role on this workspace; not the user's fault. upstream
     // lets the admin console say so.
-    throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.'), { upstream: r.status });
+    throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.', r.status === 401 || r.status === 403 ? 'SCM_DENIED' : 'UPSTREAM'), { upstream: r.status });
   }
 
   // At most MAX_PAGES pages, so an upstream that never says it is done cannot keep the portal calling.
@@ -246,7 +303,8 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
   const allWorkspaces = () => swr('workspaces', 60_000, 3_600_000, fetchWorkspaces);
   // The admin console asks after the admin changed a role in SCM, so it always waits for a new list
   // (which also refreshes the copy the user portal serves).
-  const freshWorkspaces = () => refresh('workspaces', fetchWorkspaces);
+  // Setup's check starts its own request rather than joining an older one, so it sees the account as saved now.
+  const freshWorkspaces = () => refresh('workspaces', fetchWorkspaces, { join: false });
   const wsDetail = id => swr(`ws:${id}`, 60_000, 3_600_000, () => mgmt('GET', `/workspaces/${encodeURIComponent(id)}`, { query: { workspace_id: id } }));
 
   const allowed = (w, groups) => {
@@ -362,7 +420,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
 
   /* ── Usage, from the logs list (the analytics routes are not served on /ai_gw/v2) ── */
   async function logs(ws, from, to) {
-    const r = await mgmt('GET', '/logs', { query: { workspace_id: ws.id, timeOfGenerationMin: iso(from), timeOfGenerationMax: iso(to) } });
+    const r = await mgmt('GET', '/logs', { query: { workspace_id: ws.id, timeOfGenerationMin: iso(from), timeOfGenerationMax: iso(to) }, seconds: LOGS_SECONDS });
     return { records: r.data?.records || [], total: num(r.data?.total), captured: num(r.data?.capturedTotal) };
   }
   // Field names follow the log record; several spellings are accepted until traffic confirms them.
@@ -416,6 +474,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
   return {
     // Mints the token ahead of the first request without handing it out.
     warmToken: async () => { await accessToken(); },
+    tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     memberFor, members, ownKeyDescription, userKeys, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
   };

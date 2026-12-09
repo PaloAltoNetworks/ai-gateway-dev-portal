@@ -226,15 +226,15 @@ export function createApp(env = process.env) {
     if (p === '/auth/login') return login(res);
     if (p === '/auth/callback') return callback(req, res, url);
     if (p === '/auth/logout') { setCookie(res, 'sid', '', 0); return redirect(res, '/'); }
-    if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
+    if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
     // The portal is read-only, so the API takes GET only (which also leaves nothing to forge cross-site).
-    if (req.method !== 'GET') return json(res, 405, { error: 'The portal is read-only' });
+    if (req.method !== 'GET') return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const session = sessionOf(req);
-    if (!session) return json(res, 401, { error: 'Sign in to continue' });
+    if (!session) return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT' });
     // A key value is shown only to the page itself, never to a request another site starts.
     const site = req.headers['sec-fetch-site'];
-    if (p.endsWith('/secret') && site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: 'Open this from the portal' });
+    if (p.endsWith('/secret') && site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
     return userApi(res, p, session);
   }
 
@@ -245,7 +245,7 @@ export function createApp(env = process.env) {
   async function userApi(res, p, session) {
     const m = p === '/api/me' ? null : match(p, /^\/api\/w\/([^/]+)\/(overview|keys|catalog)$/);
     const reveal = match(p, /^\/api\/w\/([^/]+)\/keys\/([A-Za-z0-9_-]{1,128})\/secret$/);
-    if (p !== '/api/me' && !m && !reveal) return json(res, 404, { error: 'Not found' });   // before any management call
+    if (p !== '/api/me' && !m && !reveal) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });   // before any management call
     const user = await loadUser(session);
     if (p === '/api/me') {
       return json(res, 200, {
@@ -255,7 +255,7 @@ export function createApp(env = process.env) {
       });
     }
     const ws = user.workspaces.find(w => w.id === (m || reveal)[0]);
-    if (!ws) return json(res, 404, { error: 'Not found' });
+    if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
     if (reveal) return revealKey(res, user, ws, reveal[1]);
     if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user)));
     if (m[1] === 'keys') return json(res, 200, await gw.listKeys(ws, 'mine'));
@@ -273,15 +273,15 @@ export function createApp(env = process.env) {
   };
   async function revealKey(res, user, ws, keyId) {
     const log = outcome => audit('key.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId });
-    if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.' }); }
+    if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.', code: 'RATE_LIMITED' }); }
     const description = await gw.ownKeyDescription(ws, keyId);
-    if (description == null) { log('not_found'); return json(res, 404, { error: 'Not found' }); }
+    if (description == null) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
       log('delivery_off');
-      return json(res, 409, { error: 'This portal cannot open new keys yet. Ask your admin to deploy its latest settings.', code: 'delivery_off' });
+      return json(res, 409, { error: 'This portal cannot open new keys yet. Ask your admin to deploy its latest settings.', code: 'DELIVERY_OFF' });
     }
     const secret = openSealed(description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
-    if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'not_sealed' }); }
+    if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'NOT_SEALED' }); }
     log('ok');
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ secret }));
@@ -289,7 +289,7 @@ export function createApp(env = process.env) {
 
   const server = http.createServer((req, res) => handle(req, res).catch(err => {
     if (!(err instanceof HttpError)) console.error(err);
-    if (!res.headersSent) json(res, err.status || 500, { error: err instanceof HttpError ? err.message : 'Internal error' });
+    if (!res.headersSent) json(res, err.status || 500, err instanceof HttpError ? { error: err.message, code: err.code } : { error: 'Internal error', code: 'INTERNAL' });
   }));
   // Call after listen: mints the SCM token and loads every workspace, so the first person to sign in
   // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
