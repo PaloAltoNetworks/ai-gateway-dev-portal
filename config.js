@@ -11,6 +11,8 @@ export const IMAGE = 'ghcr.io/paloaltonetworks/ai-user-portal:latest';
 export const RELEASES = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download';
 const NS = 'ai-user-portal';
 export const DEFAULT_NAME = 'AI User Portal';
+// The scope a token needs for AI Gateway's AI routes (chat completions, embeddings and the like).
+export const JWT_SCOPE = 'completions.write';
 
 export class ConfigError extends Error {}
 const fail = msg => { throw new ConfigError(msg); };
@@ -44,6 +46,9 @@ export const emptyConfig = () => ({
   // Service keys handed to people: the default-metadata keys that name a service key's owners, and what each
   // identifier in those values stands for (identifier → emails). An email in a value needs no entry.
   serviceKeys: { metadataKeys: [], owners: {} },
+  // JWT: the identity provider whose public signing keys the console copied to AI Gateway (jwksUri, at), the
+  // key IDs it copied (so Update and Turn off touch only those), and the scope the user portal asks for.
+  jwt: { enabled: false, issuer: '', scope: JWT_SCOPE, jwksUri: '', kids: [], at: null },
   endpoints: {},
   steps: {},
   setupDone: false,
@@ -164,6 +169,11 @@ export function configToEnv(cfg) {
     add('SERVICE_KEY_METADATA', cfg.serviceKeys.metadataKeys.join(','));
     if (Object.keys(cfg.serviceKeys.owners || {}).length) add('SERVICE_KEY_OWNERS', compact(cfg.serviceKeys.owners));
   }
+  // People get tokens in the user portal from the provider they sign in with, so only when JWT uses that issuer.
+  if (jwtForPeople(cfg)) {
+    add('JWT_AUTH', 'on');
+    if (cfg.jwt.scope && cfg.jwt.scope !== JWT_SCOPE) add('JWT_SCOPES', cfg.jwt.scope);
+  }
   const ep = cfg.endpoints || {};
   if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);
   if (ep.controlUrl) add('AIGW_API_BASE_URL', ep.controlUrl);
@@ -171,6 +181,8 @@ export function configToEnv(cfg) {
   add('NODE_ENV', 'production');
   return e;
 }
+
+export const jwtForPeople = cfg => !!(cfg.jwt?.enabled && cfg.sso?.issuer && cfg.jwt.issuer === cfg.sso.issuer);
 
 // The same, as an env object for createApp(). Unset values are left out, as they would be in a real environment.
 export const envObject = cfg => Object.fromEntries(configToEnv(cfg).filter(v => v.value !== '').map(v => [v.name, v.value]));

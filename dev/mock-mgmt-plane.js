@@ -2,7 +2,9 @@
 // the live API does (see API-FINDINGS.md), including what it refuses:
 //   POST /oauth2/access_token      SCM auth service (client_credentials, scope tsg_id:<id>)
 //   /ai_gw/v2/...                  control plane; API keys only with the type in the path
+//   /ai_gw/admin/v2/...            admin plane: the organisation's auth settings (JWT signing keys)
 //   /airs/workspace/v1/...         Workspace Service
+//   /v1/models, /v1/chat/completions  AI Gateway itself, for JWTs only: checks a token as the gateway does
 // Every API call needs `Authorization: Bearer <token>` with a token this mock issued. Routes SCM's
 // authorization layer refuses on the live tenant answer 403 {"error":{"code":"AUTHZ_DENIED"}} here too.
 import http from 'node:http';
@@ -65,22 +67,62 @@ function seed(orgId) {
     // Tests set this to true to act as an org-level role that can read prices.
     orgRole: false,
     calls: [],
+    // The organisation's auth settings, as the admin plane answers them: credentials included, which the
+    // console must never pass on. jwks_url points somewhere else, as on the live tenant.
+    auth: { jwks: null, jwks_url: 'https://keys.example.net/jwks', ch_db: 'mock', allowed_registries: [],
+      registry_credentials: { username: 'mock', password: 'mock-registry-password' }, scim_token: 'mock-scim-token' },
+    // Calls made with a JWT, as they show in the logs: { ws, user (the part of email_id before the @), at }.
+    jwtCalls: [],
   };
 }
 
-// Deterministic log records: one per key per day, a little cost each.
+// Deterministic log records: one per key per day, a little cost each, plus the calls made with a JWT. Shaped as
+// live: _user at the top level, metadata as two arrays, and a JWT call's key ID all zeros.
+const NO_KEY = '00000000-0000-0000-0000-000000000000';
+const record = (id, t, keyId, meta) => ({ id, created_at: new Date(t).toISOString(), api_key_id: keyId, cost: 0.25,
+  ...(meta._user && { _user: meta._user }), metadataKey: Object.keys(meta), metadataValue: Object.values(meta) });
 function logRecords(s, wsId, from, to) {
   const out = [];
   for (let t = Math.floor(from / DAY) * DAY; t <= to; t += DAY) {
     for (const k of s.keys.filter(k => k.workspace_id === wsId)) {
       if (t < from) continue;
-      out.push({ id: `${k.id}-${t}`, created_at: new Date(t).toISOString(), api_key_id: k.id, cost: 0.25, metadata: k.defaults?.metadata || {} });
+      out.push(record(`${k.id}-${t}`, t, k.id, k.defaults?.metadata || {}));
     }
   }
+  s.jwtCalls.filter(c => c.ws === wsId && c.at >= from && c.at <= to).forEach((c, i) =>
+    out.push(record(`jwt-${i}`, c.at, NO_KEY, { auth_type: 'JWT', organisation_id: s.orgId, _user: c.user, workspace_slug: c.slug })));
   return out;
 }
 
-const PLANES = [['control', '/ai_gw/v2'], ['workspace', '/airs/workspace/v1']];
+// What AI Gateway answers a JWT, from live: the signature against the organisation's static keys, exp, the
+// organisation, a scope, then the workspace (a workspace_slug claim, or a workspace the email_id is a member of;
+// the x-portkey-workspace header picks one, and must name a workspace they are a member of).
+const failure = (status, message) => [status, { status: 'failure', message, error: { message } }];
+function gatewayAuth(s, req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
+  const parts = token.split('.');
+  let head, claims;
+  try { head = JSON.parse(Buffer.from(parts[0], 'base64url')); claims = JSON.parse(Buffer.from(parts[1], 'base64url')); } catch { return failure(401, 'Invalid API key. Error Code: 03'); }
+  if (head.alg !== 'RS256') return failure(401, 'JWT verification failed: unsupported algorithm. Error Code: 03');
+  const jwk = (s.auth.jwks?.keys || []).find(k => k.kid === head.kid);
+  if (!jwk) return failure(401, `JWT verification failed: No matching key found for kid: ${head.kid}. Error Code: 03`);
+  const good = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), crypto.createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(parts[2] || '', 'base64url'));
+  if (!good) return failure(401, 'JWT verification failed: signature verification failed. Error Code: 03');
+  if (!(claims.exp * 1000 > Date.now())) return failure(401, 'JWT verification failed: Token has expired. Error Code: 03');
+  if (claims.organisation_id !== s.orgId) return failure(401, 'JWT verification failed: organisation not found. Error Code: 03');
+  const scopes = Array.isArray(claims.scopes) ? claims.scopes : String(claims.scopes ?? claims.scope ?? '').split(' ');
+  if (!scopes.includes('completions.write')) return failure(403, 'No valid scopes in JWT token. Error Code: 033');
+  const email = String(claims.email_id || '').toLowerCase();
+  const member = w => [...w.users, ...(w.people || [])].some(u => u.email === email);
+  const asked = req.headers['x-portkey-workspace'];
+  const ws = claims.workspace_slug ? s.workspaces.find(w => w.slug === claims.workspace_slug)
+    : asked ? s.workspaces.find(w => (w.slug === asked || w.id === asked) && member(w))
+    : s.workspaces.find(member);
+  if (!ws) return failure(403, 'No workspace could be resolved for this token. Error Code: 033');
+  return { ws, user: email.split('@')[0] || claims.sub };
+}
+
+const PLANES = [['control', '/ai_gw/v2'], ['admin', '/ai_gw/admin/v2'], ['workspace', '/airs/workspace/v1']];
 const DENIED = { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } };
 const backend = (message, errorCode) => ({ success: false, data: { message, errorCode } });
 
@@ -89,6 +131,7 @@ const backend = (message, errorCode) => ({ success: false, data: { message, erro
 export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientSecret = 'mock-secret', keysClientId = 'mock-keys', keysClientSecret = 'mock-keys-secret',
   tsgId = '1000000001', expiresIn = 900, orgId = 'org-mock' } = {}) {
   const s = seed(orgId);
+  s.orgId = orgId;
   s.tokens = new Set();
   s.writers = new Set();   // tokens issued to the Superuser
   s.tokenRequests = 0;
@@ -184,6 +227,22 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       }));
     }), q)],
     ['control', 'GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
+    // The organisation's auth settings. Only { settings: { jwks } } changes the keys (null clears them); a JWKS
+    // URL on a host the organisation does not allow is refused; every other shape is answered 200 and changes
+    // nothing, as live. s.ignoreKeyWrites: the write is answered 200 and dropped, as for a wrong shape.
+    ['admin', 'GET', /^\/organisations\/([^/]+)\/auth-settings$/, (q, [org]) => (org === orgId
+      ? { success: true, data: { auth_settings: s.auth, domains: [], encryption_settings: null, scim_settings: null } }
+      : [403, backend('You do not have enough permissions to execute this request', 'AB03')])],
+    ['admin', 'PUT', /^\/organisations\/([^/]+)\/auth-settings$/, (q, [org], body) => {
+      if (org !== orgId) return [403, backend('You do not have enough permissions to execute this request', 'AB03')];
+      const set = body?.settings;
+      if (set && 'jwks_url' in set) return [400, backend(`Invalid or unsafe custom host: ${String(set.jwks_url).slice(0, 80)} is not in your organisation's allowed hosts`, 'AB01')];
+      if (set && 'jwks' in set && !s.ignoreKeyWrites) {
+        if (set.jwks !== null && !Array.isArray(set.jwks?.keys)) return [400, backend('Invalid request. Please check and try again.', 'AB01')];
+        s.auth.jwks = set.jwks;
+      }
+      return { success: true, data: {} };
+    }],
     // The workspace's directory-provisioned members, each with their email and gateway user ID. search is a
     // case-insensitive substring match over email and names, '_' and '%' literal, as live. No workspace_id: 404.
     ['control', 'GET', /^\/dp-members$/, (q) => {
@@ -218,6 +277,15 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         s.tokens.add(access_token);
         if (writer && !s.keysReadOnly) s.writers.add(access_token);   // s.keysReadOnly: the Superuser was given View Only
         return send(200, { access_token, token_type: 'Bearer', expires_in: expiresIn });
+      }
+
+      // AI Gateway itself, called with a JWT: the portal's token check, and anyone trying a token locally.
+      if (url.pathname === '/v1/models' || (req.method === 'POST' && url.pathname === '/v1/chat/completions')) {
+        const r = gatewayAuth(s, req);
+        if (Array.isArray(r)) return send(r[0], r[1]);
+        if (url.pathname === '/v1/models') return send(200, { object: 'list', data: s.models.anthropic.map(([m]) => ({ id: m, object: 'model' })) });
+        s.jwtCalls.push({ ws: r.ws.id, slug: r.ws.slug, user: r.user, at: Date.now() });
+        return send(200, { id: 'msg-mock', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' } }] });
       }
 
       const [plane, prefix] = PLANES.find(([, pre]) => url.pathname.startsWith(pre + '/')) || [];
@@ -258,15 +326,37 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   }));
 }
 
-// A stand-in OIDC identity provider, for the admin console's setup check and for trying the developer
-// portal locally. Discovery, an authorize endpoint that signs everyone in as `email` at once, and a
-// token endpoint. A web app's client_credentials request is answered the way real IdPs do: invalid_client
-// for a wrong ID or secret, unauthorized_client for the right ones. `style: 'keycloak'` answers both with
-// unauthorized_client and tells them apart only in error_description, as Keycloak 26 does. ID tokens are unsigned, which the
-// portal accepts because it reads them straight from the token endpoint (OIDC Core 3.1.3.7).
-export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [], style = 'rfc' } = {}) {
-  const state = { tokenRequests: 0, email, groups };
+// A stand-in OIDC identity provider, for the admin console's setup check and for trying the user portal
+// locally. Discovery, an authorize endpoint that signs everyone in as `email` at once, a token endpoint, and the
+// keys it signs access tokens with. A web app's client_credentials request is answered the way real IdPs do:
+// invalid_client for a wrong ID or secret, unauthorized_client for the right ones. `style: 'keycloak'` answers
+// both with unauthorized_client and tells them apart only in error_description, as Keycloak 26 does. ID tokens
+// are unsigned, which the portal accepts because it reads them straight from the token endpoint (OIDC Core
+// 3.1.3.7). Access tokens are RS256 JWTs carrying the claims AI Gateway reads (organisation_id, email_id, scope).
+// Its JWKS also lists a 1024-bit RSA key and an EC key, which AI Gateway would not accept.
+//   state.silentError: what a prompt=none request is answered with (login_required, say)
+//   state.scopeError: answer a request for completions.write with invalid_scope
+//   state.tokenEmail: sign the token request in as someone else
+//   state.accessClaims: claims to add to (or, set to undefined, remove from) the access token
+//   state.opaque: hand out an access token that is not a JWT
+//   state.rotate(): sign with a new key from now on (the old one stays listed); state.retire(): drop the oldest
+export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [], style = 'rfc', orgId = 'org-mock' } = {}) {
+  const rsa = bits => crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+  const signing = [];
+  let made = 0;
+  const addKey = () => { const { privateKey, publicKey } = rsa(2048); signing.push({ kid: `stub-${++made}`, privateKey, publicKey }); };
+  addKey();
+  const weak = rsa(1024).publicKey.export({ format: 'jwk' });
+  const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const state = { tokenRequests: 0, authorizeRequests: [], email, groups, orgId, accessClaims: {},
+    rotate: addKey, retire: () => signing.shift(), kids: () => signing.map(k => k.kid) };
   let issuer;
+  const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const sign = claims => {
+    const key = signing[signing.length - 1];
+    const data = `${enc({ alg: 'RS256', typ: 'JWT', kid: key.kid })}.${enc(claims)}`;
+    return `${data}.${crypto.sign('RSA-SHA256', Buffer.from(data), key.privateKey).toString('base64url')}`;
+  };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', c => { raw += c; });
@@ -274,14 +364,24 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
       const url = new URL(req.url, issuer);
       const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
       if (url.pathname === '/.well-known/openid-configuration') {
-        return send(200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+        return send(200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/keys`,
           response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['none'] });
+      }
+      if (url.pathname === '/keys') {
+        return send(200, { keys: [...signing.map(k => ({ ...k.publicKey.export({ format: 'jwk' }), kid: k.kid, use: 'sig', alg: 'RS256' })),
+          { ...weak, kid: 'stub-weak', use: 'sig', alg: 'RS256' }, { ...ec, kid: 'stub-ec', use: 'sig', alg: 'ES256' }] });
       }
       if (url.pathname === '/authorize') {
         if (url.searchParams.get('client_id') !== clientId) return send(400, { error: 'invalid_client' });
+        const q = Object.fromEntries(url.searchParams);
+        state.authorizeRequests.push(q);
         const back = new URL(url.searchParams.get('redirect_uri'));
-        back.searchParams.set('code', Buffer.from(JSON.stringify({ nonce: url.searchParams.get('nonce') })).toString('base64url'));
         back.searchParams.set('state', url.searchParams.get('state') || '');
+        const scope = q.scope || '';
+        const refused = q.prompt === 'none' && state.silentError ? state.silentError
+          : state.scopeError && scope.split(' ').includes('completions.write') ? 'invalid_scope' : null;
+        if (refused) back.searchParams.set('error', refused);
+        else back.searchParams.set('code', enc({ nonce: q.nonce, scope, email: state.tokenEmail || state.email }));
         res.writeHead(302, { Location: String(back) });
         return res.end();
       }
@@ -296,12 +396,14 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
         if (form.get('grant_type') !== 'authorization_code') {
           return send(400, kc ? { error: 'unauthorized_client', error_description: 'Client not enabled to retrieve service account' } : { error: 'unauthorized_client' });
         }
-        let nonce;
-        try { ({ nonce } = JSON.parse(Buffer.from(form.get('code') || '', 'base64url'))); } catch { return send(400, { error: 'invalid_grant' }); }
-        const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-        const claims = { iss: issuer, aud: clientId, sub: state.email, email: state.email, email_verified: true, name: state.email,
-          groups: state.groups, nonce, exp: Math.floor(Date.now() / 1000) + 300 };
-        return send(200, { id_token: `${enc({ alg: 'none' })}.${enc(claims)}.`, token_type: 'Bearer' });
+        let code;
+        try { code = JSON.parse(Buffer.from(form.get('code') || '', 'base64url')); } catch { return send(400, { error: 'invalid_grant' }); }
+        const who = code.email || state.email, now = Math.floor(Date.now() / 1000);
+        const claims = { iss: issuer, aud: clientId, sub: who, email: who, email_verified: true, name: who,
+          groups: state.groups, nonce: code.nonce, exp: now + 300 };
+        const access = state.opaque ? `opaque-${crypto.randomBytes(16).toString('hex')}` : sign({ iss: issuer, aud: 'ai-gateway', sub: who, iat: now, exp: now + 3600,
+          scope: code.scope, email_id: who, organisation_id: state.orgId, ...state.accessClaims });
+        return send(200, { id_token: `${enc({ alg: 'none' })}.${enc(claims)}.`, access_token: access, token_type: 'Bearer', expires_in: 3600 });
       }
       send(404, { error: 'not_found' });
     });

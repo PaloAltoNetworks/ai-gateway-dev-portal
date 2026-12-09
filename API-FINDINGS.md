@@ -120,3 +120,22 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 - `POST /api-keys/user` accepts only this UUID; an email or SCM login answers 403, which reads like a permissions problem.
 - Gateway user IDs are random UUID v4, not the Cloud Identity Engine's unique identifier (that is a separate field on the row).
 - The portal uses it from 1.2.1 (`lookupUser` in gateway.js): one search for the email, then only a row whose own email equals it, and exactly one ID. Live with View Only: about 0.8 s including the token; a partial or unknown email matches no one.
+
+## Organisation auth settings: JWT signing keys (verified 2026-12-10)
+
+- **`GET /ai_gw/admin/v2/organisations/{org}/auth-settings`** answers Superuser with `data.auth_settings` (`jwks`, `jwks_url`, `jwt_settings` and more) and other organisation settings. It also returns registry credentials and the SCIM token, so the console passes on only the static keys and whether a JWKS URL is set. `{org}` is the workspace detail's `organisation_id`.
+- **Only `PUT … /auth-settings` with `{ "settings": { "jwks": { "keys": [...] } } }` changes the static keys.** POST, the whole settings object, `{ "auth_settings": … }`, top-level `jwks`, and `jwks` as a string are all answered 200 `{"success":true,"data":{}}` and change nothing, so a write must be read back. `{ "settings": { "jwks": null } }` clears them.
+- `settings.jwks_url` is checked against the organisation's allowed hosts (400 "Invalid or unsafe custom host"). `settings.jwt_settings` is validated strictly. `PUT /admin/v2/organisations/{org}` refuses any `auth_settings` (400 AB01).
+- **AI Gateway checks a token against the static keys and the JWKS URL both.** A token signed with a static key answered 200 while the JWKS URL pointed elsewhere. A Strata Cloud Manager service-account token is not signed by either (401 "No matching key found for kid").
+- What the hosted gateway checks: an RS256 signature by a known `kid`, `exp` (401 "Token has expired"), `organisation_id`, and `scope` or `scopes` holding `completions.write` (403 "No valid scopes", a space-separated string or a list). It does not check `iss` or `aud`.
+- Workspace: a `workspace_slug` claim lets the token into that workspace with no membership check. Without one, `email_id` must be a member: the header `x-portkey-workspace` (slug or ID) picks among their workspaces (403 for one they are not in), and without it the gateway picks one of theirs. Other header names are ignored. No workspace for a non-member: 403 "No workspace could be resolved".
+- With a real provider (Keycloak, `dev/e2e-jwt.js`): an access token with `scope` as one space-separated string, `organisation_id` from a hardcoded claim and `email_id` from the email address is taken for chat completions. A token whose signature is changed: 401 "JWT verification failed: signature verification failed".
+- Logs: a JWT call has `api_key_id` all zeros, `_user` at the top level set to the part of `email_id` before the @ (not `sub`), and metadata (as two arrays, `metadataKey` and `metadataValue`) with `auth_type: JWT`, `organisation_id` and `workspace_slug`.
+
+## Gateway deployments (verified 2026-12-10)
+
+- **`GET /ai_gw/admin/v2/deployments`** lists the organisation's gateway deployments for Superuser: `name, type, status, is_default, connection_status`, and more.
+- **`POST /ai_gw/admin/v2/deployments`** with `{ name, slug, type: "non_production", organisation_id, is_default: false, auth_settings: { workspaces_allowed: [<slug>] } }` answers 200 with `id`, `client_auth`, registry `credentials` and `registry_properties.registry_url`. These are what a self-hosted gateway runs with.
+- `GET /deployments/{id}` returns the deployment with `last_synced_at`. `GET /deployments/{id}/ping` answers 400 "Gateway base URL not configured" until `auth_settings.gateway_base_url` is set.
+- A self-hosted gateway on that deployment's credentials syncs with the organisation every minute and takes the same tokens: it checks the signature against the organisation's keys (a changed signature: 401 "JWT verification failed"). With JWT just-in-time user access on, a token for someone in no workspace is taken as a workspace the deployment allows, where the hosted gateway answers 403 "No workspace could be resolved".
+- Provider credentials are separate: on the self-hosted gateway, Vertex AI calls were refused by Google (401 "invalid authentication credentials") while the hosted gateway's answered.
