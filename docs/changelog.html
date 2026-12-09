@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-8-0">
+<div class="when"><a href="#v1-8-0">1.8.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>People and apps can call AI Gateway with tokens from your identity provider, in place of API keys.</p>
+<ul><li><strong>JWT on Keys.</strong> With a key admin, turn on JWT on Keys. The console reads your identity provider's public signing keys and copies them to your organisation in AI Gateway, next to any keys someone else added. It never changes the organisation's JWKS URL. Keys lists the claims your provider adds to its access tokens, with your organisation ID to copy.</li><li><strong>A token in the user portal.</strong> On API keys, Get a token asks your identity provider for one, without a sign-in prompt since the person is signed in. The portal shows it with when it expires and a request to try it with, asks AI Gateway whether it accepts it, and says what is missing when it does not. The portal never makes or signs a token, and keeps none.</li><li><strong>Keys stay current.</strong> When your provider publishes new signing keys, Keys says so, and Update copies them and drops the ones it retired. Turning JWT off removes only the keys the console copied. Every change goes to <code>audit.log</code>.</li><li><strong>Calls with a token count on Overview</strong>, where AI Gateway names the caller by their email.</li><li>The deploy check says whether the portal hands out tokens. Redeploy with the new files from Deploy: they carry <code>JWT_AUTH=on</code>, and <code>JWT_SCOPES</code> when you change the scope.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-7-0">
 <div class="when"><a href="#v1-7-0">1.7.0</a><span>10 December 2026</span></div>
 <div class="notes">

@@ -102,7 +102,12 @@ export function createApp(env = process.env, opts = {}) {
       docsUrl: env.DOCS_URL || null,
       // Whether the admin hands service keys to people (SERVICE_KEY_METADATA), so the page lists them.
       serviceKeys: gw.serviceKeySettings.metadataKeys.length > 0,
+      // Whether people get tokens here (JWT_AUTH=on), so API keys offers one.
+      jwt: env.JWT_AUTH === 'on',
     },
+    // JWT_AUTH=on: people get an access token from the SSO provider here, to call AI Gateway with instead of a key.
+    // JWT_SCOPES: what the token request asks for, on top of OIDC_SCOPES.
+    jwt: env.JWT_AUTH === 'on' ? { scopes: env.JWT_SCOPES || 'completions.write' } : null,
   };
   const userPage = userPageNamed(cfg.userUi.portalName);
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
@@ -110,6 +115,9 @@ export function createApp(env = process.env, opts = {}) {
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
   // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it works only for a portal on this machine.
   if (cfg.devEmail && !isLoopback(cfg.publicUrl)) throw new Error('DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address');
+  if (env.JWT_AUTH && !['on', 'off'].includes(env.JWT_AUTH)) throw new Error('JWT_AUTH must be on or off');
+  if (cfg.jwt && cfg.devEmail) throw new Error('JWT_AUTH=on needs SSO sign-in: tokens come from the SSO provider, and DEV_LOGIN_EMAIL has none');
+  if (cfg.jwt && !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(cfg.jwt.scopes)) throw new Error('JWT_SCOPES must be scope names split by single spaces');
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
   }
@@ -141,8 +149,33 @@ export function createApp(env = process.env, opts = {}) {
   const unsign = (typ, v) => { const r = readSigned(typ, v); return r.state === 'active' ? r.value : null; };
   const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean)
     .map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
-  const setCookie = (res, name, value, maxAgeSec) => res.appendHeader('Set-Cookie',
-    `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
+  const setCookie = (res, name, value, maxAgeSec, at = '/') => res.appendHeader('Set-Cookie',
+    `${name}=${value}; Path=${at}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
+
+  /* ── The token cookie: an access token on its way from the callback to the page ── */
+  // Encrypted (AES-256-GCM, a key derived from SESSION_SECRET), so the token cannot be read from the browser's
+  // cookie store, sent only to POST /api/token, and good for two minutes. A long token is split over up to four
+  // cookies, as a browser keeps about 4 KB in each.
+  const TOKEN_PATH = '/api/token', TOKEN_PARTS = 4, PART = 3800;
+  const tokenKey = Buffer.from(crypto.hkdfSync('sha256', cfg.sessionSecret, 'ai-user-portal', 'token-cookie', 32));
+  const setTokenCookie = (res, obj) => {
+    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', tokenKey, iv);
+    const body = Buffer.concat([c.update(zlib.deflateRawSync(JSON.stringify(obj))), c.final()]);
+    const v = Buffer.concat([iv, c.getAuthTag(), body]).toString('base64url');
+    if (v.length > PART * TOKEN_PARTS) return false;
+    for (let i = 0; i < TOKEN_PARTS; i++) setCookie(res, `tok${i}`, v.slice(i * PART, (i + 1) * PART), i * PART < v.length ? 120 : 0, TOKEN_PATH);
+    return true;
+  };
+  const clearTokenCookie = res => { for (let i = 0; i < TOKEN_PARTS; i++) setCookie(res, `tok${i}`, '', 0, TOKEN_PATH); };
+  const openTokenCookie = jar => {
+    try {
+      const v = Buffer.from(Array.from({ length: TOKEN_PARTS }, (_, i) => jar[`tok${i}`] || '').join(''), 'base64url');
+      const d = crypto.createDecipheriv('aes-256-gcm', tokenKey, v.subarray(0, 12));
+      d.setAuthTag(v.subarray(12, 28));
+      const obj = JSON.parse(zlib.inflateRawSync(Buffer.concat([d.update(v.subarray(28)), d.final()])));
+      return obj && obj.exp > Date.now() ? obj : null;
+    } catch { return null; }
+  };
 
   /* ── Identity: SSO session → the workspaces the person is a member of, with their user ID in each ── */
   // Nobody sees a workspace they are not a member of (gw.membership). One workspace Strata Cloud Manager will
@@ -153,7 +186,7 @@ export function createApp(env = process.env, opts = {}) {
     const settled = await Promise.allSettled(all.map(async w => {
       const d = await gw.wsDetail(w.id);
       const id = await gw.membership(d, session.email);
-      return id ? { id: w.id, name: w.name, slug: d.slug, gatewayUserId: id } : null;
+      return id ? { id: w.id, name: w.name, slug: d.slug, gatewayUserId: id, org: d.organisation_id || null } : null;
     }));
     settled.forEach((r, i) => { if (r.status === 'rejected') console.error(`workspace ${all[i].id} skipped: ${r.reason?.message}`); });
     const workspaces = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
@@ -188,38 +221,32 @@ export function createApp(env = process.env, opts = {}) {
   const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
   const rand = () => crypto.randomBytes(32).toString('base64url');
 
-  // After sign-in, always back to /: the portal has one page, so there is nothing to remember.
-  async function login(req, res) {
-    if (cfg.devEmail) { startSession(res, { email: cfg.devEmail }); return redirect(res, '/'); }
+  // Sends the browser to the provider. One cookie per sign-in, so two tabs signing in at once do not undo each
+  // other; at most 3 stay, the oldest go. extra: more tx fields (purpose) and authorize parameters.
+  async function beginTx(req, res, { tx = {}, params = {}, scope = cfg.oidc.scopes } = {}) {
     const d = await discovery();
-    const t = { state: rand(), nonce: rand(), verifier: rand(), exp: Date.now() + 600_000 };
-    // One cookie per sign-in, so two tabs signing in at once do not undo each other. At most 3 stay: the oldest go.
+    const t = { state: rand(), nonce: rand(), verifier: rand(), exp: Date.now() + 600_000, ...tx };
     const jar = cookies(req);
     const live = Object.keys(jar).filter(k => k.startsWith('oidc_')).map(k => ({ k, exp: unsign('oidc', jar[k])?.exp ?? 0 })).sort((a, b) => b.exp - a.exp);
     for (const { k } of live.slice(2)) setCookie(res, k, '', 0);
     setCookie(res, txCookie(t.state), sign('oidc', t), 600);
     const u = new URL(d.authorization_endpoint);
     u.search = new URLSearchParams({
-      response_type: 'code', client_id: cfg.oidc.clientId, redirect_uri: redirectUri, scope: cfg.oidc.scopes,
+      response_type: 'code', client_id: cfg.oidc.clientId, redirect_uri: redirectUri, scope,
       state: t.state, nonce: t.nonce, code_challenge_method: 'S256',
-      code_challenge: crypto.createHash('sha256').update(t.verifier).digest('base64url'),
+      code_challenge: crypto.createHash('sha256').update(t.verifier).digest('base64url'), ...params,
     });
     redirect(res, u);
   }
 
-  // Exactly one outcome per callback; only this sign-in's cookie is cleared.
-  async function callback(req, res, url) {
-    const state = url.searchParams.get('state') || '';
-    const jar = cookies(req);
-    // The legacy single `oidc` cookie still finishes a sign-in begun before this version.
-    const own = /^[A-Za-z0-9_-]{12}/.test(state) && jar[txCookie(state)] ? txCookie(state) : 'oidc';
-    setCookie(res, own, '', 0);
-    const said = url.searchParams.get('error');
-    if (said) signInFail(said === 'access_denied' ? 'denied' : 'provider_error', `provider said ${said.slice(0, 60)}`);
-    const tx = readSigned('oidc', jar[own]);
-    if (tx.state !== 'active') signInFail('tx_expired', tx.state === 'absent' ? 'no sign-in cookie for this state' : `sign-in cookie ${tx.state}`);
-    const t = tx.value;
-    if (state !== t.state) signInFail('tx_expired', 'state mismatch');
+  // After sign-in, always back to /: the portal has one page, so there is nothing to remember.
+  async function login(req, res) {
+    if (cfg.devEmail) { startSession(res, { email: cfg.devEmail }); return redirect(res, '/'); }
+    return beginTx(req, res);
+  }
+
+  // The code for tokens, checked as OIDC Core asks: { c: the ID token's claims, accessToken }.
+  async function exchange(url, t) {
     const d = await discovery();
     let r;
     try {
@@ -236,13 +263,72 @@ export function createApp(env = process.env, opts = {}) {
     if (!r.ok) signInFail('failed', `token endpoint answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
     // OIDC Core 3.1.3.7: an ID token fetched directly from the token endpoint over TLS
     // may rely on TLS instead of a signature check, so no JWKS handling is needed.
-    let c;
-    try { c = JSON.parse(Buffer.from(String((await r.json()).id_token).split('.')[1] || '', 'base64url')); } catch { c = null; }
+    let body, c;
+    try { body = await r.json(); c = JSON.parse(Buffer.from(String(body.id_token).split('.')[1] || '', 'base64url')); } catch { c = null; }
     if (!c || typeof c !== 'object') signInFail('failed', 'id_token missing or not JSON');
     if (c.iss !== d.issuer) signInFail('failed', 'iss is not the issuer');
     if (![].concat(c.aud).includes(cfg.oidc.clientId)) signInFail('failed', 'aud is not this client');
     if (c.nonce !== t.nonce) signInFail('failed', 'nonce mismatch');
     if (!(Number(c.exp) * 1000 > Date.now())) signInFail('failed', 'exp missing or past');
+    return { c, accessToken: typeof body.access_token === 'string' ? body.access_token : '' };
+  }
+
+  /* ── Tokens: an access token from the SSO provider, to call AI Gateway with instead of an API key ── */
+  // The person is already signed in, so the provider is asked without a prompt (prompt=none); if it wants one
+  // (login_required and the like), it is asked once more with one. The callback keeps the token in the token
+  // cookie and sends the browser back to /?token=ready, and the page fetches it with POST /api/token. The portal
+  // never makes or signs a token: the provider does, and AI Gateway checks it against the provider's keys,
+  // which the admin console copied there. Every outcome but ready redirects to /?token=<outcome>.
+  const SILENT_REFUSED = new Set(['login_required', 'interaction_required', 'consent_required', 'account_selection_required']);
+  const tokenScopes = () => [...new Set(`${cfg.oidc.scopes} ${cfg.jwt.scopes}`.split(' ').filter(Boolean))].join(' ');
+  async function tokenStart(req, res, url) {
+    const status = sessionStatus(req);
+    if (status.state !== 'active') return redirect(res, '/auth/login');
+    if (!cfg.jwt) return redirect(res, '/?token=off');
+    const again = url.searchParams.get('again') === '1';
+    return beginTx(req, res, { tx: { purpose: 'token', again }, scope: tokenScopes(),
+      params: { ...(!again && { prompt: 'none' }), login_hint: status.value.email } });
+  }
+  const tokenOutcome = { provider_unavailable: 'unavailable', tx_expired: 'tx_expired' };
+  async function tokenCallback(req, res, url, t) {
+    const status = sessionStatus(req);
+    if (status.state !== 'active') return redirect(res, '/?auth=expired');
+    const email = status.value.email;
+    const done = (outcome, reason) => { console.error(`token outcome=${outcome} actor=${email} reason=${reason}`); redirect(res, `/?token=${outcome}#keys`); };
+    const said = url.searchParams.get('error');
+    if (said) {
+      if (!t.again && SILENT_REFUSED.has(said)) return redirect(res, '/auth/token?again=1');
+      return done(said === 'invalid_scope' ? 'scope' : said === 'access_denied' ? 'denied' : 'provider_error', `provider said ${said.slice(0, 60)}`);
+    }
+    let got;
+    try { got = await exchange(url, t); } catch (err) {
+      if (!(err instanceof SignInFailed)) console.error(err);
+      return done(tokenOutcome[err.outcome] || 'failed', err.message);
+    }
+    // The token must be this person's: a provider signed in as someone else in this browser gives theirs.
+    if (String(got.c[cfg.oidc.emailClaim] || '').toLowerCase() !== email) return done('other_account', 'the provider signed in someone else');
+    if (got.accessToken.split('.').length !== 3) return done('not_jwt', 'the access token is not a JWT');
+    if (!setTokenCookie(res, { token: got.accessToken, email, exp: Date.now() + 120_000 })) return done('too_long', 'the access token is longer than 15 KB');
+    redirect(res, '/?token=ready#keys');
+  }
+
+  // Exactly one outcome per callback; only this sign-in's cookie is cleared.
+  async function callback(req, res, url) {
+    const state = url.searchParams.get('state') || '';
+    const jar = cookies(req);
+    // The legacy single `oidc` cookie still finishes a sign-in begun before this version.
+    const own = /^[A-Za-z0-9_-]{12}/.test(state) && jar[txCookie(state)] ? txCookie(state) : 'oidc';
+    setCookie(res, own, '', 0);
+    const peek = readSigned('oidc', jar[own]);
+    if (peek.state === 'active' && peek.value.purpose === 'token' && peek.value.state === state) return tokenCallback(req, res, url, peek.value);
+    const said = url.searchParams.get('error');
+    if (said) signInFail(said === 'access_denied' ? 'denied' : 'provider_error', `provider said ${said.slice(0, 60)}`);
+    const tx = readSigned('oidc', jar[own]);
+    if (tx.state !== 'active') signInFail('tx_expired', tx.state === 'absent' ? 'no sign-in cookie for this state' : `sign-in cookie ${tx.state}`);
+    const t = tx.value;
+    if (state !== t.state) signInFail('tx_expired', 'state mismatch');
+    if (t.purpose === 'token') signInFail('tx_expired', 'a token request, not a sign-in');
+    const { c } = await exchange(url, t);
     // The email decides whose keys and usage a person sees, so an address the IdP calls unverified is refused.
     // (=== false: Entra and other workforce IdPs leave email_verified out.)
     // Only the claim the admin chose (email by default) names a person: a username someone may pick for
@@ -298,8 +384,16 @@ export function createApp(env = process.env, opts = {}) {
     // whose service account Strata Cloud Manager refuses, from one that works.
     // reveals: where it remembers the key values it has shown (file, kubernetes or memory), 'unavailable' when
     // that store cannot be used, or null when there is none, so no value can be shown.
+    // jwt: whether people get tokens here, so the deploy check can tell the latest settings are deployed.
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery,
-      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null });
+      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null, jwt: !!cfg.jwt });
+    if (p === '/auth/token') {
+      try { return await tokenStart(req, res, url); } catch (err) {
+        if (!(err instanceof SignInFailed)) console.error(err);
+        console.error(`token outcome=${tokenOutcome[err.outcome] || 'failed'} reason=${err.message}`);
+        return redirect(res, `/?token=${tokenOutcome[err.outcome] || 'failed'}#keys`);
+      }
+    }
     if (p === '/auth/login' || p === '/auth/callback') {
       try { return await (p === '/auth/login' ? login(req, res) : callback(req, res, url)); } catch (err) {
         const outcome = err instanceof SignInFailed ? err.outcome : 'failed';
@@ -318,18 +412,19 @@ export function createApp(env = process.env, opts = {}) {
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
     // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus POST to show
-    // a key's value: a user key once, a service key handed to the person as often as they need it. Nothing
-    // else is left to forge cross-site.
+    // a key's value (a user key once, a service key handed to the person as often as they need it) and to pick
+    // up the token the SSO provider just gave them. Nothing else is left to forge cross-site.
     const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/(keys|service-keys)\/([A-Za-z0-9_-]{1,128})\/reveal$/);
-    if (req.method !== 'GET' && !reveal) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
+    const pickUp = req.method === 'POST' && p === TOKEN_PATH;
+    if (req.method !== 'GET' && !reveal && !pickUp) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
     const session = status.value;
-    // A key value is shown only to the page itself, never to a request another site starts.
-    if (reveal) {
+    // A key value or a token is shown only to the page itself, never to a request another site starts.
+    if (reveal || pickUp) {
       const site = req.headers['sec-fetch-site'];
       if (req.headers.origin !== new URL(cfg.publicUrl).origin || (site && site !== 'same-origin')) return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
-      return revealApi(res, session, ...reveal);
+      return reveal ? revealApi(res, session, ...reveal) : tokenApi(req, res, session);
     }
     return userApi(res, p, session);
   }
@@ -377,6 +472,55 @@ export function createApp(env = process.env, opts = {}) {
     const email = user.email.toLowerCase();
     return (await gw.labelledServiceKeys(ws)).filter(k => ownsKey(k.labels, email)).map(({ sealId: _s, sealed, user_id: _u, owner: _o, labels, ...k }) => ({
       ...k, labels: labels.map(({ key, value }) => ({ key, value })), showable: !!(deliveryKey && sealed),
+    }));
+  }
+
+  /* The token the SSO provider just gave this person, once: what it says, what is missing for AI Gateway, and
+     whether AI Gateway takes it (one GET /models with it, which runs no model). Logged without the token. */
+  const claimsOf = token => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); } catch { return {}; } };
+  const headOf = token => { try { return JSON.parse(Buffer.from(token.split('.')[0], 'base64url')); } catch { return {}; } };
+  const scopesOf = c => (Array.isArray(c.scopes) ? c.scopes : String(c.scopes ?? c.scope ?? '').split(' ')).map(String).filter(Boolean);
+  async function gatewayCheck(token) {
+    let r, j;
+    try {
+      r = await fetch(`${cfg.userUi.gatewayUrl}/models`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      j = await r.json().catch(() => null);
+    } catch { return { ok: null, text: 'Could not reach AI Gateway to try this token.' }; }
+    if (r.ok) return { ok: true, text: 'AI Gateway accepts this token.' };
+    // AI Gateway's sentence, without its product prefix and error code.
+    const said = String(j?.error?.message || j?.message || '').replace(/^\S+ Error:\s*/, '').replace(/\s*Error Code: \w+\.?\s*$/, '').trim();
+    if (/no matching key/i.test(said)) return { ok: false, code: 'unknown_key', text: 'AI Gateway does not have the key this token was signed with. Ask your admin to update JWT in the admin console.' };
+    if (/expired/i.test(said)) return { ok: false, code: 'expired', text: 'This token has expired. Get a new one.' };
+    if (/no valid scopes/i.test(said)) return { ok: false, code: 'scope', text: 'AI Gateway found no scope it accepts in this token. Ask your admin.' };
+    if (/no workspace could be resolved/i.test(said)) return { ok: false, code: 'workspace', text: 'AI Gateway could not match this token to a workspace you are a member of. Ask your admin.' };
+    return { ok: false, code: 'refused', text: `AI Gateway refused this token (HTTP ${r.status})${said ? `: ${said.slice(0, 200).replace(/\.$/, '')}` : ''}.` };
+  }
+  async function tokenApi(req, res, session) {
+    const t = openTokenCookie(cookies(req));
+    clearTokenCookie(res);
+    const log = (outcome, extra) => audit('token.show', { outcome, actor: session.email, ...extra });
+    if (!cfg.jwt) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+    if (!t || t.email !== session.email) { log('none'); return json(res, 410, { error: 'That token was not picked up in time. Get a new one.', code: 'NO_TOKEN' }); }
+    const user = await loadUser(session);
+    const c = claimsOf(t.token), head = headOf(t.token), scopes = scopesOf(c);
+    const orgs = [...new Set(user.workspaces.map(w => w.org).filter(Boolean))];
+    const email = String(c.email_id || '').toLowerCase();
+    const slug = typeof c.workspace_slug === 'string' ? c.workspace_slug : null;
+    // What AI Gateway needs that the token does not carry, as the admin would fix it in the provider.
+    const missing = [];
+    if (head.alg !== 'RS256') missing.push(`AI Gateway takes RS256 tokens only; this one is ${String(head.alg || 'unsigned').slice(0, 20)}.`);
+    if (!c.organisation_id) missing.push('It has no organisation_id claim.');
+    else if (orgs.length && !orgs.includes(c.organisation_id)) missing.push('Its organisation_id is not your organisation\'s.');
+    if (!scopes.some(x => x.replace(/^portkey\./, '') === 'completions.write')) missing.push('Its scope does not include completions.write.');
+    if (!email && !slug) missing.push('It has no email_id claim, so AI Gateway cannot tell which workspaces are yours.');
+    else if (email && email !== session.email) missing.push('Its email_id is not your email address.');
+    const gateway = await gatewayCheck(t.token);
+    log('ok', { exp: c.exp ?? null, kid: head.kid ?? null, gateway: gateway.code || (gateway.ok ? 'accepted' : 'unreachable') });
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({
+      token: t.token, expiresAt: Number(c.exp) > 0 ? Number(c.exp) * 1000 : null,
+      workspace: slug ? user.workspaces.find(w => w.slug === slug)?.name || slug : null,
+      missing, gateway,
     }));
   }
 

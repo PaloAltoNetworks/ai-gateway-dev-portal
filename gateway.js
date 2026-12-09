@@ -4,7 +4,8 @@
 // It calls the management APIs with one SCM service-account token (client_credentials, scope
 // tsg_id:<TSG>), minted and refreshed here. The user portal and the console's main account only read: every
 // call is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Only the console's optional key admin account, on
-// KEY_ADMIN_ROUTES, writes, and only user keys. Every route was checked against a live tenant; see API-FINDINGS.md.
+// KEY_ADMIN_ROUTES, writes: keys, and the organisation's JWT signing keys. Every route was checked against a
+// live tenant; see API-FINDINGS.md.
 import fs from 'node:fs';
 import { isSealed, sealId } from './seal.js';
 
@@ -44,10 +45,12 @@ export const PORTAL_ROUTES = Object.freeze([
 export const CONSOLE_ROUTES = PORTAL_ROUTES;
 export const READ_ROUTES = PORTAL_ROUTES;
 // The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys,
-// and changes and rotates service keys to hand them off (never makes or deletes one).
+// changes and rotates service keys to hand them off (never makes or deletes one), and reads and changes the
+// organisation's auth settings on the admin plane, for JWT signing keys.
 // The user portal never gets this list, and never holds that account.
 const USER_KEY = new RegExp(`^/api-keys/user/${SEG}$`);
 const SERVICE_KEY = new RegExp(`^/api-keys/service/${SEG}$`);
+const AUTH_SETTINGS = new RegExp(`^/organisations/${SEG}/auth-settings$`);
 export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('POST', 'control', /^\/api-keys\/user$/, ['workspace_id'], { body: true }),
   route('GET', 'control', USER_KEY, ['workspace_id']),
@@ -57,6 +60,8 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('GET', 'control', SERVICE_KEY, ['workspace_id']),
   route('PUT', 'control', SERVICE_KEY, ['workspace_id'], { body: true }),
   route('POST', 'control', new RegExp(`^/api-keys/service/${SEG}/rotate$`), ['workspace_id'], { body: true }),
+  route('GET', 'admin', AUTH_SETTINGS, []),
+  route('PUT', 'admin', AUTH_SETTINGS, [], { body: true }),
 ]);
 
 /* ── Service keys handed to people ── */
@@ -158,6 +163,7 @@ export function gatewayConfigFromEnv(env) {
     },
     planes: {
       control: `${trim(env.AIGW_API_BASE_URL || DEFAULT_ENDPOINTS.apiBase)}/v2`,
+      admin: `${trim(env.AIGW_API_BASE_URL || DEFAULT_ENDPOINTS.apiBase)}/admin/v2`,
       workspace: trim(env.WORKSPACE_API_URL || DEFAULT_ENDPOINTS.workspaceUrl),
     },
     userDirectory,
@@ -165,7 +171,7 @@ export function gatewayConfigFromEnv(env) {
   };
 }
 
-// cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, workspace}, userDirectory, workspaceGroups }
+// cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, admin, workspace}, userDirectory, serviceKeys }
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
 export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {}) {
@@ -267,8 +273,8 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
   };
 
   /* ── Management API client ── */
-  // plane: 'control' (/ai_gw/v2) or 'workspace' (Workspace Service). Every control-plane call is
-  // workspace-scoped: SCM authorises it against the role on that workspace's scope.
+  // plane: 'control' (/ai_gw/v2), 'admin' (/ai_gw/admin/v2, organisation settings) or 'workspace' (Workspace
+  // Service). Every control-plane call is workspace-scoped: SCM authorises it against the role on that workspace's scope.
   // quiet: an answer that is expected to fail (the key admin's write check) is not logged as an error.
   async function mgmt(method, path, { query, body, plane = 'control', quiet = false, seconds = CALL_SECONDS } = {}, retried = false) {
     const keys = Object.keys(query || {}).filter(k => query[k] != null);
@@ -474,6 +480,19 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     rotate: (wsId, id) => mgmt('POST', `/api-keys/service/${id}/rotate`, { ...wsQuery(wsId), body: { key_transition_period_ms: 1_800_000 } }).finally(() => forgetKeys(wsId)),
   };
 
+  /* ── The organisation's JWT signing keys: the console's key admin only (KEY_ADMIN_ROUTES) ── */
+  // AI Gateway checks a JWT's signature against the organisation's static JWKS and its JWKS URL, both. The GET
+  // answers with every auth setting, credentials included: only the static keys, and whether a JWKS URL is set,
+  // leave this function. Only { settings: { jwks } } changes the keys; every other body shape tried is answered
+  // 200 and ignored (verified live), so callers read the keys back after writing them. jwks: null clears them.
+  const orgKeys = {
+    async get(orgId) {
+      const a = (await mgmt('GET', `/organisations/${orgId}/auth-settings`, { plane: 'admin' }))?.data?.auth_settings || {};
+      return { keys: Array.isArray(a.jwks?.keys) ? a.jwks.keys.filter(k => k && typeof k === 'object') : [], jwksUrl: !!a.jwks_url };
+    },
+    set: (orgId, keys) => mgmt('PUT', `/organisations/${orgId}/auth-settings`, { plane: 'admin', body: { settings: { jwks: keys.length ? { keys } : null } } }),
+  };
+
   // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come
   // from labelledServiceKeys, so a refused service list never hides people's keys).
   async function listKeys(ws, scope) {
@@ -488,18 +507,23 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     const r = await mgmt('GET', '/logs', { query: { workspace_id: ws.id, timeOfGenerationMin: iso(from), timeOfGenerationMax: iso(to) }, seconds: LOGS_SECONDS });
     return { records: r.data?.records || [], total: num(r.data?.total), captured: num(r.data?.capturedTotal) };
   }
-  // Field names follow the log record; several spellings are accepted until traffic confirms them.
+  // Field names follow the log record; several spellings are accepted until traffic confirms them. A live record
+  // carries _user at the top level and its metadata as two arrays, metadataKey and metadataValue.
   const recKey = r => r.api_key_id ?? r.apiKeyId ?? r.api_key?.id;
   const recCost = r => num(r.cost ?? r.total_cost ?? r.cost_usd);
-  const recUser = r => r.metadata?._user ?? r.metadata?.['_user'];
+  const recMeta = (r, k) => r.metadata?.[k] ?? (Array.isArray(r.metadataKey) && r.metadataKey.includes(k) ? r.metadataValue?.[r.metadataKey.indexOf(k)] : undefined);
+  const recUser = r => r._user ?? recMeta(r, '_user');
   const recTime = r => r.created_at ?? r.createdAt ?? r.time_of_generation ?? r.timeOfGeneration;
 
-  // The person's own usage: records from their keys or tagged with their email.
+  // The person's own usage: records from their keys or tagged with their email. A JWT call has no key, and the
+  // gateway names its caller by the part of the token's email_id before the @ (verified live), so a JWT record
+  // counts when that part is the person's. Two people whose addresses differ only after the @ share those records.
   async function overview(ws, user) {
     const now = Date.now();
     const [cur, prev, mine] = await Promise.all([logs(ws, now - 30 * DAY, now), logs(ws, now - 60 * DAY, now - 30 * DAY), listKeys(ws, 'mine')]);
     const ids = new Set(mine.map(k => k.id));
-    const pick = rs => rs.filter(r => ids.has(recKey(r)) || recUser(r) === user.email);
+    const local = user.email.split('@')[0];
+    const pick = rs => rs.filter(r => ids.has(recKey(r)) || recUser(r) === user.email || (recMeta(r, 'auth_type') === 'JWT' && recUser(r) === local));
     const c = pick(cur.records), p = pick(prev.records);
     const days = new Map();
     for (const r of c) {
@@ -542,6 +566,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     membership, members, ownSealedKey, userKeys, userDirectory: cfg.userDirectory,
-    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys,
+    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys, orgKeys,
   };
 }

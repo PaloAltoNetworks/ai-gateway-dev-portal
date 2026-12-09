@@ -60,6 +60,12 @@
   /* The row menus open over the rows below; the table fits the column from tablet up, so nothing scrolls sideways. */
   @media (min-width: 760px) { .keys .table { overflow: visible; } }
 
+  /* JWT */
+  .jwt-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
+  .jwt-form-actions { display: flex; gap: var(--space-2); }
+  .jwt-claims { margin-top: var(--space-5); }
+  .jwt-claims h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-semibold); color: var(--ink); }
+  .jwt-note { margin-top: var(--space-3); font-size: 13px; line-height: 18px; color: var(--muted); }
   .saved-in { margin-top: var(--space-6); font-size: 13px; line-height: 18px; color: var(--muted); }
   .saved-in + .term-group { margin-top: var(--space-4); }
 
@@ -434,7 +440,7 @@ const NoKeyAdmin = () => (
 );
 
 // The workspace is the sub-route (#keys/<workspace ID>), so a link can open one.
-const KeysPage = ({ sub, go }) => {
+const KeysPage = ({ sub, go, doc }) => {
   const info = useApi(`/api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
   const [busy, setBusy] = useState(null);         // the key ID, user ID or 'all' being worked on
   const [notice, setNotice] = useState(null);     // { tone, text, sub }
@@ -548,9 +554,103 @@ const KeysPage = ({ sub, go }) => {
             {data.serviceKeys && !data.servicesError && <Table label={`Service keys in ${data.workspace.name}`} columns={serviceColumns} rows={data.services} rowKey="id"
               empty={<Empty title={`No labelled service keys in ${data.workspace.name}`}>Add an owner label to a service key in Strata Cloud Manager.</Empty>} />}
           </Section>
+          <JwtSection doc={doc} go={go} />
         </>;
       }}</Loaded>
     </div>
+  );
+};
+
+/* ── JWT: tokens from the identity provider in place of API keys ───────── */
+// The console copies the provider's public signing keys to AI Gateway, and keeps them current with Update.
+// Turning it on reveals the issuer and scope; turning it off asks first.
+const JwtSection = ({ doc, go }) => {
+  const info = useApi('/api/keys/jwt');
+  const [form, setForm] = useState(null);       // { issuer, scope } while turning on
+  const [busy, setBusy] = useState(null);       // 'on' | 'off'
+  const [notice, setNotice] = useState(null);   // { tone, text }
+  const [askOff, setAskOff] = useState(false);
+  const d = info.data;
+  const send = async (body, done) => {
+    setBusy(body.enabled === false ? 'off' : 'on'); setNotice(null); setAskOff(false);
+    const r = await post('/api/keys/jwt', body);
+    setBusy(null);
+    if (r.ok) { setForm(null); setNotice(done(r)); } else setNotice({ tone: 'danger', text: r.error });
+    info.reload();
+  };
+  const turnOn = () => send({ enabled: true, issuer: form.issuer, scope: form.scope }, r => ({ tone: 'success',
+    text: `JWT is on. AI Gateway now accepts tokens signed with ${plural(r.keys, 'key')} from your identity provider.` }));
+  const update = () => send({ enabled: true }, r => ({ tone: 'success', text: `Updated. AI Gateway holds your identity provider's ${plural(r.keys, 'signing key')}.` }));
+  const turnOff = () => send({ enabled: false }, () => ({ tone: 'success', text: 'JWT is off. Tokens AI Gateway already checked work until they expire.' }));
+  const toggle = on => {
+    setNotice(null);
+    if (on && !d.enabled) setForm({ issuer: d.issuer || '', scope: d.scope });
+    else if (!on && form) setForm(null);
+    else if (!on) setAskOff(true);
+  };
+  const org = d?.orgs?.length === 1 ? d.orgs[0] : d?.orgs?.join(', ');
+  return (
+    <Section title="JWT" description="People and apps call AI Gateway with tokens from your identity provider, in place of API keys."
+      actions={d && !d.error && <Switch checked={d.enabled || !!form} disabled={!!busy} onChange={toggle} aria-label="JWT" />}>
+      <Loaded state={info} what="JWT" skeleton={<SkeletonLines rows={2} />}>{d => <>
+        {d.error && <Alert tone="danger">{d.error}</Alert>}
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        {askOff && (
+          <Alert tone="warning" action={<><Button size="sm" onClick={() => setAskOff(false)}>Cancel</Button>
+            <Button size="sm" variant="danger" loading={busy === 'off'} onClick={turnOff}>Turn off</Button></>}>
+            <div>Turn off JWT?</div>
+            <div className="alert-sub">AI Gateway stops accepting new tokens from your identity provider. Tokens it already checked work until they expire. Keys someone else added in Strata Cloud Manager stay.</div>
+          </Alert>
+        )}
+        {form && (
+          <div className="jwt-form">
+            <Field label="Issuer" help={d.signInIssuer && form.issuer.replace(/\/+$/, '') !== d.signInIssuer
+              ? `People get tokens in the user portal only from your sign-in issuer, ${d.signInIssuer}. With another issuer, only apps use tokens.`
+              : 'Your sign-in issuer, so people get tokens in the user portal too.'}>
+              <Input value={form.issuer} mono onChange={issuer => setForm({ ...form, issuer })} placeholder="https://login.example.com" />
+            </Field>
+            <Field label="Scope" help="What the user portal asks your identity provider for. AI Gateway needs completions.write.">
+              <Input value={form.scope} mono onChange={scope => setForm({ ...form, scope })} width={360} />
+            </Field>
+            <div className="jwt-form-actions">
+              <Button variant="primary" loading={busy === 'on'} onClick={turnOn}>Turn on</Button>
+              <Button onClick={() => setForm(null)} disabled={busy === 'on'}>Cancel</Button>
+            </div>
+          </div>
+        )}
+        {d.enabled && <>
+          {d.changed && <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'on'} onClick={update}>Update</Button>}>
+            <div>Your identity provider has new signing keys.</div>
+            <div className="alert-sub">Update, or AI Gateway refuses tokens signed with them.</div></Alert>}
+          {d.missing?.length > 0 && <Alert tone="danger" action={<Button size="sm" loading={busy === 'on'} onClick={update}>Update</Button>}>
+            AI Gateway no longer holds {plural(d.missing.length, 'key')} copied here. Someone may have changed them in Strata Cloud Manager.</Alert>}
+          {d.providerError && <Alert tone="warning">{d.providerError}</Alert>}
+          {d.gatewayError && <Alert tone="danger">{d.gatewayError}</Alert>}
+          {d.forPeople && !d.deployed && <Alert tone="warning" action={<Button size="sm" onClick={() => go('deploy')}>Go to Deploy</Button>}>
+            Redeploy the user portal, then run the check on Deploy, so people can get tokens there.</Alert>}
+          <KeyValue rows={[
+            ['Issuer', <Code>{d.issuer}</Code>],
+            ['Signing keys', <>{plural(d.kids.length, 'key')} copied to AI Gateway{d.at ? ` on ${fmtDate(d.at, 'date')}` : ''}{' '}
+              {!d.changed && <Button size="sm" variant="ghost" loading={busy === 'on'} onClick={update}>Update</Button>}</>],
+            ['People', d.forPeople ? 'Get a token on API keys in the user portal.' : `Use tokens from apps only. People get tokens in the user portal when the issuer is your sign-in issuer${d.signInIssuer ? `, ${d.signInIssuer}` : ''}.`],
+          ]} />
+        </>}
+        {(d.enabled || form) && org && (
+          <div className="jwt-claims">
+            <h3>Claims your identity provider adds to its access tokens</h3>
+            <Table label="Claims" rows={[
+              { id: 'org', claim: 'organisation_id', value: <CopyCell value={org} small /> },
+              { id: 'email', claim: 'email_id', value: 'The person\'s email address' },
+              { id: 'scope', claim: 'scope or scopes', value: <>Includes <Code>completions.write</Code></> },
+            ]} columns={[
+              { key: 'claim', title: 'Claim', nowrap: true, render: r => <Code>{r.claim}</Code> },
+              { key: 'value', title: 'Value', render: r => r.value },
+            ]} />
+            <p className="jwt-note">Tokens must be RS256. Leave out workspace_slug for people: AI Gateway then lets each person into the workspaces they are a member of. <ArrowLink href={doc('install.html#jwt')} external>Steps for Okta and Keycloak</ArrowLink></p>
+          </div>
+        )}
+      </>}</Loaded>
+    </Section>
   );
 };
 
@@ -580,7 +680,7 @@ function App() {
       <ConsoleBar label="Admin console" nav={nav} active={page} column />
       <main id="main" className="page wrap column console">
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
-          : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} /> : <NoKeyAdmin />)
+          : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
           : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
       </main>
     </>

@@ -60,6 +60,7 @@
         <li><a href="#people">People</a></li>
         <li><a href="#key-admin">Key admin</a></li>
         <li><a href="#service-keys">Service keys</a></li>
+        <li><a href="#jwt">JWT</a></li>
         <li><a href="#update">Update</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
       </ul>
@@ -307,6 +308,48 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
   <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, then hand it off again.</td></tr>
 </table></div>
 
+<h2 id="jwt">JWT</h2>
+<p>Optional. People and apps call AI Gateway with tokens from your identity provider, in place of API keys. A token lasts as long as your provider says, usually an hour, so there is no long-lived secret to leak or rotate. People get one on <strong>API keys</strong> in the user portal, from the company sign-in they already use.</p>
+<p>AI Gateway checks each token's signature against your organisation's signing keys. The console copies your provider's public signing keys there, next to any keys someone else added, and never changes the organisation's JWKS URL. This needs the <a href="#key-admin">key admin</a>.</p>
+<ol>
+  <li>In your identity provider, add the claims below to the access tokens it issues to the user portal's app.</li>
+  <li>In the console, open <strong>Keys</strong> and turn on <strong>JWT</strong>. The issuer is your sign-in issuer. Click <strong>Turn on</strong>. The console reads your provider's signing keys and copies them to AI Gateway.</li>
+  <li>Generate the files again on <strong>Deploy</strong> and redeploy. They now carry <code>JWT_AUTH=on</code>. Run the check on <strong>Deploy</strong>: it says whether people can get tokens.</li>
+</ol>
+<div class="table"><table>
+  <tr><th>Claim</th><th>Value</th></tr>
+  <tr><td><code>organisation_id</code></td><td>Your organisation's ID. <strong>Keys</strong> shows it under JWT, with a copy button.</td></tr>
+  <tr><td><code>email_id</code></td><td>The person's email address. AI Gateway lets them into the workspaces they are a member of, and names them in the logs by it.</td></tr>
+  <tr><td><code>scope</code> or <code>scopes</code></td><td>Includes <code>completions.write</code>. A space-separated string or a list both work.</td></tr>
+</table></div>
+<p>Tokens must be signed with RS256 and an RSA key of 2048 bits or more. Leave out <code>workspace_slug</code> for people: with it, AI Gateway lets anyone holding the token into that workspace without checking membership. Apps can carry it, for a workspace of their own.</p>
+<h3>What people see</h3>
+<p>On <strong>API keys</strong>, <strong>Get a token</strong> asks your identity provider for one without a sign-in prompt, since they are signed in already. The portal shows the token, when it expires and a request to try it with. It then asks AI Gateway whether it accepts the token, and says what is missing if it does not. The portal never makes or signs a token, and keeps none: a reload forgets it, and <strong>Get a new token</strong> gets another. Calls with a token count on <strong>Overview</strong>.</p>
+<p>A person in several workspaces picks one per request with the header <code>x-portkey-workspace: &lt;workspace slug&gt;</code>. The portal adds it to the request it shows.</p>
+<h3>When your provider changes its keys</h3>
+<p>Providers rotate signing keys, some on a schedule. When yours publishes a new key, <strong>Keys</strong> says so: click <strong>Update</strong>. Until then, AI Gateway refuses tokens signed with the new key, and people see "AI Gateway does not have the key this token was signed with." Update also removes keys your provider stopped publishing. Turning JWT off removes the keys the console copied; tokens AI Gateway already checked work until they expire. Every change goes to <code>audit.log</code>.</p>
+<h3>Okta</h3>
+<p>Okta's own authorization server signs tokens other services cannot check, so use a custom authorization server, such as <code>default</code>, and make its issuer your sign-in issuer: <code>https://&lt;your Okta domain&gt;/oauth2/default</code>.</p>
+<ol>
+  <li>Open <strong>Security</strong> &gt; <strong>API</strong> &gt; <strong>Authorization Servers</strong> and choose the server. On <strong>Scopes</strong>, add <code>completions.write</code>.</li>
+  <li>On <strong>Claims</strong>, add three claims for the <strong>Access Token</strong>, <strong>Always</strong>, in any scope: <code>organisation_id</code> with the value <code>"&lt;organisation ID&gt;"</code> in double quotes, <code>email_id</code> with <code>user.email</code>, and <code>scopes</code> with <code>access.scope</code>.</li>
+  <li>On <strong>Access Policies</strong>, allow the user portal's app the <strong>Authorization Code</strong> grant with the scope <code>completions.write</code>.</li>
+</ol>
+<h3>Keycloak</h3>
+<ol>
+  <li>In the realm, open <strong>Client scopes</strong> and create <code>completions.write</code>, type <strong>Optional</strong>, with <strong>Include in token scope</strong> on.</li>
+  <li>Open the user portal's client. On <strong>Client scopes</strong>, add <code>completions.write</code> as <strong>Optional</strong>.</li>
+  <li>Open its dedicated scope (<code>ai-user-portal-dedicated</code>) and add two mappers, each with <strong>Add to access token</strong> on: a <strong>Hardcoded claim</strong> named <code>organisation_id</code> with your organisation's ID, and a <strong>User Property</strong> mapper from <code>email</code> to the claim <code>email_id</code>.</li>
+</ol>
+<p>Keycloak puts the granted scopes in <code>scope</code> as one string, which AI Gateway reads.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Your identity provider publishes no RSA signing key of 2048 bits or more ..."</td><td>AI Gateway accepts only RS256. Add an RS256 key to your provider, or choose an authorization server that signs with one.</td></tr>
+  <tr><td>"AI Gateway already holds another key with the ID ..."</td><td>Someone added a different key with that ID in Strata Cloud Manager. Remove it there, then turn JWT on again.</td></tr>
+  <tr><td>"AI Gateway did not keep the signing keys. ..."</td><td>Strata Cloud Manager answered, but the keys were not saved. Try again, or add them in Strata Cloud Manager under the organisation's authentication settings.</td></tr>
+  <tr><td>"Your identity provider has new signing keys."</td><td>Click <strong>Update</strong>.</td></tr>
+</table></div>
+
 <h3>Finish setup</h3>
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
@@ -349,6 +392,11 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
   <tr><td>"Could not show the key right now. ..."</td><td>The portal could not record that it showed the key, so it did not show it. On Kubernetes, check the ConfigMap <code>ai-user-portal-reveals</code> and its Role. The log says why.</td></tr>
   <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>. For a service key, hand it off there.</td></tr>
   <tr><td>A service key they own is missing</td><td>Its label does not name their email, or an identifier mapped to it, or they are not a member of its workspace. Check the preview in <a href="#service-keys">Service keys</a>, then redeploy after a change.</td></tr>
+  <tr><td>"Your sign-in provider does not hand out tokens for AI Gateway yet. ..."</td><td>The provider refused the scope <code>completions.write</code>. Add it to the authorization server or realm, and allow the user portal's app to ask for it. See <a href="#jwt">JWT</a>.</td></tr>
+  <tr><td>"Your sign-in provider gave a token AI Gateway cannot check. ..."</td><td>The provider's access tokens are not JWTs. In Okta, use a custom authorization server.</td></tr>
+  <tr><td>"AI Gateway does not have the key this token was signed with. ..."</td><td>Your provider started signing with a new key. On <strong>Keys</strong>, click <strong>Update</strong> under JWT.</td></tr>
+  <tr><td>"Your sign-in provider's token needs changes"</td><td>A claim is missing. The list says which; add it as in <a href="#jwt">JWT</a>.</td></tr>
+  <tr><td>"AI Gateway could not match this token to a workspace you are a member of. ..."</td><td>Their email is not a member of the workspace, or the token has no <code>email_id</code>. See <a href="#people">People</a>.</td></tr>
 </table></div>
 
 <p class="next"><a href="deploy.html">Deploy and scale <span aria-hidden="true">&rarr;</span></a></p>

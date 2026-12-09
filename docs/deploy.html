@@ -59,6 +59,7 @@
         <li><a href="install.html#people">People</a></li>
         <li><a href="install.html#key-admin">Key admin</a></li>
         <li><a href="install.html#service-keys">Service keys</a></li>
+        <li><a href="install.html#jwt">JWT</a></li>
         <li><a href="install.html#update">Update</a></li>
         <li><a href="install.html#troubleshooting">Troubleshooting</a></li>
       </ul>
@@ -205,6 +206,8 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>KEY_DELIVERY_KEY</code></td><td>Opens the keys the console's key admin makes, for their owners only. 32 bytes in base64url, made by the console. Keep it secret and the same on every replica. See <a href="install.html#key-admin">Key admin</a>.</td></tr>
   <tr><td><code>SERVICE_KEY_METADATA</code></td><td>Comma-separated default metadata keys that name a service key's owners, for example <code>service_owner</code>. Set: people see the service keys their label names. See <a href="install.html#service-keys">Service keys</a>.</td></tr>
   <tr><td><code>SERVICE_KEY_OWNERS</code></td><td class="w">JSON map from an identifier in those labels to email addresses, for example <code>{"team-payments":["ana@example.com"]}</code>. Not needed when labels hold emails.</td></tr>
+  <tr><td><code>JWT_AUTH</code></td><td class="w"><code>on</code>: people get a token from your identity provider on <strong>API keys</strong>, to call AI Gateway with in place of a key. Needs SSO sign-in. Set when JWT is on in the console with your sign-in issuer. See <a href="install.html#jwt">JWT</a>.</td></tr>
+  <tr><td><code>JWT_SCOPES</code></td><td class="w">What the token request asks for, on top of <code>OIDC_SCOPES</code>. Default <code>completions.write</code>.</td></tr>
   <tr><td><code>STATE_DIR</code></td><td>A folder the portal can write, kept across restarts, where it records which keys it has shown. Set by the Docker command and the systemd unit (as <code>StateDirectory</code>). One portal per folder.</td></tr>
   <tr><td><code>REVEAL_STORE</code></td><td>Where the portal records which keys it has shown: <code>file</code> (in <code>STATE_DIR</code>), <code>kubernetes</code> (the ConfigMap <code>ai-user-portal-reveals</code>, set by <code>portal.yaml</code>) or <code>memory</code> (forgotten on restart, for trying it out). Without one, a production portal shows no keys.</td></tr>
   <tr><td><code>SESSION_HOURS</code></td><td>Session length. Default 8.</td></tr>

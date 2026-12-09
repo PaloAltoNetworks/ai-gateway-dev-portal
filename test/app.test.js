@@ -59,7 +59,7 @@ test('API needs a session', async () => {
 
 test('/healthz names the app and its version, for the admin console\'s deploy check', async () => {
   const r = await fetch(`${sarah.base}/healthz`);
-  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version, phase: 'ready', delivery: null, reveals: 'memory' });
+  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version, phase: 'ready', delivery: null, reveals: 'memory', jwt: false });
 });
 
 test('the user portal has no admin pages: /admin and /api/admin/* are 404, before any management call', async () => {
@@ -76,7 +76,7 @@ test('/api/me lists only the workspaces the person is a member of, and nothing a
   const { status, body } = await diane.call('GET', '/api/me');
   assert.equal(status, 200);
   assert.deepEqual(body.workspaces, [{ id: 'ws-data', name: 'Data Platform', slug: 'ws-data-3c4d' }]);
-  assert.deepEqual(Object.keys(body.config).sort(), ['docsUrl', 'gatewayUrl', 'portalName', 'serviceKeys']);
+  assert.deepEqual(Object.keys(body.config).sort(), ['docsUrl', 'gatewayUrl', 'jwt', 'portalName', 'serviceKeys']);
   assert.ok(!JSON.stringify(body).includes('mock-secret'));
   assert.ok(![...mock.state.tokens].some(t => JSON.stringify(body).includes(t)));
   // Nothing admin-related in the answer, for anyone.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0 · 10 December 2026
+
+People and apps can call AI Gateway with tokens from your identity provider, in place of API keys.
+
+- **JWT on Keys.** With a key admin, turn on JWT on Keys. The console reads your identity provider's public signing keys and copies them to your organisation in AI Gateway, next to any keys someone else added. It never changes the organisation's JWKS URL. Keys lists the claims your provider adds to its access tokens, with your organisation ID to copy.
+- **A token in the user portal.** On API keys, Get a token asks your identity provider for one, without a sign-in prompt since the person is signed in. The portal shows it with when it expires and a request to try it with, asks AI Gateway whether it accepts it, and says what is missing when it does not. The portal never makes or signs a token, and keeps none.
+- **Keys stay current.** When your provider publishes new signing keys, Keys says so, and Update copies them and drops the ones it retired. Turning JWT off removes only the keys the console copied. Every change goes to `audit.log`.
+- **Calls with a token count on Overview**, where AI Gateway names the caller by their email.
+- The deploy check says whether the portal hands out tokens. Redeploy with the new files from Deploy: they carry `JWT_AUTH=on`, and `JWT_SCOPES` when you change the scope.
+
 ## 1.7.0 · 10 December 2026
 
 Hand service keys to the people who own them. Owners see their service keys in the user portal and can show one whenever they need it.

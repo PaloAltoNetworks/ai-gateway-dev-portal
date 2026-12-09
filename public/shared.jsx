@@ -714,8 +714,8 @@ const CodeBlock = ({ code, name, actions, copyText: copyValue, maxHeight, wrap =
 );
 // A long value (a URL) may wrap after a slash, so it breaks between parts rather than inside a word.
 const breakable = v => String(v ?? '').split(/(?<=\/)/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
-const CopyField = ({ value, ...aria }) => (
-  <span className="copy-field" {...aria}><code>{breakable(value)}</code><CopyButton text={value} tip="top-end" /></span>
+const CopyField = ({ value, className, ...aria }) => (
+  <span className={cx('copy-field', className)} {...aria}><code>{breakable(value)}</code><CopyButton text={value} tip="top-end" /></span>
 );
 // A mono value in a table cell with its copy button, keeping the row height. reveal: the button shows only on
 // row hover or focus, and always on phone and on touch screens, which have no hover.

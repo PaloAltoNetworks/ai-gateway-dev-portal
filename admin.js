@@ -18,7 +18,7 @@ import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADM
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
-  text, httpsUrl, origin, isEmail, isUserId,
+  text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -562,6 +562,116 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     }),
   };
 
+  /* ── JWT: people and apps call AI Gateway with tokens from the customer's identity provider ── */
+  // AI Gateway checks a token's signature against the organisation's keys. The console copies the provider's
+  // public signing keys there, next to any keys someone else put there, and remembers the key IDs it copied
+  // (cfg.jwt.kids), so Update and Turn off change only those. It never changes the organisation's JWKS URL.
+  // AI Gateway takes RS256 tokens signed with RSA keys of 2048 bits or more, so only those are copied.
+  const KID = /^[\x21-\x7e]{1,200}$/;
+  const signingKeys = jwks => (Array.isArray(jwks?.keys) ? jwks.keys : [])
+    .filter(k => k && k.kty === 'RSA' && (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256') && typeof k.kid === 'string' && KID.test(k.kid)
+      && typeof k.n === 'string' && typeof k.e === 'string' && Buffer.from(k.n, 'base64url').length >= 256)
+    .map(({ kid, n, e }) => ({ kty: 'RSA', kid, use: 'sig', alg: 'RS256', n, e }));
+  async function providerKeys(issuer) {
+    const d = await discover(issuer);
+    if (String(d.issuer || '').replace(/\/+$/, '') !== issuer) fail(`Your identity provider calls itself ${d.issuer || '(no issuer)'}, but the issuer is ${issuer}. Enter it exactly as your provider shows it.`);
+    let at;
+    try { at = new URL(d.jwks_uri); } catch { fail(`The OpenID configuration of ${issuer} names no jwks_uri, so its signing keys cannot be read.`); }
+    if (!(at.protocol === 'https:' || (at.protocol === 'http:' && isLocalHost(at.hostname)))) fail(`Your identity provider publishes its signing keys at ${at.href}, which is not https://.`);
+    let r;
+    try { r = await timed(at, { redirect: 'error' }, 10); } catch (err) { fail(`Could not read your identity provider's signing keys at ${at.href}: ${netReason(err, 10)}.`); }
+    if (!r.ok) fail(`Your identity provider answered HTTP ${r.status} at ${at.href}.`);
+    const keys = signingKeys(await r.json().catch(() => null));
+    if (!keys.length) fail(`Your identity provider publishes no RSA signing key of 2048 bits or more at ${at.href}. AI Gateway accepts only RS256 tokens signed with one.`);
+    if (keys.length > 20) fail(`Your identity provider publishes ${keys.length} signing keys. AI Gateway can hold up to 20 from one provider.`);
+    return { jwksUri: at.href, keys };
+  }
+  // The organisations of the workspaces the key admin can reach: on a tenant, one.
+  async function orgIds(g) {
+    const ws = await listWorkspaces(g, 'Superuser');
+    const details = await Promise.all(ws.map(w => within(g.wsDetail(w.id), 20).catch(() => null)));
+    const ids = [...new Set(details.map(d => d?.organisation_id).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)))];
+    if (!ids.length) fail('The key admin account cannot read which organisation its workspaces belong to.');
+    return ids;
+  }
+  const jwtError = (err, doing) => {
+    if (err instanceof Fail) return err.message;
+    if (err.upstream === 401 || err.upstream === 403) return `The key admin account may not ${doing}. Give it the Superuser role on All Apps & Services.`;
+    if (unreachable(err)) return unreachableText(err);
+    return `Strata Cloud Manager would not ${doing}${err.detail ? `: ${String(err.detail).replace(/\.$/, '')}` : ''}.`;
+  };
+  async function jwtInfo() {
+    const g = keyAdmin(), j = cfg.jwt;
+    const out = { enabled: !!j.enabled, issuer: j.issuer || cfg.sso.issuer, signInIssuer: cfg.sso.issuer || null, scope: j.scope || JWT_SCOPE,
+      at: j.at, kids: j.kids, forPeople: jwtForPeople(cfg), deployed: cfg.deploy.lastCheck?.jwt === true };
+    try { out.orgs = await orgIds(g); } catch (err) { return { ...out, error: jwtError(err, 'read the organisation') }; }
+    if (!j.enabled) return out;
+    // What AI Gateway holds now, and what the provider publishes now: a provider that rotated its keys needs Update.
+    const [held, published] = await Promise.allSettled([Promise.all(out.orgs.map(o => within(g.orgKeys.get(o), 20))), providerKeys(j.issuer)]);
+    if (held.status === 'fulfilled') out.missing = j.kids.filter(kid => held.value.some(h => !h.keys.some(k => k.kid === kid)));
+    else out.gatewayError = jwtError(held.reason, 'read the organisation\'s signing keys');
+    if (published.status === 'fulfilled') {
+      const now = published.value.keys.map(k => k.kid);
+      out.changed = now.length !== j.kids.length || now.some(kid => !j.kids.includes(kid));
+      out.providerKeys = now.length;
+    } else out.providerError = published.reason?.message || 'Could not read your identity provider\'s signing keys.';
+    return out;
+  }
+  // Turn on, or Update: copy the provider's keys now, replacing the ones copied before.
+  async function jwtOn(b) {
+    const g = keyAdmin();
+    const issuer = httpsUrl(b.issuer ?? (cfg.jwt.issuer || cfg.sso.issuer), 'Issuer', 'https://login.example.com');
+    const scope = text(b.scope ?? cfg.jwt.scope, 'Scope', { required: false, max: 200 }) || JWT_SCOPE;
+    if (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(scope) || /["\\]/.test(scope)) fail('Scope is one or more names split by spaces, without quotes.');
+    const event = cfg.jwt.enabled ? 'jwt.update' : 'jwt.on';
+    const { jwksUri, keys } = await providerKeys(issuer);
+    const orgs = await orgIds(g);
+    const before = cfg.jwt.kids, kids = keys.map(k => k.kid);
+    // Recorded before anything is written, so keys copied by a run that fails half way are still removed later.
+    save({ ...draft(), jwt: { ...cfg.jwt, kids: [...new Set([...before, ...kids])] } });
+    try {
+      for (const o of orgs) {
+        const held = (await g.orgKeys.get(o)).keys;
+        // A key someone else added with the same ID but another value: refuse, rather than replace it.
+        const clash = keys.find(k => held.some(h => h.kid === k.kid && h.n !== k.n && !before.includes(h.kid)));
+        if (clash) fail(`AI Gateway already holds another key with the ID ${clash.kid}. Remove it in Strata Cloud Manager, then try again.`);
+        const others = held.filter(h => !before.includes(h.kid) && !kids.includes(h.kid));
+        await g.orgKeys.set(o, [...others, ...keys]);
+        const back = (await g.orgKeys.get(o)).keys;
+        if (!kids.every(kid => back.some(k => k.kid === kid))) fail('AI Gateway did not keep the signing keys. Try again. If it happens again, add them in Strata Cloud Manager.');
+      }
+    } catch (err) {
+      audit(event, { outcome: 'error', orgs, issuer, reason: err.detail || err.message });
+      fail(jwtError(err, 'change the organisation\'s signing keys'));
+    }
+    save({ ...draft(), jwt: { enabled: true, issuer, scope, jwksUri, kids, at: now() } });
+    audit(event, { outcome: 'ok', orgs, issuer, kids });
+    return { ok: true, keys: kids.length, forPeople: jwtForPeople(cfg) };
+  }
+  // Turn off: remove the keys the console copied. Tokens AI Gateway already checked work until they expire.
+  async function jwtOff() {
+    const g = keyAdmin(), kids = cfg.jwt.kids;
+    let orgs = [];
+    try {
+      if (kids.length) {
+        orgs = await orgIds(g);
+        for (const o of orgs) {
+          const held = (await g.orgKeys.get(o)).keys;
+          const keep = held.filter(k => !kids.includes(k.kid));
+          if (keep.length === held.length) continue;
+          await g.orgKeys.set(o, keep);
+          if ((await g.orgKeys.get(o)).keys.some(k => kids.includes(k.kid))) fail('AI Gateway kept the signing keys. Try again. If it happens again, remove them in Strata Cloud Manager.');
+        }
+      }
+    } catch (err) {
+      audit('jwt.off', { outcome: 'error', orgs, reason: err.detail || err.message });
+      fail(jwtError(err, 'change the organisation\'s signing keys'));
+    }
+    save({ ...draft(), jwt: { ...cfg.jwt, enabled: false, kids: [], at: now() } });
+    audit('jwt.off', { outcome: 'ok', orgs, kids });
+    return { ok: true };
+  }
+
   function finishSetup() {
     const missing = REQUIRED_STEPS.filter(s => !cfg.steps[s]);
     if (missing.length) fail(`Finish these steps first: ${missing.map(s => STEP_NAMES[s]).join(', ')}.`, { missing });
@@ -612,7 +722,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         // phase: a portal from before 1.4.0 reports none, which counts as ready.
         if (j.phase === 'misconfigured') return { name, ok: false, detail: 'The user portal is up, but Strata Cloud Manager refuses its service account. Check SCM_CLIENT_ID, SCM_CLIENT_SECRET and SCM_TSG_ID in the deployed settings.' };
         if (j.phase === 'warming') return { name, ok: false, detail: 'The user portal is starting. Check again in a few seconds.' };
-        return { name, ok: true, delivery: j.delivery ?? null, reveals: j.reveals ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+        return { name, ok: true, delivery: j.delivery ?? null, reveals: j.reveals ?? null, jwt: j.jwt ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
       }
       if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
       if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
@@ -680,9 +790,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         : up.reveals === 'memory' ? { name, ok: false, detail: 'The portal records which keys it has shown only in memory, so after a restart, or on another replica, a key could show again. Deploy the latest files.' }
         : { name, ok: false, detail: 'The portal has nowhere to record which keys it has shown, so it shows none. Deploy the latest files, which give it one.' });
     }
+    // With JWT on for people, the portal must hand out tokens.
+    if (jwtForPeople(cfg) && up.ok) {
+      checks.push(up.jwt === true ? { name: 'Tokens', ok: true, detail: 'People can get a token in the user portal, on API keys.' }
+        : { name: 'Tokens', ok: false, detail: 'The portal does not hand out tokens yet. Deploy the latest files, which carry JWT_AUTH.' });
+    }
     const ok = checks.every(c => c.ok);
-    const { delivery, reveals, ...upShown } = up;
-    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null } } });
+    const { delivery, reveals, jwt, ...upShown } = up;
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null, jwt: jwt ?? null } } });
     return { ok, checks: [upShown, ...checks.slice(1)] };
   }
 
@@ -816,6 +931,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/expire': () => keysApi.expire(body),
       'POST /api/keys/revoke': () => keysApi.revoke(body),
       'POST /api/keys/hand-off': () => keysApi.handOff(body),
+      'GET /api/keys/jwt': () => jwtInfo(),
+      'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });
