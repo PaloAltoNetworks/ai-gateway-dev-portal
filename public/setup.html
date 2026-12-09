@@ -72,6 +72,8 @@
   /* People */
   .people td .input { min-width: 180px; }
   .people td.email .input { min-width: 200px; }
+  .people .person { color: var(--ink); overflow-wrap: anywhere; }
+  .people .person-sub { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); }
   .people .uid { font-family: var(--font-mono); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
   .people .keys-ws { display: block; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); overflow-wrap: anywhere; }
   .people-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
@@ -471,7 +473,12 @@ const AccessStep = ({ setup, reload, go, doc }) => {
 };
 
 /* ── People (optional) ──────────────────────────────────────────────────── */
+// Developers synced from the directory are found by email on their own; this step shows them, says which
+// workspaces have none, and keeps a hand-made map for anyone else.
 let rowSeq = 0;
+const FOUND = { directory: ['success', 'Directory'], added: ['neutral', 'Added here'], unknown: ['warning', 'Needs an email'] };
+const listNames = names => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
 const PeopleStep = ({ setup, reload, go, doc }) => {
   const people = useApi(setup.steps.scm ? '/api/setup/people' : null);
   const [rows, setRows] = useState(null);
@@ -480,20 +487,21 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
 
   useEffect(() => {
     if (!people.data || rows) return;
-    setRows(people.data.people.map(p => ({ rid: ++rowSeq, userId: p.userId, email: p.email || '', keys: p.keys,
-      workspaces: p.workspaces || [], known: true })));
+    setRows(people.data.people.map(p => ({ rid: ++rowSeq, userId: p.userId, email: p.email || '', name: p.name, keys: p.keys,
+      workspaces: p.workspaces || [], source: p.source, known: true })));
   }, [people.data]);
 
   const edit = (rid, k, val) => { setRows(rs => rs.map(r => (r.rid === rid ? { ...r, [k]: val } : r))); setError(null); };
-  const add = () => setRows(rs => [...rs, { rid: ++rowSeq, userId: '', email: '', keys: 0, workspaces: [], known: false }]);
+  const add = () => setRows(rs => [...rs, { rid: ++rowSeq, userId: '', email: '', keys: 0, workspaces: [], source: 'new', known: false }]);
   const remove = rid => setRows(rs => rs.filter(r => r.rid !== rid));
 
   const save = async () => {
     const directory = {};
     for (const r of rows) {
+      if (r.source === 'directory') continue;   // found by email already
       const email = r.email.trim().toLowerCase(), id = r.userId.trim();
       if (!email) continue;   // a key holder without an email stays unmapped
-      if (!id) return setError(`Enter the SCM user ID for ${email}.`);
+      if (!id) return setError(`Enter the user ID for ${email}.`);
       if (!EMAIL_RE.test(email)) return setError(`${email} is not an email address.`);
       if (directory[email]) return setError(`${email} is listed twice.`);
       directory[email] = id;
@@ -506,38 +514,49 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
     go('review');
   };
 
+  const none = (people.data?.workspaces || []).filter(w => w.members === 0).map(w => w.name);
+  const synced = rows ? rows.filter(r => r.source === 'directory').length : 0;
   const columns = [
-    { key: 'userId', title: 'SCM user ID', render: r => (r.known
+    { key: 'email', title: 'Email', className: 'email', render: r => (r.source === 'directory'
+        ? <><div className="person">{r.email}</div>{r.name && <div className="person-sub">{r.name}</div>}</>
+        : <Input type="email" value={r.email} onChange={val => edit(r.rid, 'email', val)} placeholder="name@example.com"
+            aria-label={`Email for ${r.userId || 'the new person'}`} invalid={r.email && !EMAIL_RE.test(r.email.trim()) ? 'warning' : undefined} />) },
+    { key: 'userId', title: 'User ID', render: r => (r.known
         ? <span className="uid">{r.userId}</span>
-        : <Input mono value={r.userId} onChange={val => edit(r.rid, 'userId', val)} placeholder="SCM user ID" aria-label="SCM user ID" />) },
+        : <Input mono value={r.userId} onChange={val => edit(r.rid, 'userId', val)} placeholder="User ID" aria-label="User ID" />) },
     { key: 'keys', title: 'Keys', render: r => (r.keys
         ? <span>{fmtNum(r.keys)}{r.workspaces.length > 0 && <span className="keys-ws">{r.workspaces.join(', ')}</span>}</span>
         : <span className="muted">0</span>) },
-    { key: 'email', title: 'Email', className: 'email', render: r => (
-        <Input type="email" value={r.email} onChange={val => edit(r.rid, 'email', val)} placeholder="name@example.com"
-          aria-label={`Email for ${r.userId || 'the new person'}`} invalid={r.email && !EMAIL_RE.test(r.email.trim()) ? 'warning' : undefined} />) },
+    { key: 'found', title: 'Found by', render: r => (FOUND[r.source] ? <Tag tone={FOUND[r.source][0]}>{FOUND[r.source][1]}</Tag> : null) },
     { key: 'actions', title: 'Actions', render: r => (r.known ? null
         : <IconButton label="Remove row" icon="trash" size="sm" tip="top-end" onClick={() => remove(r.rid)} />) },
   ];
 
   return (
     <StepFrame title="People" guide={doc('install.html#people')}
-      intro="Match each sign-in email to an SCM user ID, so developers see their own keys."
+      intro="Developers synced from your directory are found by their email. Add anyone else here."
       actions={<><Back to="access" go={go} /><Button variant="ghost" onClick={() => go('review')}>Skip</Button>
         <Button variant="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue</Button></>}>
       {!setup.steps.scm ? (
-        <NeedScm go={go}>Set up the service account first. It finds the people who hold keys.</NeedScm>
+        <NeedScm go={go}>Set up the service account first. It finds the people in your workspaces.</NeedScm>
       ) : people.error ? (
         <Alert tone="danger" action={<Button size="sm" onClick={people.reload}>Try again</Button>}>{people.error.message}</Alert>
       ) : !rows ? (
         <div className="stack tight" aria-busy="true" aria-label="Loading"><Skeleton h={36} /><Skeleton h={36} /><Skeleton h={36} w="60%" /></div>
       ) : (
         <div className="stack tight people">
-          {people.data.skipped?.length > 0 && (
-            <Alert tone="warning">Could not read keys in {people.data.skipped.join(', ')}. Check the service account's role there.</Alert>
+          {none.length > 0 && (
+            <Alert tone="warning" action={<Button size="sm" onClick={() => { setRows(null); people.reload(); }}>Check again</Button>}>
+              <div>No one is synced from your directory into {listNames(none)}.</div>
+              <div className="alert-sub">Developers there see no keys until a directory group is mapped to the workspace in Strata Cloud Manager, or you add them below.</div>
+            </Alert>
           )}
+          {people.data.skipped?.length > 0 && (
+            <Alert tone="warning">Could not read {listNames(people.data.skipped)}. Check the service account's role.</Alert>
+          )}
+          {synced > 0 && <p className="hint">{plural(synced, 'person', 'people')} found in your directory. They need nothing here.</p>}
           <Table label="People" columns={columns} rows={rows} rowKey="rid"
-            empty={<Empty title="No one holds a user key yet">Use Add a person if you know an SCM user ID.</Empty>} />
+            empty={<Empty title="No one is synced or holds a key yet">Use Add a person if you know someone's user ID.</Empty>} />
           <div className="people-foot">
             <Button icon="plus" onClick={add}>Add a person</Button>
             <span className="hint">Rows without an email are not saved.</span>

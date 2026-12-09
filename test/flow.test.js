@@ -117,7 +117,8 @@ test('step 6, people: key holders listed, an email mapped to the one nobody can 
   const { people, skipped } = (await get('/api/setup/people')).body;
   assert.deepEqual(skipped, []);
   const tom = people.find(p => p.userId === 'u-tom');
-  assert.deepEqual(tom, { userId: 'u-tom', email: null, keys: 1, workspaces: ['Quant Research'] });
+  assert.deepEqual(tom, { userId: 'u-tom', email: null, name: null, keys: 1, workspaces: ['Quant Research'], source: 'unknown' });
+  assert.equal(people.find(p => p.userId === 'u-diane').source, 'directory');
   const r = await post('/api/setup/people', { directory: { 'Tom.Baker@Example.com': 'u-tom' } });
   assert.deepEqual(r.body, { ok: true, directory: { 'tom.baker@example.com': 'u-tom' } });
 });

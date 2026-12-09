@@ -264,6 +264,9 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
   // ID must be left. One GET (more only past 100 matches); the answer is served for a day while it refreshes
   // every 10 minutes behind the request.
   const LOOKUP_WAIT_MS = 2_000;
+  // Everyone synced into a workspace, for the admin console's People step. Never cached: an admin who just
+  // mapped a group in Strata Cloud Manager checks again and expects to see it.
+  const members = wsId => all('/dp-members', { workspace_id: wsId });
   const lookupUser = (wsId, email) => swr(`lookup:${wsId}:${email}`, 600_000, DAY, async () => {
     if (!/^[^\s@]+@[^\s@]+$/.test(email || '')) return null;
     const want = email.toLowerCase();
@@ -363,6 +366,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
     // Mints the token ahead of the first request without handing it out.
     warmToken: async () => { await accessToken(); },
     cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
-    memberFor, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
+    memberFor, members, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
   };
 }

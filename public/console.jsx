@@ -92,7 +92,7 @@ const SetupSummary = ({ setup, edit, workspaces = [] }) => {
         : <p>Everyone sees every workspace.</p> },
     { key: 'people', title: 'People', optional: true, done: steps.people,
       body: dir.length ? <KeyValue rows={dir.map(([email, uid]) => [email, mono(uid)])} />
-        : <p className="muted">No one added. Workspace members see their keys without this.</p> },
+        : <p className="muted">No one added by hand. Developers synced from your directory are found by email.</p> },
   ];
   return (
     <section className="card summary">

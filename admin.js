@@ -231,26 +231,53 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true };
   }
 
-  /* ── People: the email -> SCM user ID directory ── */
+  /* ── People: who the user portal recognises ── */
+  // Developers synced from the customer's directory are found by email on their own (dp-members). The People
+  // step lists them per workspace, says which workspaces have none, and keeps a hand-made email -> user ID
+  // map for anyone else: key holders nobody can name, and people added here.
   async function people() {
     needScm();
     const workspaces = await listWorkspaces();
     const g = gateway();
     // One workspace the service account cannot read must not hide the others.
-    const settled = await Promise.allSettled(workspaces.map(w => within(g.listKeys(w, 'all'), 20)));
-    const byUser = new Map(), skipped = [];
-    settled.forEach((r, i) => {
-      if (r.status === 'rejected') return skipped.push(workspaces[i].name);
-      for (const k of r.value) {
+    const [keys, synced] = await Promise.all([
+      Promise.allSettled(workspaces.map(w => within(g.listKeys(w, 'all'), 20))),
+      Promise.allSettled(workspaces.map(w => within(g.members(w.id), 20))),
+    ]);
+    const byUser = new Map(), skipped = new Set();
+    const entry = id => byUser.get(id) || byUser.set(id, { userId: id, email: null, name: null, keys: 0, workspaces: new Set(), synced: false }).get(id);
+    workspaces.forEach((w, i) => {
+      if (synced[i].status === 'rejected') skipped.add(w.name);
+      else for (const m of synced[i].value) {
+        if (typeof m.id !== 'string' || !m.id) continue;
+        const e = entry(m.id);
+        e.synced = true; e.workspaces.add(w.name);
+        e.email = typeof m.email === 'string' ? m.email.trim().toLowerCase() || e.email : e.email;
+        e.name = [m.first_name, m.last_name].filter(Boolean).join(' ') || e.name;
+      }
+      if (keys[i].status === 'rejected') skipped.add(w.name);
+      else for (const k of keys[i].value) {
         if (k.type !== 'user' || !k.user_id) continue;
-        const e = byUser.get(k.user_id) || byUser.set(k.user_id, { userId: k.user_id, keys: 0, workspaces: new Set() }).get(k.user_id);
-        e.keys++; e.workspaces.add(workspaces[i].name);
+        const e = entry(k.user_id);
+        e.keys++; e.workspaces.add(w.name);
       }
     });
-    const emailOf = new Map(Object.entries(cfg.directory).map(([email, id]) => [id, email]));
-    const out = [...byUser.values()].map(e => ({ userId: e.userId, email: emailOf.get(e.userId) || null, keys: e.keys, workspaces: [...e.workspaces] }));
-    for (const [email, id] of Object.entries(cfg.directory)) if (!byUser.has(id)) out.push({ userId: id, email, keys: 0, workspaces: [] });
-    return { people: out, skipped };
+    // A hand-made entry for someone the directory already names is redundant, so it is not shown twice.
+    for (const [email, id] of Object.entries(cfg.directory)) {
+      const e = entry(id);
+      if (!e.synced) e.email = email;
+    }
+    const out = [...byUser.values()].map(e => ({
+      userId: e.userId, email: e.email, name: e.name, keys: e.keys, workspaces: [...e.workspaces],
+      source: e.synced ? 'directory' : cfg.directory[e.email] === e.userId ? 'added' : 'unknown',
+    }));
+    const order = { unknown: 0, added: 1, directory: 2 };
+    out.sort((a, b) => order[a.source] - order[b.source] || String(a.email || '~').localeCompare(String(b.email || '~')));
+    return {
+      people: out,
+      workspaces: workspaces.map((w, i) => ({ id: w.id, name: w.name, members: synced[i].status === 'fulfilled' ? synced[i].value.length : null })),
+      skipped: workspaces.map(w => w.name).filter(n => skipped.has(n)),
+    };
   }
 
   function setupPeople(b) {
