@@ -1,0 +1,18 @@
+# Secret scan settings for CI (.github/workflows/ci.yml). Gitleaks' default rules, plus an allowlist
+# for the fake values that tests and the local dev tools use on purpose. Keep fake values recognisable:
+# start them with dev-only-, test-, flow-test- or mock-.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake values used by tests, the mock management plane and the local dev tools"
+regexes = [
+  '''^(dev-only|test|flow-test|mock|portal)-[A-Za-z0-9-]*$''',
+  '''^[a-z]+-password$''',
+]
+
+[[allowlists]]
+description = "Local Keycloak realm: its client secret and passwords are public (see CONTRIBUTING.md)"
+paths = [
+  '''^dev/keycloak/aiup-realm\.json$''',
+]
