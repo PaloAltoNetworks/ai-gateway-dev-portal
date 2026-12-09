@@ -1,11 +1,11 @@
 // Run the user portal against a live Prisma AIRS tenant without an IdP. (The admin console runs
 // with `bun main.js admin`; it has no live-tenant shortcut because its setup checks the real values.)
 //
-//   SCM_CREDS_FILE=<file> GATEWAY_URL=<gateway>/v1 DEV_LOGIN_EMAIL=you@company.com bun dev/live.js
+//   SCM_CREDS_FILE=<file> GATEWAY_URL=<gateway>/v1 DEV_LOGIN_EMAIL=you@example.com bun dev/live.js
 //
 // SCM_CREDS_FILE holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>"
 // (the format SCM shows); the TSG is read from the client ID. GATEWAY_URL is required. Optional: DEV_LOGIN_GROUPS
-// (the groups matched against WORKSPACE_GROUPS, if set), and USER_DIRECTORY_FILE (defaults to .data/user-directory.json if present: {"you@company.com": "<SCM user ID>"}).
+// (the groups matched against WORKSPACE_GROUPS, if set), and USER_DIRECTORY_FILE (defaults to .data/user-directory.json if present: {"you@example.com": "<SCM user ID>"}).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
