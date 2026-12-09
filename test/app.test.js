@@ -325,13 +325,26 @@ test('overview counts the person\'s own usage from the logs list', async () => {
   assert.equal(tried.body.requests, mine.body.requests);
 });
 
-test('catalog lists enabled models as @provider/model with USD per 1M tokens, and MCP servers', async () => {
+test('catalog lists the workspace\'s models as @provider/model from /providers/models, without prices for a workspace role', async () => {
   const { body } = await diane.call('GET', '/api/w/ws-data/catalog');
   const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
   assert.equal(sonnet.provider, 'Anthropic');
-  assert.ok(Math.abs(sonnet.input - 3) < 1e-9 && Math.abs(sonnet.output - 15) < 1e-9);
-  assert.ok(!body.models.some(m => m.id.endsWith('gpt-4o-mini')));
+  assert.equal(sonnet.input, null);
+  assert.equal(sonnet.output, null);
+  assert.ok(!body.models.some(m => m.id.endsWith('gpt-4o-mini')), 'disabled models are not listed');
+  assert.ok(!body.models.some(m => m.id.includes('<model>')), 'no placeholder rows');
+  assert.equal(body.models.length, 4);
   assert.equal(body.mcpServers.length, 2);
+});
+
+test('catalog adds USD per 1M tokens when the service account can read the integration\'s model list', async () => {
+  mock.state.orgRole = true;
+  try {
+    const app = await signIn('diane.kowalski@example.com');
+    const { body } = await app.call('GET', '/api/w/ws-data/catalog');
+    const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
+    assert.ok(Math.abs(sonnet.input - 3) < 1e-9 && Math.abs(sonnet.output - 15) < 1e-9);
+  } finally { mock.state.orgRole = false; }
 });
 
 test('admin routes do not exist in the user portal API', async () => {
