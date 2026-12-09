@@ -84,7 +84,8 @@ const SetupSummary = ({ setup, edit, workspaces = [] }) => {
     { key: 'sso', title: 'Sign-in', done: steps.sso,
       body: <KeyValue rows={[['User portal address', v.portal?.publicUrl],
         ['Redirect URI', setup.redirectUri ? <CopyField value={setup.redirectUri} aria-label="Redirect URI" /> : null],
-        ['Issuer', v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)], ['Groups claim', v.sso?.groupsClaim]]} /> },
+        ['Issuer', v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)], ['Groups claim', v.sso?.groupsClaim],
+        ['Email claim', v.sso?.emailClaim || 'email']]} /> },
     { key: 'access', title: 'Workspace access', done: steps.access,
       body: !steps.access ? null : v.access.mode === 'groups'
         ? <KeyValue rows={groups.map(([id, l]) => [wsName(id), l.includes('*') ? 'Everyone' : tags(l)])} />

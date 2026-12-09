@@ -137,11 +137,11 @@
 <p>Check that every workspace you expect is listed.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
-  <tr><td>"Strata Cloud Manager did not accept this client ID and secret."</td><td>Copy both again, without spaces at either end. If the secret was reset, use the new one.</td></tr>
+  <tr><td>"Strata Cloud Manager did not accept this client ID and secret. ..."</td><td>Copy both again, without spaces at either end. If the secret was reset, use the new one. If you just made the account, check that its role was saved (step 4).</td></tr>
   <tr><td>"Strata Cloud Manager refused the TSG ID. ..."</td><td>Use the digits between <code>@</code> and <code>.iam.panserviceaccount.com</code> in the client ID.</td></tr>
   <tr><td>"Could not reach Strata Cloud Manager: ..."</td><td>Check your network, VPN or proxy. The console must reach <code>auth.apps.paloaltonetworks.com</code> and <code>api.sase.paloaltonetworks.com</code>.</td></tr>
   <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has View Only Administrator on All Apps &amp; Services, with no scopes. See step 4.</td></tr>
-  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Remove the account's scopes so it covers the whole tenant, then check again. See step 4.</td></tr>
+  <tr><td>"The service account signed in, but it cannot see any AI Gateway workspace. ..."</td><td>Give it View Only Administrator on All Apps &amp; Services and remove its scopes, so it covers the whole tenant. Then check again. See step 4.</td></tr>
 </table></div>
 
 <h2 id="gateway">Gateway</h2>
@@ -155,6 +155,7 @@
 
 <h2 id="sso">Sign-in</h2>
 <p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see. Their groups decide which workspaces they see.</p>
+<p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up.</p>
 <h3>Portal address</h3>
 <p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>: scheme and host only, no path. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
 <h3>Create the app in your identity provider</h3>
@@ -164,10 +165,10 @@
   <li>Add the redirect URI from the console. To try the portal on your machine, also add <code>http://localhost:3000/auth/callback</code>.</li>
   <li>Allow the scopes <code>openid email profile</code>, and put the user's email and groups in the ID token.</li>
   <li>Assign the people or groups who may sign in.</li>
-  <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> unless your provider uses another name.</li>
+  <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> and <strong>Email claim</strong> as <code>email</code> unless your provider uses other names.</li>
 </ol>
 <p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>. Add a <code>groups</code> claim to the ID token on that server, filtered to the groups you will use.</p>
-<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <code>OIDC_EMAIL_CLAIM=preferred_username</code> instead.</p>
+<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <strong>Email claim</strong> to <code>preferred_username</code> instead (<code>OIDC_EMAIL_CLAIM</code> in the deploy files).</p>
 <h3>What the console checks</h3>
 <p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
 <div class="table"><table>

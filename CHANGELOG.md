@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 · 9 December 2026
+
+Both apps look like the rest of the site, and setup walks you through Strata Cloud Manager.
+
+- **A new look.** The user portal and admin console share the site's type, colours, top bar and code blocks. They load fewer scripts, and the usage chart no longer freezes on a phone.
+- **The catalog is cards.** Models are grouped by provider, each with its ID to copy. Each MCP server shows its status, sign-in type and URL.
+- **Setup lists the Strata Cloud Manager steps.** The service account step links to Identity & Access and names each choice: All Apps & Services, View Only Administrator, no scopes. A failed check reminds you to save the role, which Strata Cloud Manager lets you skip.
+- **Sign-in can wait.** Skip it during setup and come back from Settings. Deploy reminds you that developers can't use the user portal until it's set up.
+- **An Email claim field** in the Sign-in step, for providers that put the email somewhere other than `email`.
+- The apps use the site's white favicon.
+
 ## 1.1.8 · 9 December 2026
 
 People are found by their sign-in email, with or without a Strata Cloud Manager account.

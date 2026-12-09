@@ -202,13 +202,13 @@ test('the Deploy and Settings API wait for setup', async () => {
 test('finishing setup early lists the missing steps', async () => {
   const r = await unchanged(() => api('POST', '/api/setup/done', {}));
   assert.equal(r.status, 400);
-  assert.equal(r.body.error, 'Finish these steps first: Service account, Gateway, Sign-in, Workspace access.');
-  assert.deepEqual(r.body.missing, ['scm', 'gateway', 'sso', 'access']);
+  assert.equal(r.body.error, 'Finish these steps first: Service account, Gateway, Workspace access.');
+  assert.deepEqual(r.body.missing, ['scm', 'gateway', 'access']);
 });
 
 test('service account: wrong secret, wrong TSG and a missing secret fail with a plain sentence, and nothing is saved', async () => {
   let r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), clientSecret: 'wrong' }));
-  assert.deepEqual([r.status, r.body], [400, { ok: false, error: 'Strata Cloud Manager did not accept this client ID and secret.' }]);
+  assert.deepEqual([r.status, r.body], [400, { ok: false, error: 'Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the View Only Administrator role on All Apps & Services.' }]);
   r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), tsgId: '999' }));
   assert.equal(r.body.error, 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.');
   r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), clientSecret: '' }));
@@ -225,7 +225,7 @@ test('service account: no role on any workspace is a failure that says what to d
   try {
     const r = await unchanged(() => api('POST', '/api/setup/scm', SCM()));
     assert.equal(r.status, 400);
-    assert.match(r.body.error, /^The service account signed in, but it has no role on any AI Gateway workspace\./);
+    assert.match(r.body.error, /^The service account signed in, but it cannot see any AI Gateway workspace\. Give it the View Only Administrator role/);
   } finally { mock.state.workspaces = saved; }
 });
 
@@ -324,7 +324,7 @@ test('sign-in: a working setup is saved with a generated session secret, and the
   const saved = loadConfig(configPath);
   assert.equal(saved.portal.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(saved.portal.sessionSecret.length, 64);
-  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups' });
+  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups', emailClaim: 'email' });
   // Saving again keeps the session secret (rotating it would sign everyone out) and the client secret.
   await api('POST', '/api/setup/sso', SSO({ clientSecret: '' }));
   const again = loadConfig(configPath);
@@ -406,6 +406,7 @@ test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace,
   const me = (await api('GET', '/api/admin/me')).body;
   assert.deepEqual(me.workspaces, [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }]);
   assert.equal(me.workspacesError, null);
+  assert.equal(me.signIn, true);
   assert.deepEqual(me.config, { portalName: 'Acme AI Portal', adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' });
   assert.equal(me.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(me.redirectUri, `http://localhost:${portalPort}/auth/callback`);
@@ -502,6 +503,36 @@ test('try it locally: start runs the user portal on this machine with SSO, stop 
   assert.deepEqual((await api('POST', '/api/deploy/local', { action: 'stop' })).body, { running: false, url: null, redirectUri: null, stale: false });
   await assert.rejects(fetch(`${at}/healthz`));
   assert.equal((await api('POST', '/api/deploy/local', { action: 'explode' })).status, 400);
+});
+
+test('sign-in: an email claim is saved, reaches the deploy files as OIDC_EMAIL_CLAIM, and cannot hold a space', async () => {
+  const c = await startConsole({ authUrl: mock.env.SCM_AUTH_URL, controlUrl: mock.env.AIGW_API_BASE_URL, workspaceUrl: mock.env.WORKSPACE_API_URL });
+  let r = await api('POST', '/api/setup/sso', SSO({ emailClaim: 'preferred username' }), {}, c.base);
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'Email claim cannot contain spaces or quotes.');
+  r = await api('POST', '/api/setup/sso', SSO({ emailClaim: 'preferred_username' }), {}, c.base);
+  assert.equal(r.status, 200);
+  assert.equal(loadConfig(c.file).sso.emailClaim, 'preferred_username');
+  assert.equal((await api('GET', '/api/setup', undefined, {}, c.base)).body.values.sso.emailClaim, 'preferred_username');
+  assert.equal(envObject(loadConfig(c.file)).OIDC_EMAIL_CLAIM, 'preferred_username');
+  r = await api('POST', '/api/setup/sso', SSO({ emailClaim: '' }), {}, c.base);
+  assert.equal(loadConfig(c.file).sso.emailClaim, 'email');
+  assert.equal(envObject(loadConfig(c.file)).OIDC_EMAIL_CLAIM, undefined, 'the default is left out');
+});
+
+test('sign-in can wait: setup finishes without it, and Deploy, its check and the local portal say to set it up first', async () => {
+  const c = await startConsole({ authUrl: mock.env.SCM_AUTH_URL, controlUrl: mock.env.AIGW_API_BASE_URL, workspaceUrl: mock.env.WORKSPACE_API_URL });
+  const call = (m, p, b) => api(m, p, b, {}, c.base);
+  assert.equal((await call('POST', '/api/setup/scm', SCM())).status, 200);
+  assert.equal((await call('POST', '/api/setup/gateway', { url: 'https://gateway.example.com/v1', skipCheck: true })).status, 200);
+  assert.equal((await call('POST', '/api/setup/access', { mode: 'everyone' })).status, 200);
+  assert.equal((await call('POST', '/api/setup/done', {})).status, 200);
+  assert.equal((await call('GET', '/api/admin/me')).body.signIn, false);
+  const local = await call('POST', '/api/deploy/local', { action: 'start' });
+  assert.equal(local.status, 400);
+  assert.match(local.body.error, /^Set up sign-in first\./);
+  const check = await call('POST', '/api/deploy/check', { url: `http://127.0.0.1:${await freePort()}` });
+  assert.match(check.body.checks.find(x => x.name === 'Sign-in is wired').detail, /^Sign-in is not set up\./);
 });
 
 test('the local user portal stops when the console closes', async () => {
