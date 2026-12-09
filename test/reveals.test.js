@@ -1,0 +1,163 @@
+// Show key opens a value once. Where the portal remembers what it has shown (reveals.js), and that two
+// replicas sharing it never both show one value: a file, a Kubernetes ConfigMap, or memory in development.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { createRevealLog } from '../reveals.js';
+import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
+import { createApp } from '../server.js';
+import { newDeliveryKey, sealForDescription } from '../seal.js';
+
+const SECRET = 'test-secret-test-secret-test-secret';
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-reveals-'));
+const all = () => true;
+let mock;
+const servers = [];
+before(async () => { mock = await startMockMgmtPlane(); });
+after(async () => {
+  for (const s of servers) { s.closeAllConnections?.(); await new Promise(r => s.close(r)); }
+  await mock.close();
+});
+const listen = async server => { await new Promise(r => server.listen(0, '127.0.0.1', r)); servers.push(server); return `http://127.0.0.1:${server.address().port}`; };
+
+/* ── Choosing the store ── */
+
+test('the store comes from REVEAL_STORE or STATE_DIR; a production portal without one has none', () => {
+  assert.equal(createRevealLog({}).kind, 'memory', 'development');
+  assert.equal(createRevealLog({ NODE_ENV: 'production' }), null);
+  assert.equal(createRevealLog({ NODE_ENV: 'production', REVEAL_STORE: 'memory' }).kind, 'memory');
+  assert.equal(createRevealLog({ NODE_ENV: 'production', STATE_DIR: tmp() }).kind, 'file');
+  assert.equal(createRevealLog({ NODE_ENV: 'production', STATE_DIRECTORY: tmp() }).kind, 'file', 'systemd StateDirectory=');
+  assert.throws(() => createRevealLog({ REVEAL_STORE: 'redis' }), /file, kubernetes or memory/);
+  assert.throws(() => createRevealLog({ REVEAL_STORE: 'file' }), /needs STATE_DIR/);
+  assert.throws(() => createRevealLog({ REVEAL_STORE: 'kubernetes' }), /only inside Kubernetes/);
+  const file = path.join(tmp(), 'not-a-folder');
+  fs.writeFileSync(file, '');
+  assert.throws(() => createRevealLog({ STATE_DIR: file }), /not a folder the portal can write/);
+});
+
+/* ── File ── */
+
+test('the file log claims an entry once, survives a restart, and drops entries keep() lets go', async () => {
+  const dir = tmp();
+  const a = createRevealLog({ STATE_DIR: dir });
+  assert.equal(await a.claim('ws-1/k1/s1', all), true);
+  assert.equal(await a.claim('ws-1/k1/s1', all), false);
+  const results = await Promise.all([a.claim('ws-1/k2/s2', all), a.claim('ws-1/k2/s2', all)]);
+  assert.deepEqual(results.sort(), [false, true], 'two claims at once: one wins');
+  const b = createRevealLog({ STATE_DIR: dir });   // after a restart
+  assert.equal(await b.claim('ws-1/k1/s1', all), false);
+  assert.equal(await b.claim('ws-2/k3/s3', e => e !== 'ws-1/k1/s1'), true);
+  assert.deepEqual([...await b.shown()].sort(), ['ws-1/k2/s2', 'ws-2/k3/s3']);
+  assert.equal(fs.statSync(path.join(dir, 'reveals.json')).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(dir), ['reveals.json'], 'no temp files left');
+});
+
+/* ── Kubernetes: a stand-in API server that keeps one ConfigMap and checks resourceVersion like the real one ── */
+
+function fakeKube({ deny = false } = {}) {
+  const state = { cm: { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'ai-user-portal-reveals', namespace: 'aiup', resourceVersion: '1' } },
+    puts: 0, conflicts: 0, hold: null };
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const send = (status, j) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
+    if (req.headers.authorization !== 'Bearer pod-token') return send(401, { message: 'Unauthorized' });
+    if (deny) return send(403, { message: 'configmaps "ai-user-portal-reveals" is forbidden' });
+    if (req.method === 'GET') return send(200, state.cm);
+    if (req.method === 'PUT') {
+      if (state.hold) await state.hold;
+      const next = JSON.parse(body);
+      if (next.metadata?.resourceVersion !== state.cm.metadata.resourceVersion) { state.conflicts++; return send(409, { message: 'the object has been modified' }); }
+      state.puts++;
+      state.cm = { ...next, metadata: { ...next.metadata, resourceVersion: String(Number(state.cm.metadata.resourceVersion) + 1) } };
+      return send(200, state.cm);
+    }
+    send(405, {});
+  });
+  return { state, server };
+}
+const kubeAt = url => ({ url, token: () => 'pod-token', name: 'aiup/ai-user-portal-reveals' });
+
+test('the ConfigMap log: two replicas claiming one entry at once, one wins and the other reads again', async () => {
+  const k = fakeKube();
+  const url = await listen(k.server);
+  const a = createRevealLog({ REVEAL_STORE: 'kubernetes' }, { kube: kubeAt(url) });
+  const b = createRevealLog({ REVEAL_STORE: 'kubernetes' }, { kube: kubeAt(url) });
+  // Both read before either writes: the second PUT carries a stale resourceVersion and must lose.
+  let release;
+  k.state.hold = new Promise(r => { release = r; });
+  const both = Promise.all([a.claim('ws-1/k1/s1', all), b.claim('ws-1/k1/s1', all)]);
+  await new Promise(r => setTimeout(r, 50));
+  k.state.hold = null;
+  release();
+  assert.deepEqual((await both).sort(), [false, true]);
+  assert.equal(k.state.puts, 1);
+  assert.equal(k.state.conflicts, 1);
+  assert.ok(JSON.parse(k.state.cm.data['reveals.json'])['ws-1/k1/s1'] > 0);
+  assert.deepEqual([...await b.shown()], ['ws-1/k1/s1']);
+  await a.check();
+});
+
+test('a portal whose ConfigMap is out of reach shows nothing, says why, and reports it in /healthz', async () => {
+  const k = fakeKube({ deny: true });
+  const url = await listen(k.server);
+  const app = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET,
+    DEV_LOGIN_EMAIL: 'ana.lee@example.com', REVEAL_STORE: 'kubernetes', KEY_DELIVERY_KEY: newDeliveryKey() }, { kube: kubeAt(url) });
+  const base = await listen(app);
+  const errors = [];
+  const realError = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try { await app.warm(); } finally { console.error = realError; }
+  assert.equal((await (await fetch(`${base}/healthz`)).json()).reveals, 'unavailable');
+  assert.ok(errors.some(e => /Show key is off until this is fixed: .*403/.test(e)), errors.join('\n'));
+});
+
+/* ── End to end on two replicas sharing a ConfigMap ── */
+
+test('two replicas on one ConfigMap show a key once between them', async () => {
+  const k = fakeKube();
+  const url = await listen(k.server);
+  const key = newDeliveryKey();
+  const ws = mock.state.workspaces.find(w => w.id === 'ws-data');
+  const sealed = { ...mock.state.keys.find(x => x.id === 'k7d8'), id: 'kseal1', name: 'sealed', user_id: 'u-diane',
+    description: sealForDescription('sk-once-' + 'y'.repeat(20), key, { workspaceId: ws.id, userId: 'u-diane' }) };
+  mock.state.keys.push(sealed);
+  try {
+    const replica = async () => {
+      const app = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET,
+        DEV_LOGIN_EMAIL: 'diane.kowalski@example.com', REVEAL_STORE: 'kubernetes', KEY_DELIVERY_KEY: key }, { kube: kubeAt(url) });
+      const at = await listen(app);
+      const cookie = (await fetch(`${at}/auth/login`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+      return () => fetch(`${at}/api/w/ws-data/keys/kseal1/reveal`, { method: 'POST', headers: { cookie, origin: 'http://localhost:3000' } });
+    };
+    const [one, two] = await Promise.all([replica(), replica()]);
+    const answers = await Promise.all([one(), two()]);
+    assert.deepEqual(answers.map(r => r.status).sort(), [200, 410]);
+    const won = answers.find(r => r.status === 200);
+    assert.equal((await won.json()).secret, 'sk-once-' + 'y'.repeat(20));
+  } finally {
+    mock.state.keys = mock.state.keys.filter(x => x.id !== 'kseal1');
+  }
+});
+
+/* ── Production with nowhere to remember ── */
+
+test('a production portal with no store shows no key, and says so in /healthz', async () => {
+  const app = createApp({ ...mock.env, NODE_ENV: 'production', GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET,
+    PUBLIC_URL: 'https://portal.example.com', OIDC_ISSUER: 'http://127.0.0.1:9', OIDC_CLIENT_ID: 'c', OIDC_CLIENT_SECRET: 's',
+    KEY_DELIVERY_KEY: newDeliveryKey() });
+  const base = await listen(app);
+  assert.equal((await (await fetch(`${base}/healthz`)).json()).reveals, null);
+  // A session signed the way the portal signs one, for Diane, who holds a key in ws-data.
+  const p = Buffer.from(JSON.stringify({ email: 'diane.kowalski@example.com', exp: Date.now() + 3_600_000, typ: 'sid' })).toString('base64url');
+  const cookie = `sid=${p}.${crypto.createHmac('sha256', SECRET).update(p).digest('base64url')}`;
+  const r = await fetch(`${base}/api/w/ws-data/keys/k9e0/reveal`, { method: 'POST', headers: { cookie, origin: 'https://portal.example.com' } });
+  assert.deepEqual([r.status, (await r.json()).code], [409, 'REVEALS_OFF']);
+  const list = await (await fetch(`${base}/api/w/ws-data/keys`, { headers: { cookie } })).json();
+  assert.ok(list.every(k => k.sealed === false));
+});

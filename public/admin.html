@@ -409,7 +409,7 @@ const SettingsPage = ({ me, setupInfo }) => (
 
 /* ── Keys (with a key admin account) ───────────────────────────────────── */
 // The console never sees a key's value: a new or rotated value is sealed to the user portal, and only the
-// person it belongs to opens it there.
+// person it belongs to sees it there, once.
 const daysFromNow = n => new Date(Date.now() + n * 86_400_000).toISOString();
 const timeOf = v => new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v));
 const whoOf = p => p.email || 'this person';
@@ -426,7 +426,7 @@ const NoKeyAdmin = () => (
   <>
     <PageHeader title="Keys" />
     <Empty title="No key admin account" action={<Button href="/setup#keyadmin">Add one</Button>}>
-      Add a key admin account in setup to make, rotate and revoke people's keys here.
+      To make and change people's keys here, add a key admin account in setup.
     </Empty>
   </>
 );
@@ -447,17 +447,17 @@ const KeysPage = ({ sub, go }) => {
     info.reload();
   };
   const rotate = k => act(k.id, 'rotate', { keyId: k.id }, r => ({ tone: 'success',
-    text: `Rotated ${k.name}. ${whoOf(k.person)} sees the new value in the user portal.`,
-    sub: r.oldWorksUntil ? `The old value works until ${timeOf(r.oldWorksUntil)}.` : null }));
+    text: `Rotated ${k.name}. ${whoOf(k.person)} can see the new value once, in the user portal.`,
+    sub: r.oldWorksUntil ? `The old value keeps working until ${timeOf(r.oldWorksUntil)}.` : null }));
   const expire = (k, days) => act(k.id, 'expire', { keyId: k.id, expiresAt: daysFromNow(days) }, r => ({ tone: 'success',
     text: `${k.name} now ends on ${fmtDate(r.expiresAt, 'date')}.` }));
   const revoke = k => act(k.id, 'revoke', { keyId: k.id }, () => ({ tone: 'success', text: `Revoked ${k.name}.` }));
   const make = p => act(p.userId, 'create', { userId: p.userId, name: 'Personal key' }, () => ({ tone: 'success',
-    text: `Made a key for ${whoOf(p)}. They see it in the user portal.` }));
+    text: `Made a key for ${whoOf(p)}. They can see it once, in the user portal.` }));
   const makeAll = () => act('all', 'create-missing', {}, r => (r.failed.length
     ? { tone: 'warning', text: `Made ${plural(r.made, 'key')}. ${plural(r.failed.length, 'key')} could not be made.`,
         sub: r.failed.slice(0, 5).map(f => `${f.email}: ${f.error}`).join(' ') }
-    : { tone: 'success', text: `Made ${plural(r.made, 'key')}. Each person sees theirs in the user portal.` }));
+    : { tone: 'success', text: `Made ${plural(r.made, 'key')}. Each person can see theirs once, in the user portal.` }));
 
   const keyColumns = [
     { key: 'person', title: 'Person', render: k => <PersonCell p={k.person} /> },
@@ -468,7 +468,7 @@ const KeysPage = ({ sub, go }) => {
       <Dropdown label={`Change ${k.name}`} align="end"
         trigger={p => <Button size="sm" iconRight="chevron-down" loading={busy === k.id} aria-label={`Change ${k.name} for ${whoOf(k.person)}`} {...p}>Change</Button>}
         items={[
-          { key: 'rotate', label: 'Rotate', description: 'The old value works 30 more minutes.', onSelect: () => rotate(k) },
+          { key: 'rotate', label: 'Rotate', description: 'A new value for its owner. The old one works 30 more minutes.', onSelect: () => rotate(k) },
           'divider',
           ...[7, 30, 90].map(n => ({ key: `e${n}`, label: `End in ${n} days`, onSelect: () => expire(k, n) })),
           'divider',
@@ -483,7 +483,7 @@ const KeysPage = ({ sub, go }) => {
 
   return (
     <div className="keys">
-      <PageHeader title="Keys" description="People's keys. A new or rotated key reaches its owner in the user portal."
+      <PageHeader title="Keys" description="Personal API keys in this workspace. When you make or rotate one, its owner sees the new value once, in the user portal. You never see it."
         actions={d?.workspace && <WorkspacePicker workspaces={d.workspaces} current={d.workspace} onChange={id => { go('keys', id); setNotice(null); setConfirm(null); }} />} />
       <Loaded state={info} what="the keys" skeleton={<SkeletonLines rows={6} />}>{data => {
         if (!data.workspace) return <Empty title="No workspaces">The key admin account cannot see any AI Gateway workspace.</Empty>;
@@ -492,8 +492,8 @@ const KeysPage = ({ sub, go }) => {
         return <>
           {data.delivery !== 'deployed' && (
             <Alert tone="warning" action={<Button size="sm" href="#deploy">Go to Deploy</Button>}>
-              <div>People cannot open new keys until the user portal runs its latest files.</div>
-              <div className="alert-sub">Redeploy it, then run the check on Deploy. Keys made before then open once it is done.</div>
+              <div>People cannot see the keys you make until the user portal runs its latest files.</div>
+              <div className="alert-sub">Redeploy it, then run the check on Deploy. Keys you make before then wait for it.</div>
             </Alert>
           )}
           {notice && <Alert tone={notice.tone}><div>{notice.text}</div>{notice.sub && <div className="alert-sub">{notice.sub}</div>}</Alert>}
@@ -506,7 +506,7 @@ const KeysPage = ({ sub, go }) => {
           <Table label={`Keys in ${data.workspace.name}`} columns={keyColumns} rows={keys} rowKey="id"
             empty={<Empty title={`No personal keys in ${data.workspace.name}`}>Make one for someone below.</Empty>} />
           {waiting.length > 0 && (
-            <Section title="No key yet" description="People synced from your directory or added in setup."
+            <Section title="No key yet" description="People in this workspace without a personal key."
               actions={waiting.length > 1 && <Button size="sm" loading={busy === 'all'} onClick={() => setConfirm({ all: waiting.length })}>Make keys for all {waiting.length}</Button>}>
               {confirm?.all && (
                 <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>

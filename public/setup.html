@@ -474,7 +474,8 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
 
 /* ── Key admin (optional) ───────────────────────────────────────────────── */
 // A second, Superuser account that lets this console make, rotate and revoke people's keys. It stays in the
-// config on this computer and never goes into the user portal's deploy files.
+// config on this computer and never goes into the user portal's deploy files. Each person sees a key made here
+// once, in the user portal.
 const KeyAdminStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.keyAdmin || {};
   const [f, setF] = useState({ clientId: v.clientId || '', clientSecret: '', tsgId: v.tsgId || setup.values.scm?.tsgId || '' });
@@ -508,7 +509,7 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
 
   return (
     <StepFrame title="Key admin" guide={doc('install.html#key-admin')}
-      intro="Make, rotate and revoke people's keys from this console. Each person sees their new key in the user portal."
+      intro="Optional. Make, rotate and revoke people's API keys here instead of in Strata Cloud Manager. Each person sees their new key once, in the user portal."
       actions={<><Back to="people" go={go} />
         {setup.steps.keyadmin && <Button variant="ghost" loading={busy === 'remove'} onClick={remove}>Remove</Button>}
         {!passed && <Button variant="ghost" onClick={() => go('review')}>Skip</Button>}
@@ -522,7 +523,7 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
             'Copy its client ID and client secret, and paste them below.',
             <>Set <b>Apps &amp; Services</b> to <b>All Apps &amp; Services</b> and the role to <b>Superuser</b>. Leave <b>Scopes</b> empty, then save.</>,
           ]} />
-          <div className="hint">This account stays on this computer. The user portal keeps its View Only account.</div>
+          <div className="hint">Changing keys needs the Superuser role, which the user portal's View Only account does not have. This account stays in this console, on this computer, and never goes into the deploy files.</div>
           <Field label="Client ID">
             <Input mono value={f.clientId} onChange={onClientId} placeholder="keys@1234567890.iam.panserviceaccount.com" />
           </Field>
@@ -532,11 +533,11 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
           <Field label="TSG ID" help="The same tenant as the service account.">
             <Input mono value={f.tsgId} onChange={set('tsgId')} inputMode="numeric" width={200} placeholder="1234567890" />
           </Field>
-          {result?.ok && result.removed && <Alert tone="success">Removed. Keys already delivered still open in the user portal.</Alert>}
+          {result?.ok && result.removed && <Alert tone="success">Removed. Keys people have not seen yet can still be seen once in the user portal.</Alert>}
           {result?.ok && !result.removed && (
             <Alert tone="success">
-              <div>Signed in. {plural(result.workspaces.length, 'workspace')} can be managed.</div>
-              {result.redeploy && <div className="alert-sub">Redeploy the user portal so it can open new keys. Deploy has the updated files.</div>}
+              <div>Connected. You can manage keys in {plural(result.workspaces.length, 'workspace')}.</div>
+              {result.redeploy && <div className="alert-sub">Redeploy the user portal with the files on Deploy, so people can see the keys you make.</div>}
             </Alert>
           )}
           <Failed result={result} />

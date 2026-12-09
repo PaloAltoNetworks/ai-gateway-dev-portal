@@ -1,6 +1,6 @@
 // Key admin and sealed delivery, end to end over HTTP: the console's optional Superuser account makes,
 // rotates, ends and revokes people's keys; each new value is sealed into the key's description; the user
-// portal opens it for the key's owner and nobody else. Tests run in order and share state.
+// portal shows it once to the key's owner and nobody else. Tests run in order and share state.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -57,9 +57,16 @@ async function portalAs(email, extra = {}) {
   const cookie = (await fetch(`${at}/auth/login`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
   const fetchAs = (p, headers = {}) => fetch(at + p, { headers: { cookie, ...headers } });
   const json = async (p, headers) => { const r = await fetchAs(p, headers); return { status: r.status, headers: r.headers, body: await r.json() }; };
-  return { at, json };
+  // Show key, as the page sends it: a POST from the portal's own address (PUBLIC_URL, here http://localhost:3000).
+  const reveal = async (keyId, ws = 'ws-data', headers = {}) => {
+    const r = await fetch(`${at}/api/w/${ws}/keys/${keyId}/reveal`, { method: 'POST', headers: { cookie, origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin', ...headers } });
+    return { status: r.status, headers: r.headers, body: await r.json() };
+  };
+  return { at, json, reveal, app };
 }
 const deliveryEnv = () => ({ KEY_DELIVERY_KEY: cfg().portal.deliveryKey });
+// Two replicas of one deployment share this folder, so a key one has shown is shown by neither again.
+const shared = () => ({ ...deliveryEnv(), STATE_DIR: path.join(dir, 'portal-state') });
 
 /* ── Sealing ── */
 
@@ -211,41 +218,55 @@ test('a new key is sealed into its description; the console never sees or return
   assert.ok(k.description.length <= DESCRIPTION_MAX);
 });
 
-test('the owner opens it in the portal, uncached; anyone else gets 404', async () => {
-  const ana = await portalAs('ana.lee@example.com', deliveryEnv());
+test('the owner sees it once, uncached; then no replica offers or shows it again; anyone else gets 404', async () => {
+  const ana = await portalAs('ana.lee@example.com', shared());
   const list = await ana.json('/api/w/ws-data/keys');
   assert.equal(list.status, 200);
-  assert.equal(list.body.find(k => k.id === anaKey).sealed, true);
-  const r = await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`, { 'sec-fetch-site': 'same-origin' });
+  const row = list.body.find(k => k.id === anaKey);
+  assert.equal(row.sealed, true);
+  assert.ok(!('sealId' in row), 'the seal name stays in the portal');
+  const r = await ana.reveal(anaKey);
   assert.equal(r.status, 200);
   assert.match(r.body.secret, /^sk-mock-[0-9a-f]{24}$/);
   assert.equal(r.headers.get('cache-control'), 'no-store');
   firstSecret = r.body.secret;
+  const again = await ana.reveal(anaKey);
+  assert.deepEqual([again.status, again.body.code], [410, 'ALREADY_SHOWN']);
+  assert.equal((await ana.json('/api/w/ws-data/keys')).body.find(k => k.id === anaKey).sealed, false);
+  const replica = await portalAs('ana.lee@example.com', shared());
+  assert.equal((await replica.reveal(anaKey)).status, 410);
+  assert.equal((await replica.json('/api/w/ws-data/keys')).body.find(k => k.id === anaKey).sealed, false);
   const sarah = await portalAs('sarah.chen@example.com', deliveryEnv());
-  assert.equal((await sarah.json(`/api/w/ws-data/keys/${anaKey}/secret`)).status, 404);
-  assert.equal((await sarah.json(`/api/w/ws-quant/keys/${anaKey}/secret`)).status, 404);
+  assert.equal((await sarah.reveal(anaKey)).status, 404);
+  assert.equal((await sarah.reveal(anaKey, 'ws-quant')).status, 404);
 });
 
 test('the portal refuses to show a key to another site, without the delivery key, or for a key it cannot open', async () => {
   const ana = await portalAs('ana.lee@example.com', deliveryEnv());
-  for (const site of ['cross-site', 'same-site']) assert.equal((await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`, { 'sec-fetch-site': site })).status, 403);
+  for (const site of ['cross-site', 'same-site']) assert.equal((await ana.reveal(anaKey, 'ws-data', { 'sec-fetch-site': site })).status, 403);
+  assert.equal((await ana.reveal(anaKey, 'ws-data', { origin: 'https://elsewhere.example.com' })).status, 403);
+  // A page from before 1.6.0 asks with GET: it is told to reload, and nothing is shown.
+  const old = await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`);
+  assert.deepEqual([old.status, old.body.code], [409, 'RELOAD']);
   const off = await portalAs('ana.lee@example.com');
-  let r = await off.json(`/api/w/ws-data/keys/${anaKey}/secret`);
+  let r = await off.reveal(anaKey);
   assert.deepEqual([r.status, r.body.code], [409, 'DELIVERY_OFF']);
+  assert.equal((await off.json('/api/w/ws-data/keys')).body.find(k => k.id === anaKey).sealed, false, 'not offered without the delivery key');
   const wrong = await portalAs('ana.lee@example.com', { KEY_DELIVERY_KEY: newDeliveryKey() });
-  r = await wrong.json(`/api/w/ws-data/keys/${anaKey}/secret`);
+  r = await wrong.reveal(anaKey);
   assert.deepEqual([r.status, r.body.code], [409, 'NOT_SEALED']);
   // A key made elsewhere carries no sealed value.
   const sarah = await portalAs('sarah.chen@example.com', deliveryEnv());
-  r = await sarah.json('/api/w/ws-data/keys/k7d8/secret');
+  r = await sarah.reveal('k7d8');
   assert.deepEqual([r.status, r.body.code], [409, 'NOT_SEALED']);
   assert.equal((await sarah.json('/api/w/ws-data/keys')).body.find(k => k.id === 'k7d8').sealed, false);
 });
 
-test('the portal shows a person at most 20 keys a minute', async () => {
-  const ana = await portalAs('ana.lee@example.com', deliveryEnv());
-  for (let i = 0; i < 20; i++) assert.equal((await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`)).status, 200);
-  assert.equal((await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`)).status, 429);
+test('the portal takes at most 20 tries a minute from a person', async () => {
+  const ana = await portalAs('ana.lee@example.com', deliveryEnv());   // its own memory: the key is unshown here
+  assert.equal((await ana.reveal(anaKey)).status, 200);
+  for (let i = 1; i < 20; i++) assert.equal((await ana.reveal(anaKey)).status, 410);
+  assert.equal((await ana.reveal(anaKey)).status, 429);
 });
 
 test('new keys go only to people the console can name, with a plain name', async () => {
@@ -269,15 +290,25 @@ test('a key whose value cannot be sealed is deleted again', async () => {
   assert.equal(keysOf('gu-ana').length, before);
 });
 
-test('rotate seals the new value; the portal opens the new one; a second rotate waits for the window', async () => {
+test('rotate seals a new value, which can be shown once more; a second rotate waits for the window', async () => {
+  const log = () => JSON.parse(fs.readFileSync(path.join(dir, 'portal-state', 'reveals.json'), 'utf8'));
+  const before = Object.keys(log());
+  assert.equal(before.length, 1);
   let r = await post('/api/keys/rotate', { workspaceId: 'ws-data', keyId: anaKey });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok(Date.parse(r.body.oldWorksUntil) > Date.now() + 29 * 60_000);
   assert.equal(mock.state.calls.findLast(c => c.path.endsWith('/rotate')).body.key_transition_period_ms, 1_800_000);
-  const ana = await portalAs('ana.lee@example.com', deliveryEnv());
-  const s = (await ana.json(`/api/w/ws-data/keys/${anaKey}/secret`)).body.secret;
+  const ana = await portalAs('ana.lee@example.com', shared());
+  assert.equal((await ana.json('/api/w/ws-data/keys')).body.find(k => k.id === anaKey).sealed, true);
+  const s = (await ana.reveal(anaKey)).body.secret;
   assert.match(s, /^sk-mock-/);
   assert.notEqual(s, firstSecret);
+  assert.equal((await ana.reveal(anaKey)).status, 410);
+  // The old sealed value is no longer on any key, so the log keeps only the new one.
+  const after = Object.keys(log());
+  assert.equal(after.length, 1);
+  assert.notEqual(after[0], before[0]);
+  assert.ok(after[0].startsWith(`ws-data/${anaKey}/`));
   r = await post('/api/keys/rotate', { workspaceId: 'ws-data', keyId: anaKey });
   assert.equal(r.status, 400);
   assert.match(r.body.error, /less than 30 minutes ago/);
@@ -338,12 +369,15 @@ test('every change is in the audit log beside the config, with no key value', as
   assert.equal(fs.statSync(path.join(dir, 'audit.log')).mode & 0o777, 0o600);
 });
 
-test('the deploy check says whether the deployed portal holds the delivery key', async () => {
-  const live = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com', ...deliveryEnv() });
-  const stale = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com' });
-  for (const s of [live, stale]) { await new Promise(r => s.listen(0, '127.0.0.1', r)); servers.push(s); }
+test('the deploy check says whether the deployed portal holds the delivery key and records what it shows', async () => {
+  const portal = extra => createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com', ...extra });
+  const live = portal(shared()), stale = portal({}), forgetful = portal(deliveryEnv());   // memory only
+  for (const s of [live, stale, forgetful]) { await new Promise(r => s.listen(0, '127.0.0.1', r)); servers.push(s); }
   const check = async s => (await post('/api/deploy/check', { url: `http://127.0.0.1:${s.address().port}` })).body.checks.find(c => c.name === 'Keys reach people');
-  assert.equal((await check(stale)).ok, false);
+  assert.match((await check(stale)).detail, /KEY_DELIVERY_KEY/);
+  assert.equal((await get('/api/keys')).body.delivery, 'not_deployed');
+  const mem = await check(forgetful);
+  assert.deepEqual([mem.ok, /only in memory/.test(mem.detail)], [false, true]);
   assert.equal((await get('/api/keys')).body.delivery, 'not_deployed');
   assert.equal((await check(live)).ok, true);
   assert.equal((await get('/api/keys')).body.delivery, 'deployed');

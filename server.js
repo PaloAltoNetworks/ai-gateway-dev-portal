@@ -10,7 +10,8 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
-import { checkDeliveryKey, deliveryFingerprint, openSealed } from './seal.js';
+import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId } from './seal.js';
+import { createRevealLog } from './reveals.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
@@ -79,7 +80,8 @@ const signInFail = (outcome, reason) => {
   throw new SignInFailed(outcome, reason);
 };
 
-export function createApp(env = process.env) {
+// opts.kube: a stand-in for the Kubernetes API, for tests of REVEAL_STORE=kubernetes.
+export function createApp(env = process.env, opts = {}) {
   const port = Number(env.PORT) || 3000;
   const trim = u => (u || '').replace(/\/$/, '');
   const gw = createGateway(gatewayConfigFromEnv(env));
@@ -112,6 +114,10 @@ export function createApp(env = process.env) {
   // Opens the key values the admin console seals for each person (seal.js). Unset: new keys wait for it.
   const deliveryKey = env.KEY_DELIVERY_KEY ? checkDeliveryKey(env.KEY_DELIVERY_KEY) : null;
   const delivery = deliveryKey ? deliveryFingerprint(deliveryKey) : null;
+  // Where the portal remembers which key values it has shown, so each is shown once (reveals.js). Null: a
+  // production portal with nowhere to remember, which shows no values.
+  const reveals = createRevealLog(env, { kube: opts.kube });
+  let revealsOk = !!reveals;   // false after warm() finds the store unusable, until a claim succeeds
   const secureCookie = /^https:\/\//i.test(cfg.publicUrl);
   const redirectUri = `${cfg.publicUrl}/auth/callback`;
 
@@ -288,7 +294,10 @@ export function createApp(env = process.env) {
     // delivery: which key it opens sealed key values with, so the console can tell the latest settings are deployed.
     // phase: warming | ready | misconfigured, so the deploy check can tell a portal still starting, or one
     // whose service account Strata Cloud Manager refuses, from one that works.
-    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery });
+    // reveals: where it remembers the key values it has shown (file, kubernetes or memory), 'unavailable' when
+    // that store cannot be used, or null when there is none, so no value can be shown.
+    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery,
+      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null });
     if (p === '/auth/login' || p === '/auth/callback') {
       try { return await (p === '/auth/login' ? login(req, res) : callback(req, res, url)); } catch (err) {
         const outcome = err instanceof SignInFailed ? err.outcome : 'failed';
@@ -306,14 +315,19 @@ export function createApp(env = process.env) {
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
-    // The portal is read-only, so the API takes GET only (which also leaves nothing to forge cross-site).
-    if (req.method !== 'GET') return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
+    // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus one POST:
+    // showing a key's value, which can happen once. Nothing else is left to forge cross-site.
+    const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/keys\/([A-Za-z0-9_-]{1,128})\/reveal$/);
+    if (req.method !== 'GET' && !reveal) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
     const session = status.value;
     // A key value is shown only to the page itself, never to a request another site starts.
-    const site = req.headers['sec-fetch-site'];
-    if (p.endsWith('/secret') && site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
+    if (reveal) {
+      const site = req.headers['sec-fetch-site'];
+      if (req.headers.origin !== new URL(cfg.publicUrl).origin || (site && site !== 'same-origin')) return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
+      return revealApi(res, session, reveal[0], reveal[1]);
+    }
     return userApi(res, p, session);
   }
 
@@ -323,8 +337,9 @@ export function createApp(env = process.env) {
   /* The person's own workspaces, usage and keys. No admin data or flags. */
   async function userApi(res, p, session) {
     const m = p === '/api/me' ? null : match(p, /^\/api\/w\/([^/]+)\/(overview|keys|catalog)$/);
-    const reveal = match(p, /^\/api\/w\/([^/]+)\/keys\/([A-Za-z0-9_-]{1,128})\/secret$/);
-    if (p !== '/api/me' && !m && !reveal) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });   // before any management call
+    // A page loaded before 1.6.0 asks for a value with GET; it can be shown only once now, from a fresh page.
+    if (/^\/api\/w\/[^/]+\/keys\/[^/]+\/secret$/.test(p)) return json(res, 409, { error: 'Reload the page to show this key.', code: 'RELOAD' });
+    if (p !== '/api/me' && !m) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });   // before any management call
     const user = await loadUser(session);
     if (p === '/api/me') {
       return json(res, 200, {
@@ -333,34 +348,68 @@ export function createApp(env = process.env) {
         config: cfg.userUi,
       });
     }
-    const ws = user.workspaces.find(w => w.id === (m || reveal)[0]);
+    const ws = user.workspaces.find(w => w.id === m[0]);
     if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
-    if (reveal) return revealKey(res, user, ws, reveal[1]);
     if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user)));
-    if (m[1] === 'keys') return json(res, 200, await gw.listKeys(ws, 'mine'));
+    if (m[1] === 'keys') return json(res, 200, await ownKeys(ws));
     return json(res, 200, await gw.catalog(ws));
   }
 
-  /* A key the admin console made or rotated for this person: its value, sealed in the key's description. */
-  // Each reveal reads the workspace's keys fresh. A person opens a key now and then; 20 a minute is plenty.
-  const reveals = new Map();
+  // The person's keys. sealed is true only while a key's value can still be shown: it is sealed for them, this
+  // portal can open it, and it has not been shown yet.
+  async function ownKeys(ws) {
+    const keys = await gw.listKeys(ws, 'mine');
+    let shown = null;
+    if (deliveryKey && reveals && keys.some(k => k.sealId)) {
+      shown = await reveals.shown().catch(err => { console.error(`Show key: could not read which keys were shown: ${err.message}`); return null; });
+    }
+    return keys.map(({ sealId: seal, ...k }) => ({ ...k, sealed: !!(seal && shown && !shown.has(`${ws.id}/${k.id}/${seal}`)) }));
+  }
+
+  async function revealApi(res, session, wsId, keyId) {
+    const user = await loadUser(session);
+    const ws = user.workspaces.find(w => w.id === wsId);
+    if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+    return revealKey(res, user, ws, keyId);
+  }
+
+  /* A key the admin console made or rotated for this person: its value, sealed in the key's description, shown once. */
+  // Each try reads the workspace's keys fresh. A person opens a key now and then; 20 tries a minute is plenty.
+  const tries = new Map();
   const tooManyReveals = who => {
-    const t = Date.now(), recent = (reveals.get(who) || []).filter(x => t - x < 60_000);
-    if (reveals.size > 10_000) reveals.clear();
-    reveals.set(who, [...recent, t]);
+    const t = Date.now(), recent = (tries.get(who) || []).filter(x => t - x < 60_000);
+    if (tries.size > 10_000) tries.clear();
+    tries.set(who, [...recent, t]);
     return recent.length >= 20;
   };
   async function revealKey(res, user, ws, keyId) {
-    const log = outcome => audit('key.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId });
+    const log = (outcome, extra) => audit('key.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId, ...extra });
     if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.', code: 'RATE_LIMITED' }); }
-    const description = await gw.ownKeyDescription(ws, keyId);
-    if (description == null) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
+    const own = await gw.ownSealedKey(ws, keyId);
+    if (!own) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
       log('delivery_off');
-      return json(res, 409, { error: 'This portal cannot open new keys yet. Ask your admin to deploy its latest settings.', code: 'DELIVERY_OFF' });
+      return json(res, 409, { error: 'This portal cannot show new keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
     }
-    const secret = openSealed(description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
+    if (!reveals) {
+      log('reveals_off');
+      return json(res, 409, { error: 'This portal cannot show new keys yet. Ask your admin to deploy its latest files.', code: 'REVEALS_OFF' });
+    }
+    const secret = openSealed(own.description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
     if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'NOT_SEALED' }); }
+    // Recorded before the value leaves, so two tabs, devices or replicas cannot both show it. Entries for
+    // sealed values no longer on any key in this workspace go at the same time.
+    const id = `${ws.id}/${keyId}/${sealId(own.description)}`;
+    const keep = e => !e.startsWith(`${ws.id}/`) || own.sealed.has(e.slice(ws.id.length + 1));
+    let first;
+    try { first = await reveals.claim(id, keep); } catch (err) {
+      revealsOk = false;
+      log('unrecorded', { reason: err.message });
+      console.error(`Show key: could not record that a key was shown, so it was not shown: ${err.message}`);
+      return json(res, 503, { error: 'Could not show the key right now. Try again in a minute.', code: 'REVEALS_UNAVAILABLE' });
+    }
+    revealsOk = true;
+    if (!first) { log('already_shown'); return json(res, 410, { error: 'This key was already shown. If you did not keep it, ask your admin to rotate it.', code: 'ALREADY_SHOWN' }); }
     log('ok');
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ secret }));
@@ -375,10 +424,16 @@ export function createApp(env = process.env) {
   // When warm() settles, the phase leaves warming whatever the result, so a network blip does not hold it.
   server.warm = async () => {
     warming = true;
+    // Show key needs its store; say at once in the log (and in /healthz) when it cannot be used.
+    const checking = reveals?.check().then(() => { revealsOk = true; }, err => {
+      revealsOk = false;
+      console.error(`Show key is off until this is fixed: ${err.message}`);
+    });
     try {
       await gw.warmToken();
       await Promise.allSettled([...(await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)), ...(cfg.devEmail ? [] : [discovery()])]);
     } catch (err) { console.error(`Warm-up skipped: ${err.message}`); }
+    await checking;
     warming = false;
     console.error(`portal phase=${portalPhase()}`);
   };

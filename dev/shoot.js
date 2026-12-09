@@ -4,7 +4,7 @@
 // Each URL is shot at WIDTHS (default 1440,390) in SCHEMES (default light,dark), as
 // OUT_DIR/<n>-<slug>-<width>-<scheme>.png. A URL prefixed with "visit:" is opened before every shot
 // and not shot itself (to sign in, say). A URL may end with "#click=<css selector>" to click that
-// element after load, then shoot. Every shot gets a fresh browser, and a shot that hangs is tried once
+// element after load, then shoot; repeat it ("#click=a#click=b") to click several in turn. Every shot gets a fresh browser, and a shot that hangs is tried once
 // more, then reported. Prints horizontal overflow and page errors. CHROME overrides the browser path.
 // Keep each session short: with these flags a CDP session can stop answering a few seconds after load on
 // any page, even a blank one, so a stall in a long scripted run says nothing about the page.
@@ -67,7 +67,7 @@ async function browser() {
   return { send, evaluate, go, close, errors };
 }
 
-async function shoot(url, click, width, scheme, file) {
+async function shoot(url, clicks, width, scheme, file) {
   const b = await browser();
   try {
     const metrics = height => b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
@@ -75,7 +75,7 @@ async function shoot(url, click, width, scheme, file) {
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     for (const v of visits) await b.go(v);
     await b.go(url);
-    if (click) { await b.evaluate(`document.querySelector(${JSON.stringify(click)})?.click()`); await wait(1200); }
+    for (const click of clicks) { await b.evaluate(`document.querySelector(${JSON.stringify(click)})?.click()`); await wait(clicks.length > 1 ? 600 : 1200); }
     const [sw, iw, sh] = JSON.parse(await b.evaluate('JSON.stringify([document.documentElement.scrollWidth, innerWidth, document.documentElement.scrollHeight])'));
     if (sw > iw) console.log(`  overflow: ${path.basename(file)} is ${sw}px wide at ${iw}px`);
     await metrics(Math.min(Math.max(sh, width < 600 ? 844 : 900), 4000));   // the whole page, up to 4000px
@@ -88,14 +88,15 @@ async function shoot(url, click, width, scheme, file) {
 const allErrors = new Set();
 let n = 0;
 for (const target of targets) {
-  const [url, click = ''] = target.split('#click=');
+  const [url, ...clicks] = target.split('#click=');
+  const click = clicks.at(-1) || '';
   const slug = (new URL(url).pathname.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'home') + (click ? '-' + click.replace(/\W+/g, '').slice(-16) : '');
   n++;
   for (const scheme of schemes) for (const width of widths) {
     const file = path.join(out, `${String(n).padStart(2, '0')}-${slug}-${width}-${scheme}.png`);
     let done = false;
     for (let attempt = 1; attempt <= 2 && !done; attempt++) {
-      try { (await shoot(url, click, width, scheme, file)).forEach(e => allErrors.add(e)); console.log(file); done = true; }
+      try { (await shoot(url, clicks, width, scheme, file)).forEach(e => allErrors.add(e)); console.log(file); done = true; }
       catch (e) { console.log(`  ${attempt === 1 ? 'retrying' : 'FAILED'}: ${path.basename(file)}: ${e.message}`); }
     }
   }

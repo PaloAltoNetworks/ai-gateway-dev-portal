@@ -44,6 +44,12 @@ export function sealForDescription(secret, deliveryKey, who) {
 }
 
 export const isSealed = description => typeof description === 'string' && description.includes(SEAL_PREFIX);
+// A short name for the sealed value in a description, or null: the user portal remembers which ones it has
+// shown (reveals.js), and a rotated key's new sealed value has a new name.
+export const sealId = description => {
+  const m = typeof description === 'string' && description.match(/aiup1\.[A-Za-z0-9_-]+/);
+  return m ? crypto.createHash('sha256').update(m[0]).digest('base64url').slice(0, 16) : null;
+};
 
 // The key's value, or null when the text holds no sealed value, or it was sealed for another key, person
 // or portal, or it was changed.

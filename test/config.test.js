@@ -132,7 +132,7 @@ test('docker: portal.env takes values literally, with no quotes, and the docker 
   assert.ok(lines.includes('OIDC_CLIENT_SECRET=sso"secret\\x'));
   assert.ok(lines.includes('USER_DIRECTORY={"ana@example.com":"u-ana"}'));
   assert.ok(lines.every(l => /^[A-Z_]+=/.test(l) && !/^[A-Z_]+='/.test(l)));
-  assert.equal(commands[0].command, `docker run -d --name ai-user-portal --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}`);
+  assert.equal(commands[0].command, `docker run -d --name ai-user-portal --restart unless-stopped -p 3000:3000 --env-file portal.env -v ai-user-portal:/var/lib/ai-user-portal -e STATE_DIR=/var/lib/ai-user-portal ${IMAGE}`);
 });
 
 test('linux: portal.env single-quotes every value, plus a hardened systemd unit and install commands', () => {
@@ -144,7 +144,7 @@ test('linux: portal.env single-quotes every value, plus a hardened systemd unit 
   const unit = files.find(f => f.name === 'ai-user-portal.service');
   assert.equal(unit.secret, false);
   for (const s of ['EnvironmentFile=/etc/ai-user-portal/portal.env', 'ExecStart=/usr/local/bin/ai-user-portal', 'DynamicUser=yes',
-    'Restart=on-failure', 'Environment=PORT=3000', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes']) {
+    'Restart=on-failure', 'Environment=PORT=3000', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes', 'StateDirectory=ai-user-portal']) {
     assert.ok(unit.content.includes(s), s);
   }
   const all = commands.map(c => c.command).join('\n');
@@ -167,17 +167,23 @@ test('the env files refuse values with a single quote or a line break', () => {
   }
 });
 
-test('kubernetes: one file with Namespace, Secret (JSON-escaped), hardened Deployment, Service and Ingress', () => {
+test('kubernetes: one file with Namespace, Secret (JSON-escaped), the reveals ConfigMap and its Role, hardened Deployment, Service and Ingress', () => {
   const { files, commands } = deployFiles(full(), 'kubernetes', { replicas: 3 });
   assert.deepEqual(files.map(f => [f.name, f.secret]), [['portal.yaml', true]]);
   const y = files[0].content;
   const docs = y.split('\n---\n');
-  assert.deepEqual(docs.map(d => d.match(/^kind: (\w+)$/m)?.[1]), ['Namespace', 'Secret', 'Deployment', 'Service', 'Ingress']);
+  assert.deepEqual(docs.map(d => d.match(/^kind: (\w+)$/m)?.[1]), ['Namespace', 'Secret', 'ConfigMap', 'ServiceAccount', 'Role', 'RoleBinding', 'Deployment', 'Service', 'Ingress']);
+  // The portal may get and update its one ConfigMap and nothing else; the manifest leaves its data alone.
+  const [cm, , role] = docs.slice(2, 5);
+  assert.ok(cm.includes('name: ai-user-portal-reveals') && !/^data:/m.test(cm));
+  assert.ok(role.includes('resources: ["configmaps"]') && role.includes('resourceNames: ["ai-user-portal-reveals"]') && role.includes('verbs: ["get", "update"]'));
+  assert.ok(!/create|delete|list|watch|patch|\*/.test(role.split('rules:')[1]));
   assert.ok(y.includes('  OIDC_CLIENT_SECRET: "sso\\"secret\\\\x"'), 'Secret values are JSON strings');
   assert.ok(y.includes('  USER_DIRECTORY: "{\\"ana@example.com\\":\\"u-ana\\"}"'));
   for (const line of docs[1].split('stringData:\n')[1].trimEnd().split('\n')) assert.match(line, /^ {2}[A-Z_]+: ".*"$/);
   for (const s of ['replicas: 3', `image: ${IMAGE}`, 'runAsNonRoot: true', 'runAsUser: 10001', 'readOnlyRootFilesystem: true',
     'allowPrivilegeEscalation: false', 'drop: ["ALL"]', 'cpu: 100m', 'memory: 128Mi', 'cpu: 500m', 'memory: 256Mi',
+    'serviceAccountName: ai-user-portal', 'name: REVEAL_STORE\n              value: kubernetes',
     'readinessProbe:', 'livenessProbe:', 'path: /healthz', 'containerPort: 3000', 'secretRef:', 'targetPort: 3000', 'port: 80',
     'type: ClusterIP', 'secretName: ai-user-portal-tls', 'host: portal.example.com', '- portal.example.com',
     'seccompProfile:\n          type: RuntimeDefault', '# ingressClassName: nginx', 'ingressclass.kubernetes.io/is-default-class']) {
@@ -185,7 +191,7 @@ test('kubernetes: one file with Namespace, Secret (JSON-escaped), hardened Deplo
   }
   // An IP address or localhost cannot be an Ingress host: the Ingress then has neither host nor TLS.
   for (const publicUrl of ['https://10.20.30.40', 'https://[2001:db8::1]', 'http://localhost:3000']) {
-    const ing = deployFiles(full({ portal: { publicUrl, sessionSecret: 's'.repeat(64) } }), 'kubernetes').files[0].content.split('\n---\n')[4];
+    const ing = deployFiles(full({ portal: { publicUrl, sessionSecret: 's'.repeat(64) } }), 'kubernetes').files[0].content.split('\n---\n')[8];
     assert.ok(!/^\s+(- )?host:/m.test(ing) && !ing.includes('tls:') && ing.includes('    - http:'), ing);
   }
   assert.ok(deployFiles(full(), 'kubernetes').files[0].content.includes('replicas: 2'), 'two replicas by default');

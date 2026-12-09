@@ -89,15 +89,17 @@
     <div class="code"><pre>chmod 600 portal.env
 docker run -d --name ai-user-portal --restart unless-stopped \
   -p 3000:3000 --env-file portal.env \
+  -v ai-user-portal:/var/lib/ai-user-portal -e STATE_DIR=/var/lib/ai-user-portal \
   ghcr.io/paloaltonetworks/ai-user-portal:latest</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
   </li>
   <li>Check the log with <code>docker logs ai-user-portal</code>. If a setting is wrong, the portal exits with a message that names it.</li>
   <li>Put HTTPS in front of port 3000. If the proxy runs on the same host, publish with <code>-p 127.0.0.1:3000:3000</code> instead.</li>
 </ol>
 <p>Docker reads each value in <code>portal.env</code> as written, so do not add quotes when you edit it.</p>
+<p>The <code>ai-user-portal</code> volume records which keys the portal has shown, because <strong>Show key</strong> shows each key once. Keep it when you upgrade. Without it, the portal shows no keys.</p>
 
 <h2 id="kubernetes">Kubernetes</h2>
-<p>You need <code>kubectl</code> access that can create a namespace, and an ingress controller.</p>
+<p>You need <code>kubectl</code> access that can create a namespace, a Role and a RoleBinding, and an ingress controller.</p>
 <ol>
   <li>On the Deploy page, choose <strong>Kubernetes</strong> and download <code>portal.yaml</code>. Set replicas under <strong>Scale</strong>.</li>
   <li>Check the ingress class. If <code>kubectl get ingressclass</code> shows no default class, uncomment <code>ingressClassName</code> in <code>portal.yaml</code> and set it to your controller's class, for example <code>nginx</code>. Without it the rollout succeeds but the address gets no answer.</li>
@@ -109,6 +111,7 @@ kubectl -n ai-user-portal rollout status deploy/ai-user-portal</pre><button clas
   <li>Point the portal's DNS name at your ingress controller.</li>
 </ol>
 <p>Pods run as non-root and meet the restricted Pod Security profile.</p>
+<p>The portal records which keys it has shown in the ConfigMap <code>ai-user-portal-reveals</code>, so every replica shows each key once. Its Role lets it read and update that one ConfigMap and nothing else. Do not delete the ConfigMap: keys already shown would show again.</p>
 
 <h2 id="linux">Linux</h2>
 <p>A systemd service on a Linux server with glibc, such as Ubuntu, Debian or Red Hat Enterprise Linux.</p>
@@ -130,6 +133,7 @@ sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="
   <li>Check it with <code>systemctl status ai-user-portal</code> and <code>journalctl -u ai-user-portal</code>.</li>
   <li>Put HTTPS in front of port 3000.</li>
 </ol>
+<p>systemd keeps the record of which keys the portal has shown in <code>/var/lib/ai-user-portal</code>.</p>
 
 <h2 id="try-locally">Try it on this machine</h2>
 <p>Before you deploy, the Deploy page can run the user portal on your machine with your saved setup, so you see what developers will see.</p>
@@ -198,6 +202,8 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>USER_DIRECTORY</code></td><td class="w">JSON map from email to SCM user ID, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. See <a href="install.html#people">People</a>.</td></tr>
   <tr><td><code>USER_DIRECTORY_FILE</code></td><td>Path to a JSON file with the same content. Read when <code>USER_DIRECTORY</code> is unset.</td></tr>
   <tr><td><code>KEY_DELIVERY_KEY</code></td><td>Opens the keys the console's key admin makes, for their owners only. 32 bytes in base64url, made by the console. Keep it secret and the same on every replica. See <a href="install.html#key-admin">Key admin</a>.</td></tr>
+  <tr><td><code>STATE_DIR</code></td><td>A folder the portal can write, kept across restarts, where it records which keys it has shown. Set by the Docker command and the systemd unit (as <code>StateDirectory</code>). One portal per folder.</td></tr>
+  <tr><td><code>REVEAL_STORE</code></td><td>Where the portal records which keys it has shown: <code>file</code> (in <code>STATE_DIR</code>), <code>kubernetes</code> (the ConfigMap <code>ai-user-portal-reveals</code>, set by <code>portal.yaml</code>) or <code>memory</code> (forgotten on restart, for trying it out). Without one, a production portal shows no keys.</td></tr>
   <tr><td><code>SESSION_HOURS</code></td><td>Session length. Default 8.</td></tr>
   <tr><td><code>DOCS_URL</code></td><td>A link to your internal developer docs, shown in the portal.</td></tr>
   <tr><td><code>PORT</code></td><td>Listen port. Default 3000.</td></tr>

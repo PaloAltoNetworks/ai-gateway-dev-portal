@@ -31,11 +31,9 @@
   .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
   .login-notice { max-width: 400px; margin: var(--space-2) auto var(--space-4); text-align: left; text-wrap: pretty; }
   .key-mask .link-btn { margin-left: var(--space-2); font-family: var(--font-sans); }
-  .key-full { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); line-height: 18px; cursor: pointer; }
   .link-btn:hover { color: var(--accent-hover); text-decoration: underline; }
   .link-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
-  .key-error { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 18px; color: var(--danger); max-width: 40ch; }
   .past { color: var(--danger); }
   .catalog-tabs { margin-bottom: var(--space-5); }
 
@@ -235,31 +233,59 @@ const OverviewPage = ({ ws }) => {
 
 /* ── API keys (read-only) ───────────────────────────────────────────────── */
 const isPast = v => { const t = new Date(v).getTime(); return Number.isFinite(t) && t < Date.now(); };
-// A key made or rotated in the admin console carries its value sealed to this portal. Only its owner can open it.
-const KeyName = ({ k, ws }) => {
-  const [shown, setShown] = useState(null);   // { secret } | { error }
-  const [busy, setBusy] = useState(false);
-  const show = async () => {
-    setBusy(true);
-    try { setShown({ secret: (await api(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}/secret`)).secret }); }
-    catch (err) { setShown({ error: err.message }); }
-    setBusy(false);
-  };
-  return <>
-    <div className="key-name">{k.name}</div>
-    {shown?.secret ? (
-      <div className="key-full"><CopyCell value={shown.secret} label="Copy key" small />
-        <button type="button" className="link-btn" onClick={() => setShown(null)}>Hide</button></div>
-    ) : (
-      <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span>
-        {k.sealed && <button type="button" className="link-btn" onClick={show} disabled={busy} aria-label={`Show the key ${k.name}`}>{busy ? 'Opening' : 'Show key'}</button>}</div>
-    )}
-    {shown?.error && <div className="key-error" role="alert">{shown.error}</div>}
-  </>;
+// A key made or rotated in the admin console carries its value sealed to this portal, for its owner. Like a new
+// key in Strata Cloud Manager, it can be seen once: Show key asks first, shows it, and then it is gone.
+const KeyName = ({ k, onShow }) => <>
+  <div className="key-name">{k.name}</div>
+  <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span>
+    {k.sealed && onShow && <button type="button" className="link-btn" onClick={() => onShow(k)} aria-label={`Show the key ${k.name}`}>Show key</button>}</div>
+</>;
+
+// POST from the page; the portal checks it comes from its own address.
+const reveal = async (ws, k) => {
+  const r = await fetch(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
+  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data.secret;
 };
 
-const keyColumns = ws => [
-  { key: 'name', title: 'Name', render: k => <KeyName k={k} ws={ws} /> },
+// The key being shown: { k, step: 'ask' | 'busy' | 'shown' | 'failed', secret, error }.
+const ShowOnce = ({ ws, open, setOpen, done, shown }) => {
+  // Leaving the page while the value is on screen loses it for good, so the browser asks first.
+  useEffect(() => {
+    if (open?.step !== 'shown') return undefined;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [open?.step]);
+  if (!open) return null;
+  const { k } = open;
+  const show = async () => {
+    setOpen({ k, step: 'busy' });
+    try { setOpen({ k, step: 'shown', secret: await reveal(ws, k) }); shown(); } catch (err) { setOpen({ k, step: 'failed', error: err.message }); }
+  };
+  if (open.step === 'shown') return (
+    <Alert tone="success" title={k.name} action={<Button size="sm" variant="primary" onClick={done}>I have copied it</Button>}>
+      <div className="stack tight">
+        <CopyField value={open.secret} aria-label={`The key ${k.name}`} />
+        <div>This is the only time this key is shown. Copy it now.</div>
+      </div>
+    </Alert>
+  );
+  if (open.step === 'failed') return (
+    <Alert tone="danger" action={<Button size="sm" onClick={done}>Close</Button>}>{open.error}</Alert>
+  );
+  return (
+    <Alert tone="warning" title={`Show ${k.name}?`} action={<><Button size="sm" onClick={() => setOpen(null)} disabled={open.step === 'busy'}>Cancel</Button>
+      <Button size="sm" variant="primary" loading={open.step === 'busy'} onClick={show}>Show key</Button></>}>
+      You can see it once. After you close it, the portal cannot show it again. Have somewhere ready to keep it, such as a password manager.
+    </Alert>
+  );
+};
+
+const keyColumns = onShow => [
+  { key: 'name', title: 'Name', render: k => <KeyName k={k} onShow={onShow} /> },
   { key: 'env', title: 'Environment', render: k => k.env || muted('None') },
   { key: 'rate', title: 'Rate limit', nowrap: true, render: k => (k.rate_limit ? fmtRate(k.rate_limit) : muted('Default')) },
   { key: 'budget', title: 'Monthly budget', nowrap: true, render: k => {
@@ -274,11 +300,14 @@ const keyColumns = ws => [
 
 const ApiKeysPage = ({ ws, me }) => {
   const keys = useApi(`/api/w/${ws.id}/keys`);
+  const [open, setOpen] = useState(null);
+  const done = () => { setOpen(null); keys.reload(); };
   return <>
     <PageHeader title="API keys" description={`Your keys in ${ws.name}. Ask your admin to add or change one.`} />
     <div className="stack">
+      <ShowOnce ws={ws} open={open} setOpen={setOpen} done={done} shown={keys.reload} />
       <Loaded state={keys} what="your keys" skeleton={<SkeletonTable rows={3} cols={6} />}>{data => (
-        <Table label="API keys" columns={keyColumns(ws)} rows={data} rowKey="id"
+        <Table label="API keys" columns={keyColumns(k => setOpen({ k, step: 'ask' }))} rows={data} rowKey="id"
           empty={<Empty title={`No keys in ${ws.name}`}>Ask your admin for one.</Empty>} />
       )}</Loaded>
     </div>
