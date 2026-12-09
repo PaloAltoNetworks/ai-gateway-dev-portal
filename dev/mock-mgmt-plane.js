@@ -26,8 +26,8 @@ function seed(orgId) {
         users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen'), member('u-marco', 'marco.ruiz@example.com', 'Marco', 'Ruiz', 'manager')] },
       { id: 'ws-data', slug: 'ws-data-3c4d', name: 'Data Platform', scope_name: 'ws_data_platform',
         users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen', 'manager'), member('u-diane', 'diane.kowalski@example.com', 'Diane', 'Kowalski')],
-        // People the gateway knows in the workspace who are not in the detail's users[] (live, the detail
-        // lists none) and may have no SCM identity at all. Found only through MCP user-access search.
+        // People synced from the customer's directory who are not in the detail's users[] (live, the detail
+        // lists none) and may have no SCM identity at all. Found only through /dp-members.
         people: [member('gu-ana', 'ana.lee@example.com', 'Ana', 'Lee')] },
     ],
     // SCM identities in the tenant. The gateway accepts any of these as a user key's user_id, member or not.
@@ -168,25 +168,15 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       }));
     }), q)],
     ['control', 'GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
-    // Everyone the gateway knows in the workspace, with no email in the answer. search is SQL ILIKE
-    // '%term%' over email and names with no escaping, as live: '_' and '%' are wildcards, '\\' escapes.
-    ['control', 'GET', /^\/mcp-servers\/([^/]+)\/user-access$/, (q, [id]) => {
+    // The workspace's directory-provisioned members, each with their email and gateway user ID. search is a
+    // case-insensitive substring match over email and names, '_' and '%' literal, as live. No workspace_id: 404.
+    ['control', 'GET', /^\/dp-members$/, (q) => {
       const w = ws(q.get('workspace_id'));
-      if (!w || !s.mcpServers.some(m => m.id === id)) return 404;
-      const term = q.get('search') || '';
-      let re = '';
-      for (let i = 0; i < term.length; i++) {
-        const c = term[i];
-        if (c === '\\' && i + 1 < term.length) re += term[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        else if (c === '_') re += '.';
-        else if (c === '%') re += '.*';
-        else re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      }
-      // s.searchLiteral: a gateway that escapes '_' and '%', to test that the portal then matches no one.
-      if (s.searchLiteral) re = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const like = new RegExp(re, 'is');
-      const rows = [...w.users, ...(w.people || [])].filter(u => [u.email, u.first_name, u.last_name].some(v => like.test(v || '')));
-      return page(rows.map(u => ({ user_id: u.id, first_name: u.first_name, last_name: u.last_name, enabled: true, has_override: false, connection_status: 'not_connected', object: 'mcp-user-access' })), q);
+      if (!w) return 404;
+      const term = (q.get('search') || '').toLowerCase();
+      const rows = [...w.users, ...(w.people || [])].filter(u => [u.email, u.first_name, u.last_name].some(v => String(v || '').toLowerCase().includes(term)));
+      return page(rows.map(u => ({ id: u.id, email: u.email, first_name: u.first_name, last_name: u.last_name,
+        cie_unique_identifier: `cie-${u.id}`, workspace_role: u.role, object: 'dp-member' })), q);
     }],
   ];
 

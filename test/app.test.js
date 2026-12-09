@@ -173,7 +173,7 @@ test('warm-up mints the token and loads the workspaces, so the first /api/me nee
   const r = await fetch(`${base}/api/me`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
   assert.equal(r.status, 200);
   // Finding Diane in the workspace she is not a member of is a per-person lookup, not a workspace call.
-  assert.deepEqual(callsSince(n).filter(c => !c.path.startsWith('/mcp-servers')), [], 'the first /api/me waited on the management plane');
+  assert.deepEqual(callsSince(n).filter(c => c.path !== '/dp-members'), [], 'the first /api/me waited on the management plane');
   assert.equal(mock.state.tokenRequests, tokens);
 });
 
@@ -571,7 +571,7 @@ test('nothing the portal did in this whole run wrote to AI Gateway', () => {
   assert.deepEqual(writes, []);
 });
 
-/* ── Finding a person the gateway knows by email (MCP user-access search) ── */
+/* ── Finding a person by email among the workspace's directory-provisioned members ── */
 
 test('someone with no SCM identity is found by email and sees only their own keys', async () => {
   mock.state.keys.push({ ...mock.state.keys.find(k => k.id === 'k7d8'), id: 'kana1', name: 'ana-notebook', user_id: 'gu-ana', defaults: {} });
@@ -598,7 +598,7 @@ test('an email that is only part of someone else\'s is not taken for theirs', as
     assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
     const diana = await signIn('diana.lee@example.com');
     assert.ok((await diana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
-    // '_' in an email is a wildcard to the gateway: a_b@ must not match axb@.
+    // a_b@ is not axb@.
     w.people = [person('gu-axb', 'axb@example.com')];
     const ab = await signIn('a_b@example.com');
     assert.ok(!(await ab.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
@@ -610,12 +610,22 @@ test('an email that is only part of someone else\'s is not taken for theirs', as
   }
 });
 
-test('if the gateway stops treating _ as a wildcard, nobody is matched by search', async () => {
-  mock.state.searchLiteral = true;
+test('the lookup is one search for the email; case does not matter, and two rows with the email or a row without one match no one', async () => {
+  const w = mock.state.workspaces.find(x => x.id === 'ws-data');
+  const saved = w.people;
+  const person = (id, email) => ({ object: 'workspace-user', id, email, first_name: 'X', last_name: 'Y', role: 'member', status: 'active' });
+  const memberOf = async email => (await (await signIn(email)).call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member;
   try {
-    const ana = await signIn('ana.lee@example.com');
-    assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    w.people = [person('gu-mia', 'Mia.Wong@Example.com')];
+    const from = mock.state.calls.length;
+    assert.ok(await memberOf('mia.wong@example.com'), 'the directory may keep capitals');
+    const looked = mock.state.calls.slice(from).filter(c => c.path === '/dp-members');
+    assert.ok(looked.length >= 1 && looked.every(c => c.query.workspace_id && c.query.search === 'mia.wong@example.com'), 'searched by the email, per workspace');
+    w.people = [person('gu-zoe1', 'zoe.ng@example.com'), person('gu-zoe2', 'zoe.ng@example.com')];
+    assert.ok(!(await memberOf('zoe.ng@example.com')), 'two people with one email: neither');
+    w.people = [person('gu-noemail', undefined)];
+    assert.ok(!(await memberOf('noemail@example.com')), 'a row with no email is never anyone');
   } finally {
-    mock.state.searchLiteral = false;
+    w.people = saved;
   }
 });

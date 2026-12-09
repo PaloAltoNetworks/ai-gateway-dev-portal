@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-2-1">
+<div class="when"><a href="#v1-2-1">1.2.1</a><span>9 December 2026</span></div>
+<div class="notes">
+<p>The portal finds each person by their exact email among the workspace's directory-synced members.</p>
+<ul><li><strong>One exact match.</strong> When someone signs in, the portal looks up their email in the members synced from your directory into the workspace, and takes the one row whose email is exactly theirs. It no longer needs an MCP server in the workspace, or the wildcard checks that went with it.</li><li><strong>A shorter list of calls.</strong> The MCP people list is off the user portal's allowlist; the members list takes its place, still with the View Only role.</li><li>A workspace with no synced members shows no keys until directory sync maps a group to it. Until then, add people by hand in setup's People step.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-2-0">
 <div class="when"><a href="#v1-2-0">1.2.0</a><span>9 December 2026</span></div>
 <div class="notes">
