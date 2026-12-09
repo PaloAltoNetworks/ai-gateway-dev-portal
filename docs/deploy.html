@@ -150,7 +150,7 @@ sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="
 kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>The autoscaler needs the metrics server: <code>kubectl top pods -n ai-user-portal</code> should print usage.</p>
 <h3>Limits</h3>
-<p>Each replica calls Strata Cloud Manager on its own and caches results for up to a minute, so more replicas mean more calls. If Strata Cloud Manager rate-limits them, developers see "Could not load your data" and the log shows <code>-&gt; 429</code>. Lower the maximum replicas.</p>
+<p>Each replica calls Strata Cloud Manager on its own and caches results for up to a minute, so more replicas mean more calls. If Strata Cloud Manager rate-limits them, developers see "Strata Cloud Manager did not answer." and the log shows <code>-&gt; 429</code>. Lower the maximum replicas.</p>
 <h3>Rotate a secret</h3>
 <ol>
   <li>Create the new secret in Strata Cloud Manager or your identity provider.</li>

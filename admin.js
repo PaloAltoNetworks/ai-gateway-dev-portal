@@ -19,11 +19,12 @@ import {
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
+import appCss from './public/app.css' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 import consoleJsx from './public/console.jsx' with { type: 'text' };
 
 export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
-const withShared = html => html.replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
+const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
 const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title></head><body style="font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#0B0B0D;background:#FAFAFA">${body}</body></html>`;
@@ -66,7 +67,9 @@ const digest = s => crypto.createHash('sha256').update(String(s)).digest();
 const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && crypto.timingSafeEqual(digest(a), digest(b));
 
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin' } = {}) {
+// reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
+// again and again; the installed console never does.
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -454,7 +457,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // admin's browser used it. A tab that already has a session keeps it.
     if (route === 'POST /api/session') {
       if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED });
-      launchCode = null;
+      if (!reuseLaunchCode) launchCode = null;
       const session = newSecret();
       sessions.add(digest(session).toString('base64'));
       return json(res, 200, { ok: true, session });

@@ -3,51 +3,98 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>Admin console · AI User Portal</title>
+<title>Admin console</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233451E0'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M8 15.5a8 8 0 0 1 16 0V27h-3.2a4.8 4.8 0 0 0-9.6 0H8ZM16 13a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4Z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- The loading screen: plain HTML and CSS in #root, painted before any script loads. React replaces it. -->
+<style>/* @app-css */</style>
+<!-- Deploy and Settings only. Tokens only, no raw colours. -->
 <style>
-  html, body { margin: 0; background: #FAFAFA; }
-  @media (prefers-color-scheme: dark) { html, body { background: #0B0B0D; } }
-  .sk { --sk-bg:#FAFAFA; --sk-panel:#FFFFFF; --sk-line:#E7E7EA; --sk-block:#F0F0F2; --sk-mark:#3451E0; --sk-ink:#0B0B0D;
-        position: fixed; inset: 0; display: grid; grid-template-rows: 56px 1fr; background: var(--sk-bg); }
-  @media (prefers-color-scheme: dark) { .sk { --sk-bg:#0B0B0D; --sk-panel:#141417; --sk-line:#26262B; --sk-block:#1C1C20; --sk-mark:#7C94FF; --sk-ink:#EDEDF0; } }
-  .sk-head { background: var(--sk-panel); border-bottom: 1px solid var(--sk-line); display: flex; align-items: center; gap: 10px; padding: 0 24px; }
-  .sk-mark { width: 22px; height: 22px; color: var(--sk-mark); flex: none; }
-  .sk-name { font: 600 15px/1 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: -0.01em; color: var(--sk-ink); white-space: nowrap; }
-  .sk-main { width: 100%; max-width: 880px; margin: 0 auto; padding: 48px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
-  .sk b { display: block; border-radius: 6px; background: var(--sk-block); animation: sk 1.6s ease-in-out infinite alternate; }
-  @keyframes sk { to { opacity: .55; } }
-  @media (prefers-reduced-motion: reduce) { .sk b { animation: none; } }
-  @media (max-width: 767px) { .sk-main { padding: 24px 16px; } .sk-head { padding: 0 16px; } .sk-name { display: none; } }
+  /* One 880px column (.page.column), and the bar lines up with it (ConsoleBar column) */
+  .console .seg { margin-bottom: var(--space-6); }
+
+  /* Try it on this machine */
+  .local { margin-bottom: var(--space-6); }
+  .local-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
+  .local-at.status { white-space: normal; min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
+  .local-at a { color: var(--ink); font-weight: var(--weight-medium); }
+  .local-actions { display: flex; gap: var(--space-2); }
+  .local-more { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .local-more > .alert { align-self: stretch; }
+  .gap-below { margin-bottom: var(--space-6); }
+
+  /* Under the steps: indented to the step text (28px circle plus the 16px gap) */
+  .guide { margin-top: var(--space-6); padding-left: 44px; }
+  .rule { height: 1px; margin: var(--space-8) 0 0; border: 0; background: var(--line); }
+  .console .section { margin-top: var(--space-7); }
+  .section-foot { margin-top: var(--space-5); }
+
+  /* Deploy check */
+  .dcheck { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: var(--space-3); }
+  .dcheck-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .dcheck-list li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .dcheck-list svg { flex: none; margin-top: 2px; }
+  .dcheck-list .pass svg { color: var(--success); }
+  .dcheck-list .fail svg { color: var(--danger); }
+  .dcheck-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+  .dcheck-detail { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+  /* Scale */
+  .scale-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .scale-grid .card-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .nums { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .scale-files { margin-top: var(--space-4); }
+
+  /* Settings */
+  .saved-in { margin-top: var(--space-6); font-size: 13px; line-height: 18px; color: var(--muted); }
+  .saved-in + .term-group { margin-top: var(--space-4); }
+
+  /* Boot skeleton */
+  .boot-nav { display: flex; gap: var(--space-1); }
+  .boot-nav > span { display: flex; align-items: center; height: 36px; padding: 0 var(--space-3); }
+  .boot-seg { width: 306px; height: 38px; margin-bottom: var(--space-6); border-radius: var(--radius-md); }
+  .boot-steps .step-main .sk:first-child { margin-top: 5px; }
+  .boot-steps .step-main .sk + .sk { margin-top: var(--space-4); }
+
+  @media (max-width: 759px) {
+    .guide { padding-left: 40px; }
+    .rule { margin-top: var(--space-7); }
+    .scale-grid { grid-template-columns: minmax(0, 1fr); }
+    .local-row { flex-direction: column; align-items: stretch; }
+    .local-actions .btn { flex: 1; height: 40px; }
+    .boot-seg { width: 100%; }
+  }
 </style>
 </head>
 <body>
+<!-- The loading screen: plain HTML on the kit's classes, painted before any script loads. BootSkeleton
+     renders this same markup until the console's first answer arrives. -->
 <div id="root">
-  <div class="sk" aria-busy="true" aria-label="Loading">
-    <div class="sk-head"><svg class="sk-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk-name">AI User Portal</span></div>
-    <div class="sk-main">
-      <b style="height:28px;width:160px"></b><b style="height:12px;width:300px;max-width:80%"></b>
-      <b style="height:38px;width:300px;margin-top:18px"></b>
-      <b style="height:16px;width:220px;margin-top:22px"></b><b style="height:150px"></b>
-      <b style="height:16px;width:180px;margin-top:14px"></b><b style="height:90px"></b>
-    </div>
-  </div>
+  <header class="topbar column"><div class="wrap">
+    <span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span>
+    <div class="topbar-main"></div>
+    <div class="topbar-right"><div class="boot-nav" aria-hidden="true"><span><span class="sk" style="width:48px;height:12px"></span></span><span><span class="sk" style="width:56px;height:12px"></span></span></div></div>
+  </div></header>
+  <main class="page wrap column console" aria-busy="true" aria-label="Loading">
+    <div class="page-header"><div class="page-header-text">
+      <span class="sk sk-h1" style="width:120px"></span>
+      <span class="sk sk-desc" style="width:300px"></span>
+    </div></div>
+    <span class="sk boot-seg"></span>
+    <ol class="steps boot-steps">
+      <li class="step"><span class="step-num">1</span><div class="step-main"><span class="sk" style="width:220px;height:16px"></span><span class="sk" style="height:150px"></span></div></li>
+      <li class="step"><span class="step-num">2</span><div class="step-main"><span class="sk" style="width:180px;height:16px"></span><span class="sk" style="height:56px"></span></div></li>
+    </ol>
+  </main>
 </div>
 
-<!-- Every CDN file is pinned with Subresource Integrity: these pages run with the console's authority.
-     To change a version, update the hash too (sha384 of the npm package file). The console draws no
-     charts, so it skips Recharts. They sit after #root so the loading screen paints while they download. -->
+<!-- Only React is loaded from the CDN, pinned with Subresource Integrity: these pages run with the console's
+     authority. To change a version, update the hash too (sha384 of the npm package file). They sit after
+     #root so the loading screen paints while they download. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
 
 <!-- The admin console after setup: Deploy and Settings. admin.js inlines public/shared.jsx and
      public/console.jsx at the markers below and compiles the JSX once at startup. -->
@@ -58,8 +105,6 @@
 /* The admin console runs on this computer (127.0.0.1, session token from the terminal link), so there is
    no sign-in. Deploy generates the user portal's files from the saved setup; Settings shows that setup
    and links back into it. Workspaces, keys and members stay in Strata Cloud Manager. */
-
-const { InputNumber, Input, Switch } = antd;
 
 // Downloads hold the real values; only the on-screen preview is masked.
 const download = (name, content) => {
@@ -84,34 +129,63 @@ const useDebounced = (value, ms) => {
   return v;
 };
 
+/* Like useApi, but a new path with the same keep key holds the old data while it loads, so changing the
+   replicas does not blank the steps (and move the page) on every step. A late answer to an old path is dropped. */
+const useFiles = (path, keep) => {
+  const [state, setState] = useState({});
+  const last = useRef(keep);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState(s => (last.current === keep ? { data: s.data } : {}));
+    last.current = keep;
+    api(path).then(data => live && setState({ data }), error => live && setState({ error }));
+    return () => { live = false; };
+  }, [path, tick]);
+  return { ...state, reload: () => setTick(t => t + 1) };
+};
+
 /* A generated file: Copy and Download use the real content; the preview masks secrets until shown. */
 const FileBlock = ({ file, secrets }) => {
   const [show, setShow] = useState(false);
   const masked = useMemo(() => maskSecrets(file.content, secrets), [file.content, secrets]);
   const hasMasked = masked !== file.content;
   return (
-    <CodeBlock label={file.name} copyText={file.content} maxHeight={420} wrap={false} actions={<>
-      {hasMasked && <Tooltip title={show ? 'Hide secrets' : 'Show secrets'}><Button size="small" type="text" aria-label={show ? 'Hide secrets' : 'Show secrets'}
-        icon={show ? <icons.EyeInvisibleOutlined /> : <icons.EyeOutlined />} style={{ color: C.muted }} onClick={() => setShow(s => !s)} /></Tooltip>}
-      <Tooltip title="Download"><Button size="small" type="text" aria-label="Download" icon={<icons.DownloadOutlined />}
-        style={{ color: C.muted }} onClick={() => download(file.name, file.content)} /></Tooltip>
-    </>}>{show ? file.content : masked}</CodeBlock>
+    <CodeBlock name={file.name} code={show ? file.content : masked} copyText={file.content} maxHeight={420} actions={<>
+      {hasMasked && <IconButton label={show ? 'Hide secrets' : 'Show secrets'} icon={show ? 'eye-off' : 'eye'} onClick={() => setShow(s => !s)} />}
+      <IconButton label="Download" icon="download" onClick={() => download(file.name, file.content)} />
+    </>} />
   );
 };
 
-// One command: "Terminal" when it is the step's only one, else its own label.
+/* A long command on several lines, as a person would type it: a line break (with a \ before it) goes before
+   an option or a && once the line is long, so each part of a chain starts its own line. The result runs the
+   same, and Copy takes it as shown. What is still too long scrolls sideways, as on the site. */
+const shellLines = (cmd, width = 76) => {
+  if (cmd.length <= width || cmd.includes('\n')) return cmd;
+  const lines = [];
+  let cur = '';
+  for (const part of cmd.split(/ (?=--?[A-Za-z]|&& )/)) {
+    if (cur && (part.startsWith('&& ') || (cur.length + 1 + part.length > width && cur.trim().length > 24))) { lines.push(cur); cur = `  ${part}`; }
+    else cur = cur ? `${cur} ${part}` : part;
+  }
+  lines.push(cur);
+  return lines.join(' \\\n');
+};
+
+// One command, one terminal. Several: each with its label.
 const Commands = ({ commands }) => commands.map((c, i) =>
-  <CodeBlock key={i} label={commands.length > 1 ? c.label : 'Terminal'} mono={commands.length === 1}>{c.command}</CodeBlock>);
+  <Terminal key={i} nowrap label={commands.length > 1 ? c.label : undefined}>{shellLines(c.command)}</Terminal>);
 
 /* ── Deploy ─────────────────────────────────────────────────────────────── */
-const svgIcon = d => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"
-  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block' }}>{d}</svg>;
 const TARGETS = [
-  { value: 'docker', label: 'Docker', icon: svgIcon(<><path d="M3 12h15.5c.7-1 1-2 1-3" /><path d="M3 12c0 4 3 7 8 7 5.5 0 8.5-3 9.5-7" />
-    <rect x="5" y="8.5" width="3" height="3" /><rect x="8.5" y="8.5" width="3" height="3" /><rect x="12" y="8.5" width="3" height="3" /><rect x="8.5" y="5" width="3" height="3" /></>) },
-  { value: 'kubernetes', label: 'Kubernetes', icon: svgIcon(<><path d="M12 2.8 19.8 6.6 21.7 15 16.3 21.7H7.7L2.3 15 4.2 6.6Z" /><circle cx="12" cy="12.5" r="2.6" /></>) },
-  { value: 'linux', label: 'Linux', icon: svgIcon(<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m7.5 10 3 2.5-3 2.5M12.5 15h4" /></>) },
+  { value: 'docker', label: 'Docker', icon: 'docker' },
+  { value: 'kubernetes', label: 'Kubernetes', icon: 'kubernetes' },
+  { value: 'linux', label: 'Linux', icon: 'linux' },
 ];
+const isTarget = t => TARGETS.some(x => x.value === t);
+const savedTarget = () => { try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : 'docker'; } catch { return 'docker'; } };
+const saveTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} };
 
 /* The last step on every target: the console checks the deployed portal from this computer. */
 const DeployCheck = ({ me }) => {
@@ -127,33 +201,28 @@ const DeployCheck = ({ me }) => {
     setRes(r);
   };
   return (
-    <>
-      <Space.Compact style={{ width: '100%' }}>
-        <Input value={url} onChange={e => { setUrl(e.target.value); setRes(null); }} onPressEnter={run}
-          placeholder="https://portal.example.com" spellCheck={false} aria-label="User portal address" />
+    <div className="dcheck">
+      <InputGroup>
+        <Input value={url} onChange={v => { setUrl(v); setRes(null); }} onEnter={run} inputMode="url"
+          placeholder="https://portal.example.com" aria-label="User portal address" />
         <Button onClick={run} loading={busy}>Check</Button>
-      </Space.Compact>
-      {!res && last && (
-        <Text style={{ fontSize: 12, color: C.muted }}>
-          {last.ok ? 'Passed' : 'Failed'} on {dayjs(last.at).format('MMM D [at] HH:mm')}.
-        </Text>
-      )}
-      {res && !res.checks && <Notice tone="error">{res.error}</Notice>}
+      </InputGroup>
+      {!res && last && <div className="hint">{last.ok ? 'Passed' : 'Failed'} on {fmtDate(last.at, 'datetime')}.</div>}
+      {res && !res.checks && <Alert tone="danger">{res.error}</Alert>}
       {res?.checks && (
-        <Flex vertical gap={8}>
+        <ul className="dcheck-list" aria-label="Checks">
           {res.checks.map((c, i) => (
-            <Flex key={i} gap={8} align="flex-start">
-              {c.ok ? <icons.CheckCircleOutlined style={{ color: C.success, fontSize: 16, marginTop: 2, flex: 'none' }} />
-                : <icons.CloseCircleOutlined style={{ color: C.danger, fontSize: 16, marginTop: 2, flex: 'none' }} />}
-              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                <span style={{ color: C.ink, fontWeight: 500 }}>{c.name}</span>
-                {!c.ok && c.detail && <div style={{ fontSize: 13, color: C.ink2, marginTop: 2 }}>{c.detail}</div>}
+            <li key={i} className={c.ok ? 'pass' : 'fail'}>
+              <Icon name={c.ok ? 'check-circle' : 'x-circle'} />
+              <div>
+                <div className="dcheck-name"><span className="sr-only">{c.ok ? 'Passed' : 'Failed'}: </span>{c.name}</div>
+                {!c.ok && c.detail && <div className="dcheck-detail">{c.detail}</div>}
               </div>
-            </Flex>
+            </li>
           ))}
-        </Flex>
+        </ul>
       )}
-    </>
+    </div>
   );
 };
 
@@ -161,7 +230,7 @@ const deploySteps = (target, g, ctx) => {
   const host = hostOf(g.publicUrl);
   const files = g.files.map(f => <FileBlock key={f.name} file={f} secrets={ctx.secrets} />);
   const commands = <Commands commands={g.commands} />;
-  const redirect = g.redirectUri && <><Text style={{ color: C.ink2 }}>Your SSO app must allow this redirect URI:</Text><KeyPill value={g.redirectUri} /></>;
+  const redirect = g.redirectUri && <><p>Your SSO app must allow this redirect URI:</p><CopyField value={g.redirectUri} aria-label="Redirect URI" /></>;
   const check = { title: 'Check the deployment', body: <DeployCheck me={ctx.me} /> };
   if (target === 'docker') return [
     { title: 'Save portal.env on the host', text: 'It holds secrets. Keep it readable only by you.', body: files },
@@ -201,33 +270,33 @@ const useLocalPortal = () => {
 
 const LocalPanel = ({ local, doc }) => {
   const { state, busy, error, stop } = local;
-  if (error) return <Notice tone="error">{error}</Notice>;
+  if (error) return <Alert tone="danger" className="gap-below">{error}</Alert>;
   if (!state?.running) return null;
   return (
-    <div style={{ border: `1px solid ${C.line}`, background: C.surface, borderRadius: 14, padding: '16px 20px' }}>
-      <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-        <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-          <StatusTag status="active" />
-          <Text style={{ color: C.ink2 }}>Running at <a href={state.url} target="_blank" rel="noopener noreferrer">{state.url}</a></Text>
-        </Flex>
-        <Flex gap={8}>
-          <Button type="primary" href={state.url} target="_blank">Open</Button>
+    <Card className="local" aria-label="Running on this machine">
+      <div className="local-row">
+        <span className="status status-success local-at">
+          <span className="status-dot" aria-hidden="true" />
+          <span>Running at <a href={state.url} target="_blank" rel="noopener noreferrer">{state.url}</a></span>
+        </span>
+        <div className="local-actions">
+          <Button variant="primary" href={state.url} target="_blank" iconRight="external">Open</Button>
           <Button onClick={stop} loading={busy}>Stop</Button>
-        </Flex>
-      </Flex>
-      <Flex vertical gap={8} style={{ marginTop: 12 }}>
-        <Text style={{ color: C.ink2 }}>To sign in, add this redirect URI to your SSO app while you test:</Text>
-        <KeyPill value={state.redirectUri} />
-        {state.stale && <Notice tone="warning">Settings changed since it started. Stop and start it again.</Notice>}
-        <div><GuideLink href={doc('deploy.html#try-locally')} /></div>
-      </Flex>
-    </div>
+        </div>
+      </div>
+      <div className="local-more">
+        <p>To sign in, add this redirect URI to your SSO app while you test:</p>
+        <CopyField value={state.redirectUri} aria-label="Redirect URI" />
+        {state.stale && <Alert tone="warning">Settings changed since it started. Stop and start it again.</Alert>}
+        <ArrowLink external href={doc('deploy.html#try-locally')}>Read the guide</ArrowLink>
+      </div>
+    </Card>
   );
 };
 
-/* Scale: replicas and autoscaling on Kubernetes; more hosts behind a load balancer elsewhere. */
-const ScaleSection = ({ target, replicas, setReplicas, doc }) => {
-  const mobile = useIsMobile();
+/* Scale: replicas and autoscaling, on Kubernetes only. Elsewhere scaling is more hosts behind a load
+   balancer, which the target's guide covers. */
+const ScaleSection = ({ replicas, setReplicas, doc }) => {
   const [auto, setAuto] = useState(false);
   const [opts, setOpts] = useState({ min: 2, max: 6, cpu: 70 });
   const d = useDebounced(opts, 400);
@@ -237,149 +306,119 @@ const ScaleSection = ({ target, replicas, setReplicas, doc }) => {
     if (k === 'max' && n.min > v) n.min = v;
     return n;
   }); };
-  const k8s = target === 'kubernetes';
   return (
-    <section>
-      <h2 style={{ margin: 0, fontSize: 20, lineHeight: '28px', fontWeight: 600, color: C.ink, letterSpacing: '-0.02em' }}>Scale</h2>
-      {!k8s && <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: '24px', color: C.ink2 }}>
-        Run the same files on more hosts behind a load balancer that checks /healthz.
-      </p>}
-      {k8s && (
-        <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 16, marginTop: 20 }}>
-          <Card bordered styles={{ body: { padding: '18px 20px' } }}>
-            <Flex vertical gap={12}>
-              <h3 style={{ margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, color: C.ink }}>Replicas</h3>
-              <InputNumber min={1} max={50} precision={0} value={replicas} onChange={v => v && setReplicas(v)} style={{ width: 100 }} aria-label="Replicas" />
-              <Text style={{ fontSize: 12, color: C.muted }}>Updates portal.yaml. Two keep it up while a node restarts.</Text>
-            </Flex>
-          </Card>
-          <Card bordered styles={{ body: { padding: '18px 20px' } }}>
-            <Flex vertical gap={12}>
-              <h3 style={{ margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, color: C.ink }}>Autoscaling</h3>
-              <Flex align="center" gap={10}>
-                <Switch checked={auto} onChange={setAuto} aria-label="Autoscaling" />
-                <Text style={{ color: C.ink }}>{auto ? `${opts.min} to ${opts.max} replicas at ${opts.cpu}% CPU` : 'Off'}</Text>
-              </Flex>
-              {auto && <Flex gap={8} wrap="wrap">
-                <InputNumber min={1} max={50} precision={0} value={opts.min} onChange={set('min')} addonBefore="Min" style={{ width: 120 }} />
-                <InputNumber min={1} max={50} precision={0} value={opts.max} onChange={set('max')} addonBefore="Max" style={{ width: 120 }} />
-                <InputNumber min={10} max={95} precision={0} value={opts.cpu} onChange={set('cpu')} addonBefore="CPU" addonAfter="%" style={{ width: 150 }} />
-              </Flex>}
-              <Text style={{ fontSize: 12, color: C.muted }}>Needs the Kubernetes metrics server.</Text>
-            </Flex>
-          </Card>
-        </div>
-      )}
-      {k8s && auto && <AutoscaleFiles opts={d} />}
-      <div style={{ marginTop: 16 }}><GuideLink href={doc('deploy.html#scale')} /></div>
-    </section>
+    <Section title="Scale">
+      <div className="scale-grid">
+        <Card title="Replicas">
+          <NumberInput min={1} max={50} value={replicas} onChange={setReplicas} aria-label="Replicas" />
+          <div className="hint">Updates portal.yaml. Two keep it up while a node restarts.</div>
+        </Card>
+        <Card title="Autoscaling">
+          <Switch checked={auto} onChange={setAuto} aria-label="Autoscaling"
+            label={auto ? `${opts.min} to ${opts.max} replicas at ${opts.cpu}% CPU` : 'Off'} />
+          {auto && (
+            <div className="nums">
+              <NumberInput min={1} max={50} value={opts.min} onChange={set('min')} prefix="Min" aria-label="Minimum replicas" />
+              <NumberInput min={1} max={50} value={opts.max} onChange={set('max')} prefix="Max" aria-label="Maximum replicas" />
+              <NumberInput min={10} max={95} value={opts.cpu} onChange={set('cpu')} prefix="CPU" suffix="%" aria-label="Target CPU" />
+            </div>
+          )}
+          <div className="hint">Needs the Kubernetes metrics server.</div>
+        </Card>
+      </div>
+      {auto && <AutoscaleFiles opts={d} />}
+      <div className="section-foot"><ArrowLink external href={doc('deploy.html#scale')}>Read the guide</ArrowLink></div>
+    </Section>
   );
 };
 
 const AutoscaleFiles = ({ opts }) => {
-  const gen = useApi(`/api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`);
+  const gen = useFiles(`/api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`, 'scale');
   return (
-    <Flex vertical gap={10} style={{ marginTop: 16 }}>
-      <Loaded state={gen} rows={4}>{g => <>
+    <div className="stack tight scale-files">
+      <Loaded state={gen} what="the autoscaling files" skeleton={<SkeletonLines rows={4} />}>{g => <>
         {g.files.map(f => <FileBlock key={f.name} file={f} secrets={[]} />)}
         <Commands commands={g.commands} />
       </>}</Loaded>
-    </Flex>
+    </div>
   );
 };
 
-const DeployPage = ({ me, doc }) => {
-  const mobile = useIsMobile();
-  const [target, setTargetState] = useState(() => {
-    try { const t = localStorage.getItem('deploy-target'); return TARGETS.some(x => x.value === t) ? t : 'docker'; } catch { return 'docker'; }
-  });
-  const setTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} setTargetState(t); };
+// The target is the sub-route (#deploy/kubernetes); without one, the last target chosen in this browser.
+// A new sub-route keeps focus on the control and the scroll where it is.
+const DeployPage = ({ me, doc, sub, go }) => {
+  const phone = usePhone();
+  const target = isTarget(sub) ? sub : savedTarget();
+  useEffect(() => { if (isTarget(sub)) saveTarget(sub); }, [sub]);
+  const choose = t => { saveTarget(t); go('deploy', t); };
   const [replicas, setReplicas] = useState(2);
   const r = useDebounced(replicas, 400);
-  const gen = useApi(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`);
+  const gen = useFiles(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
   const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
   const local = useLocalPortal();
 
   return (
-    <Flex vertical gap={28}>
+    <>
       <PageHeader title="Deploy" description="Run the user portal on your infrastructure."
-        extra={!local.state?.running && local.state && <Button onClick={local.start} loading={local.busy}>Try it on this machine</Button>} />
+        actions={local.state && !local.state.running && <Button onClick={local.start} loading={local.busy}>Try it on this machine</Button>} />
       <LocalPanel local={local} doc={doc} />
-      <Segmented value={target} onChange={setTarget} style={{ alignSelf: 'flex-start', maxWidth: '100%' }} block={mobile}
-        options={TARGETS.map(t => ({ value: t.value, label: <Flex align="center" gap={8} style={{ padding: mobile ? 0 : '0 6px' }}>{t.icon}{t.label}</Flex> }))} />
-      <Loaded state={gen} rows={6}>{g => (
-        <Flex vertical gap={20}>
-          <StepList items={deploySteps(target, g, { secrets, me })} />
-          <div style={{ paddingLeft: mobile ? 40 : 44 }}><GuideLink href={doc(`deploy.html#${target}`)} /></div>
-        </Flex>
+      <Segmented aria-label="Target" value={target} onChange={choose} block={phone}
+        options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
+      <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
+        <>
+          <Steps items={deploySteps(target, g, { secrets, me })} />
+          <div className="guide"><ArrowLink external href={doc(`deploy.html#${target}`)}>Read the guide</ArrowLink></div>
+        </>
       )}</Loaded>
-      <div style={{ height: 1, background: C.line, margin: '4px 0' }} />
-      <ScaleSection target={target} replicas={replicas} setReplicas={setReplicas} doc={doc} />
-    </Flex>
+      {target === 'kubernetes' && <><hr className="rule" /><ScaleSection replicas={replicas} setReplicas={setReplicas} doc={doc} /></>}
+    </>
   );
 };
 
 /* ── Settings ───────────────────────────────────────────────────────────── */
 const SettingsPage = ({ me, setupInfo }) => (
-  <Flex vertical gap={28}>
+  <>
     <PageHeader title="Settings" description="Your setup answers. Redeploy the user portal after a change." />
-    <Loaded state={setupInfo} rows={8}>{s => (
-      <Flex vertical gap={16}>
-        {me.workspacesError && <Notice tone="warning">Could not list workspaces: {me.workspacesError}</Notice>}
+    <Loaded state={setupInfo} what="your setup" skeleton={<SkeletonLines rows={8} />}>{s => (
+      <>
+        {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
         <SetupSummary setup={s} workspaces={me.workspaces} edit={step => ({ href: `/setup#${step}` })} />
-        <div style={{ fontSize: 12, lineHeight: '18px', color: C.muted }}>
-          Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>. To start the console again, run <Code>{me.startCommand}</Code>.
-        </div>
-      </Flex>
+        <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
+        <Terminal label="To start the console again">{me.startCommand}</Terminal>
+      </>
     )}</Loaded>
-  </Flex>
+  </>
 );
 
 /* ── App ────────────────────────────────────────────────────────────────── */
-const NAV = [{ key: 'deploy', label: 'Deploy' }, { key: 'settings', label: 'Settings' }];
-const PAGES = { deploy: DeployPage, settings: SettingsPage };
-const pageFromHash = () => { const h = window.location.hash.slice(1); return PAGES[h] ? h : null; };
-
-const Column = ({ children }) => {
-  const mobile = useIsMobile();
-  return <main style={{ maxWidth: 880, margin: '0 auto', padding: mobile ? '24px 16px 56px' : '48px 32px 80px', boxSizing: 'border-box' }}>{children}</main>;
-};
+const PAGES = { deploy: 'Deploy', settings: 'Settings' };
+const NAV = [{ key: 'deploy', label: 'Deploy', href: '#deploy' }, { key: 'settings', label: 'Settings', href: '#settings' }];
 
 function App() {
   const { me, error, reload } = useMe('/api/admin/me');
   const setupInfo = useApi('/api/setup');
-  const [active, setActive] = useState(() => pageFromHash() || 'deploy');
-  useEffect(() => {
-    const onHash = () => setActive(pageFromHash() || 'deploy');
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-  const navigate = key => { window.location.hash = key; setActive(key); window.scrollTo(0, 0); };
+  const [page, sub, go] = useHashRoute(Object.keys(PAGES), 'deploy');
+  useEffect(() => { document.title = `${PAGES[page]} · Admin console`; }, [page]);
   // The page is served only after setup, but setup can be reopened in another tab; send the admin back to it.
-  useEffect(() => { if (error === 'Finish setup first') window.location.href = '/setup'; }, [error]);
+  const unfinished = error === 'Finish setup first';
+  useEffect(() => { if (unfinished) window.location.href = '/setup'; }, [unfinished]);
   const doc = path => docUrl(setupInfo.data?.docsBase, path);
 
-  const header = (
-    <ConsoleHeader>
-      <Menu className="aiup-nav" mode="horizontal" selectedKeys={[active]} onClick={({ key }) => navigate(key)} disabledOverflow
-        items={NAV.map(n => ({ key: n.key, label: n.label }))}
-        style={{ flex: 1, minWidth: 0, borderBottom: 'none', background: 'transparent', alignSelf: 'stretch', lineHeight: '54px' }} />
-    </ConsoleHeader>
-  );
-  let body;
-  if (me === null) body = <NoAccess />;
-  else if (error) body = <LoadError message={error} onRetry={reload} />;
-  else if (me === undefined) body = <>{header}<Column><Flex vertical gap={14} aria-busy="true" aria-label="Loading">
-    <Sk h={28} w={160} /><Sk w={300} style={{ maxWidth: '80%' }} /><Sk h={38} w={300} style={{ marginTop: 18 }} />
-    <Sk h={16} w={220} style={{ marginTop: 22 }} /><Sk h={150} /><Sk h={16} w={180} style={{ marginTop: 14 }} /><Sk h={90} />
-  </Flex></Column></>;
-  else {
-    const Page = PAGES[active] || DeployPage;
-    body = <>{header}<Column><Page key={active} me={me} doc={doc} setupInfo={setupInfo} /></Column></>;
+  if (me === null) return <NoAccess />;
+  if (error && !unfinished) {
+    return <Doorway title="Could not load the admin console" actions={<Button onClick={reload}>Try again</Button>}>{error}</Doorway>;
   }
-  return <AppRoot>{body}</AppRoot>;
+  if (me === undefined || unfinished) return <BootSkeleton />;
+  return (
+    <>
+      <ConsoleBar label="Admin console" nav={NAV} active={page} column />
+      <main id="main" className="page wrap column console">
+        {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} /> : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
+      </main>
+    </>
+  );
 }
 
-sessionReady.then(() => ReactDOM.createRoot(document.getElementById('root')).render(<App />));
+sessionReady.then(() => mount(<App />));
 </script>
 </body></html>

@@ -1,188 +1,86 @@
-// Shared UI: theme, formatting, the API helper, building blocks and the page shell.
-// The servers inline this file into each page. Keep it free of anything page-specific.
-const { useState, useEffect, useCallback, useMemo } = React;
-const {
-  Alert, Avatar, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Empty, Flex, Grid,
-  Layout, Menu, Result, Row, Segmented, Space, Table, Tag, Tooltip, Typography, App: AntApp, message, theme,
-} = antd;
-const { Text } = Typography;
-// Only the user portal loads Recharts; the console pages draw no chart.
-const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip: RTooltip, ResponsiveContainer } = window.Recharts || {};
-
+// Shared UI for every app page: formatting, the API helper and a small component kit. The styles are in
+// app.css, which the servers inline into each page head. The servers inline this file into each page's
+// script. Keep it free of anything page-specific.
 const PRODUCT = 'AI User Portal';
+const { useState, useEffect, useCallback, useMemo, useRef, useId, useLayoutEffect } = React;
 
-/* ── Design system ──────────────────────────────────────────────────────── */
-// One palette for both apps. antd gets the hex values (it derives hover and active shades from them);
-// inline styles use the CSS variables in C, so they follow the light or dark scheme without a re-render.
-const AIUP = {
-  fontSans: '"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  fontMono: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace',
-  light: {
-    bg: '#FAFAFA', surface: '#FFFFFF', raised: '#F4F4F5', line: '#E7E7EA', line2: '#D4D4D8',
-    ink: '#0B0B0D', ink2: '#52525B', muted: '#6B6B74',
-    accent: '#3451E0', accentHover: '#2A44C4', accentInk: '#FFFFFF', accentSoft: '#EEF1FE',
-    success: '#18794A', warning: '#A15C00', danger: '#C2362B',
-    successSoft: '#EAF6EF', warningSoft: '#FFF5E0', dangerSoft: '#FDEEEC',
-  },
-  dark: {
-    bg: '#0B0B0D', surface: '#141417', raised: '#1C1C20', line: '#26262B', line2: '#34343A',
-    ink: '#EDEDF0', ink2: '#B4B4BC', muted: '#8B8B94',
-    accent: '#7C94FF', accentHover: '#93A7FF', accentInk: '#0B0B0D', accentSoft: '#1A1F3A',
-    success: '#4ADE80', warning: '#FBBF24', danger: '#F87171',
-    successSoft: '#10241A', warningSoft: '#261D0A', dangerSoft: '#2A1414',
-  },
-};
-const cssVar = k => `--${k.replace(/([A-Z])/g, '-$1').replace(/(\D)(\d)/, '$1-$2').toLowerCase()}`;
-const C = Object.fromEntries(Object.keys(AIUP.light).map(k => [k, `var(${cssVar(k)})`]));
-C.mono = AIUP.fontMono;
-
-const makeTheme = mode => {
-  const c = AIUP[mode];
-  return {
-    algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
-    token: {
-      colorPrimary: c.accent, colorLink: c.accent, colorLinkHover: c.accentHover, colorInfo: c.accent,
-      colorSuccess: c.success, colorWarning: c.warning, colorError: c.danger,
-      colorSuccessBg: c.successSoft, colorWarningBg: c.warningSoft, colorErrorBg: c.dangerSoft,
-      colorSuccessBorder: c.successSoft, colorWarningBorder: c.warningSoft, colorErrorBorder: c.dangerSoft,
-      colorInfoBg: c.accentSoft, colorInfoBorder: c.accentSoft,
-      colorBgLayout: c.bg, colorBgContainer: c.surface, colorBgElevated: c.surface,
-      colorText: c.ink, colorTextHeading: c.ink, colorTextSecondary: c.ink2,
-      colorTextTertiary: c.muted, colorTextDescription: c.muted, colorTextPlaceholder: c.muted,
-      colorBorder: c.line2, colorBorderSecondary: c.line, colorSplit: c.line,
-      colorFillTertiary: c.raised, colorFillQuaternary: c.raised, colorFillAlter: c.raised,
-      controlItemBgHover: c.raised, controlItemBgActive: c.accentSoft, controlOutline: c.accentSoft,
-      fontFamily: AIUP.fontSans, fontFamilyCode: AIUP.fontMono,
-      fontSize: 14, fontSizeSM: 12, fontSizeLG: 16,
-      fontSizeHeading1: 28, fontSizeHeading2: 20, fontSizeHeading3: 16, fontWeightStrong: 600,
-      lineHeight: 20 / 14,
-      borderRadius: 6, borderRadiusSM: 6, borderRadiusLG: 14, borderRadiusXS: 4,
-      controlHeight: 36, controlHeightSM: 28, controlHeightLG: 40,
-      boxShadow: mode === 'dark'
-        ? '0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.6)'
-        : '0 1px 2px rgba(11,11,13,.04), 0 8px 24px -12px rgba(11,11,13,.10)',
-      boxShadowSecondary: mode === 'dark'
-        ? '0 2px 4px rgba(0,0,0,.3), 0 24px 48px -24px rgba(0,0,0,.7)'
-        : '0 2px 4px rgba(11,11,13,.04), 0 24px 48px -24px rgba(11,11,13,.18)',
-      motionDurationMid: '0.16s', motionEaseInOut: 'cubic-bezier(.2,.7,.2,1)',
-      wireframe: false,
-    },
-    components: {
-      Layout: {
-        bodyBg: c.bg, headerBg: c.surface, siderBg: c.surface, lightSiderBg: c.surface,
-        headerHeight: 56, headerPadding: '0 24px', headerColor: c.ink,
-      },
-      Menu: {
-        itemBg: 'transparent', subMenuItemBg: 'transparent',
-        itemColor: c.ink2, itemHoverColor: c.ink, itemHoverBg: c.raised,
-        itemSelectedColor: c.accent, itemSelectedBg: c.raised, itemActiveBg: c.raised,
-        itemHeight: 36, itemBorderRadius: 6, itemMarginInline: 0, itemMarginBlock: 2, itemPaddingInline: 10,
-        iconSize: 16, iconMarginInlineEnd: 10, activeBarBorderWidth: 0,
-        horizontalItemSelectedColor: c.ink, horizontalItemHoverColor: c.ink,
-        horizontalLineHeight: '54px', activeBarHeight: 2,
-      },
-      Card: {
-        headerBg: 'transparent', headerFontSize: 15, headerFontSizeSM: 14, headerHeight: 52,
-        paddingLG: 20, extraColor: c.muted,
-      },
-      Button: {
-        fontWeight: 500, paddingInline: 14, contentFontSize: 14, primaryColor: c.accentInk,
-        primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none',
-        defaultBg: c.surface, defaultColor: c.ink, defaultBorderColor: c.line2,
-        defaultHoverBg: c.surface, defaultHoverColor: c.ink, defaultHoverBorderColor: c.muted,
-      },
-      Input: {
-        paddingInline: 12, hoverBorderColor: c.muted, activeBorderColor: c.accent,
-        activeShadow: `0 0 0 3px ${c.accentSoft}`,
-      },
-      InputNumber: { hoverBorderColor: c.muted, activeBorderColor: c.accent, activeShadow: `0 0 0 3px ${c.accentSoft}` },
-      Select: { optionSelectedBg: c.accentSoft },
-      Table: {
-        headerBg: 'transparent', headerColor: c.muted, headerSplitColor: 'transparent',
-        headerSortActiveBg: c.raised, headerSortHoverBg: c.raised,
-        rowHoverBg: c.raised, borderColor: c.line, footerBg: 'transparent',
-        cellPaddingBlock: 12, cellPaddingInline: 16, cellFontSize: 14,
-      },
-      Segmented: {
-        trackBg: c.raised, trackPadding: 3,
-        itemColor: c.ink2, itemHoverColor: c.ink, itemHoverBg: 'transparent', itemActiveBg: 'transparent',
-        itemSelectedBg: c.surface, itemSelectedColor: c.ink,
-        borderRadius: 10, borderRadiusSM: 7, controlHeight: 38,
-      },
-      Tag: { defaultBg: c.raised, defaultColor: c.ink2 },
-    },
-  };
-};
-const THEMES = { light: makeTheme('light'), dark: makeTheme('dark') };
-
-// The CSS variables behind C, plus base styles. Injected once, so both apps share one source.
-(() => {
-  const vars = c => Object.entries(c).map(([k, v]) => `${cssVar(k)}:${v};`).join('');
-  const css = `
-:root{${vars(AIUP.light)}color-scheme:light}
-@media (prefers-color-scheme: dark){:root{${vars(AIUP.dark)}color-scheme:dark}}
-html,body{margin:0;background:var(--bg);color:var(--ink);font-family:${AIUP.fontSans};-webkit-font-smoothing:antialiased}
-::selection{background:var(--accent-soft)}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
-::-webkit-scrollbar-track{background:transparent}
-.aiup-sk{display:block;border-radius:6px;background:var(--raised);animation:aiup-sk 1.6s ease-in-out infinite alternate}
-@keyframes aiup-sk{to{opacity:.55}}
-@media (prefers-reduced-motion: reduce){.aiup-sk{animation:none}}
-.aiup-card>.ant-card-head .ant-card-head-wrapper{flex-wrap:wrap;row-gap:8px;padding:10px 0}
-.aiup-card>.ant-card-head .ant-card-head-title{white-space:normal;flex:1 1 auto}
-.aiup-card>.ant-card-head .ant-card-extra{margin-inline-start:auto}
-.aiup-card{overflow:hidden}
-.aiup-card>.ant-card-head{border-bottom:none}
-@media (max-width:767px){.aiup-card>.ant-card-head{padding:0 16px}}
-.aiup-link{color:var(--accent);font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-.aiup-link:hover{color:var(--accent-hover)}
-.aiup-link:focus-visible,.aiup-plain:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.aiup-plain{all:unset;cursor:pointer;box-sizing:border-box}
-.aiup-nav.ant-menu-horizontal>.ant-menu-item-selected::after,.aiup-nav.ant-menu-horizontal>.ant-menu-item:hover::after{border-bottom-color:var(--accent)!important}
-.aiup-nav.ant-menu-horizontal>.ant-menu-item:not(.ant-menu-item-selected):hover::after{border-bottom-color:var(--line-2)!important}
-`;
-  const s = document.createElement('style');
-  s.textContent = css;
-  document.head.appendChild(s);
-})();
-
-const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-const useMode = () => {
-  const [dark, setDark] = useState(() => !!darkQuery?.matches);
-  useEffect(() => {
-    if (!darkQuery) return;
-    const on = e => setDark(e.matches);
-    darkQuery.addEventListener('change', on);
-    return () => darkQuery.removeEventListener('change', on);
-  }, []);
-  return dark ? 'dark' : 'light';
-};
-
-// Toasts from plain functions (copy) use the themed instance once the app has mounted.
-let toast = null;
-const ToastBridge = () => { toast = AntApp.useApp().message; return null; };
-const AppRoot = ({ children }) => {
-  const mode = useMode();
-  return <ConfigProvider theme={THEMES[mode]}><AntApp><ToastBridge />{children}</AntApp></ConfigProvider>;
-};
+// The server's loading markup in #root, captured before React replaces it (see BootSkeleton).
+const BOOT_HTML = document.getElementById('root')?.innerHTML || '';
+const cx = (...names) => names.filter(Boolean).join(' ');
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 
 /* ── Formatting ─────────────────────────────────────────────────────────── */
-const fmtUsd = n => `$${n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const fmtNum = n => n.toLocaleString();
-const fmtCompact = n => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const fmtUsd = n => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const fmtNum = n => n.toLocaleString('en-US');
+// Below 1, two decimals, so an axis step of 0.25 does not read as 0.3.
+const fmtCompact = n => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: Math.abs(n) < 1 ? 2 : 1 }).format(n);
+const fmtCount = n => (Math.abs(n) < 10000 ? fmtNum(n) : fmtCompact(n));
 const fmtTrend = (cur, prev) => {
   if (!prev) return null;
   const pct = ((cur - prev) / prev) * 100;
   return `${pct >= 0 ? '+' : '-'}${Math.abs(pct).toFixed(1)}%`;
 };
-const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('');
-const copy = text => navigator.clipboard.writeText(text).then(
-  () => (toast || message).success('Copied'), () => (toast || message).error('Could not copy'));
+const DATE_STYLES = {
+  day: { month: 'short', day: 'numeric' },
+  weekday: { weekday: 'short', month: 'short', day: 'numeric' },
+  date: { month: 'short', day: 'numeric', year: 'numeric' },
+};
+// A date-only string (2026-12-03) is a calendar day, so it is read and printed in UTC and never shifts.
+const fmtDate = (v, style = 'date') => {
+  if (v == null || v === '') return '';
+  const dateOnly = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const d = dateOnly ? new Date(`${v}T00:00:00Z`) : new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  const f = opts => new Intl.DateTimeFormat('en-US', { ...opts, ...(dateOnly && { timeZone: 'UTC' }) }).format(d);
+  if (style === 'datetime') return `${f(DATE_STYLES.day)} at ${f({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+  return f(DATE_STYLES[style] || DATE_STYLES.date);
+};
+const RATE_UNITS = { rps: 'per second', rpm: 'per minute', rph: 'per hour', rpd: 'per day' };
+const fmtRate = rl => (rl ? `${fmtNum(rl.value)} ${RATE_UNITS[rl.unit] || rl.unit}` : '');
+const plural = (n, word, words = `${word}s`) => `${fmtNum(n)} ${n === 1 ? word : words}`;
+// A real name, or null when the identity provider sent none (or sent the email as the name).
+const displayName = user => {
+  const n = typeof user?.name === 'string' ? user.name.trim() : '';
+  return n && n !== user.email && !n.includes('@') ? n : null;
+};
+const initials = user => {
+  const n = displayName(user);
+  if (n) {
+    const w = n.split(/\s+/).filter(Boolean);
+    return (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase();
+  }
+  return (user?.email || '?')[0].toUpperCase();
+};
+// The clipboard API, then the older copy command (it works where the API is missing or refused).
+const copyText = async text => {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const back = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);
+  let ok = false;
+  try { ta.select(); ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  back?.focus?.({ preventScroll: true });
+  return ok;
+};
+// The last n UTC days ending today, oldest first. Days missing from the series count 0.
+const fillDays = (series, n = 30) => {
+  const by = new Map((series || []).map(p => [String(p.date ?? p.timestamp ?? '').slice(0, 10), p]));
+  const now = new Date();
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Array.from({ length: n }, (_, i) => {
+    const date = new Date(today - (n - 1 - i) * 86400000).toISOString().slice(0, 10);
+    const p = by.get(date);
+    return { date, requests: p?.requests || 0, cost: Math.round((p?.cost || 0) * 100) / 100 };
+  });
+};
 
 /* ── API ────────────────────────────────────────────────────────────────── */
-// The user portal only reads, so the helper only GETs. The user portal's session is a cookie; the admin
-// console's pages set window.apiHeaders to send their session token instead (see console.jsx).
+// GET only. Pages whose session is a token set window.apiHeaders to send it; otherwise the cookie goes.
 const api = async path => {
   const r = await fetch(path, { headers: window.apiHeaders?.() || {} });
   if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
@@ -199,297 +97,6 @@ const useApi = path => {
   }, [path]);
   useEffect(() => { setState({}); reload(); }, [reload]);
   return { ...state, reload };
-};
-
-/* ── Primitives ─────────────────────────────────────────────────────────── */
-// The mark: a doorway with a person in it. One colour, from currentColor.
-const Mark = ({ size = 22, style }) => (
-  <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false"
-    style={{ color: C.accent, flex: 'none', display: 'block', ...style }}>
-    <path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    <path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor" />
-  </svg>
-);
-const Brand = ({ name = PRODUCT, size = 22 }) => (
-  <Flex align="center" gap={10} style={{ minWidth: 0 }}>
-    <Mark size={size} />
-    {name && <span style={{ fontSize: 15, fontWeight: 600, color: C.ink, letterSpacing: '-0.01em',
-      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>}
-  </Flex>
-);
-
-// A calm placeholder block. No spinner, no shimmer: a slow fade.
-const Sk = ({ h = 12, w = '100%', style }) => <span className="aiup-sk" style={{ height: h, width: w, ...style }} />;
-const SkLines = ({ rows = 3 }) => (
-  <Flex vertical gap={12} style={{ padding: 20 }} aria-busy="true" aria-label="Loading">
-    {Array.from({ length: rows }, (_, i) => <Sk key={i} h={i ? 12 : 16} w={i ? `${90 - i * 12}%` : '40%'} />)}
-  </Flex>
-);
-
-const Loaded = ({ state, children, rows }) => state.error
-  ? <SectionCard bodyPad={0}><Result status="warning" title="Could not load this"
-      subTitle={state.error.message} extra={<Button onClick={state.reload}>Try again</Button>} /></SectionCard>
-  : state.data === undefined ? <SectionCard bodyPad={0}><SkLines rows={rows} /></SectionCard>
-  : children(state.data);
-
-/* Below md (768px) is "mobile": stacked layouts, smaller paddings. Below lg (992px) the sidebar becomes a drawer. */
-// useBreakpoint is empty on the first render; fall back to the window width so layouts do not flash.
-const useIsMobile = () => !(Grid.useBreakpoint().md ?? window.innerWidth >= 768);
-/* Tablet and up: a table that scrolls sideways inside its card instead of stretching the page.
-   Phones: one stacked card per row, built from the same column definitions. The first column is the
-   card title, a column with key 'actions' sits beside it, and the rest become label/value pairs. */
-const ResponsiveTable = ({ columns, dataSource, rowKey, emptyText }) => {
-  const mobile = useIsMobile();
-  if (!mobile) return <Table dataSource={dataSource} columns={columns} rowKey={rowKey} pagination={false}
-    scroll={{ x: 'max-content' }} locale={emptyText && { emptyText }} />;
-  const cell = (c, r, i) => (c.render ? c.render(r[c.dataIndex], r, i) : r[c.dataIndex]);
-  // No column headers to click on a phone, so apply the default sort up front.
-  const sortCol = columns.find(c => c.sorter && c.defaultSortOrder);
-  const rows = sortCol ? [...dataSource].sort((a, b) =>
-    sortCol.defaultSortOrder === 'descend' ? sortCol.sorter(b, a) : sortCol.sorter(a, b)) : dataSource;
-  if (!rows.length) return <div style={{ padding: 24 }}>{emptyText || <Empty />}</div>;
-  const [head, ...rest] = columns;
-  const actions = rest.find(c => c.key === 'actions');
-  const fields = rest.filter(c => c !== actions);
-  return rows.map((r, i) => (
-    <div key={r[rowKey]} style={{ padding: 16, borderTop: `1px solid ${C.line}` }}>
-      <Flex justify="space-between" align="flex-start" gap={8}>
-        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{cell(head, r, i)}</div>
-        {actions && <div style={{ flex: 'none' }}>{cell(actions, r, i)}</div>}
-      </Flex>
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 16, rowGap: 8, marginTop: 12, alignItems: 'center' }}>
-        {fields.map(c => [c, cell(c, r, i)]).filter(([, v]) => v != null && v !== '').map(([c, v]) => (
-          <React.Fragment key={c.key || c.dataIndex}>
-            <Text style={{ fontSize: 12, color: C.muted }}>{c.title}</Text>
-            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v}</div>
-          </React.Fragment>
-        ))}
-      </div>
-    </div>
-  ));
-};
-
-const PageHeader = ({ title, description, extra }) => {
-  const mobile = useIsMobile();
-  return (
-    <Flex justify="space-between" align="flex-end" gap={16} wrap="wrap">
-      <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-        <h1 style={{ margin: 0, fontSize: mobile ? 24 : 28, lineHeight: mobile ? '30px' : '34px', fontWeight: 600,
-          color: C.ink, letterSpacing: '-0.02em' }}>{title}</h1>
-        {description && <div style={{ fontSize: 15, lineHeight: '24px', color: C.ink2, marginTop: 6 }}>{description}</div>}
-      </div>
-      {extra}
-    </Flex>
-  );
-};
-
-const SectionCard = ({ title, extra, children, style, bodyPad = 0 }) => (
-  <Card className="aiup-card" title={title} extra={extra} bordered style={style}
-    styles={{ body: { padding: bodyPad } }}>{children}</Card>
-);
-
-const StatTile = ({ label, value, trend, sub }) => (
-  <Card bordered styles={{ body: { padding: '16px 18px' } }} style={{ height: '100%' }}>
-    <div style={{ fontSize: 13, color: C.muted }}>{label}</div>
-    <div style={{ marginTop: 6, fontSize: 24, lineHeight: '30px', fontWeight: 600, color: C.ink,
-      letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-    {(trend || sub) && <div style={{ fontSize: 12, lineHeight: '16px', color: C.muted, marginTop: 2 }}>
-      {trend && <span style={{ color: C.ink2, fontWeight: 500 }}>{trend}</span>}{trend && sub ? ' ' : ''}{sub}
-    </div>}
-  </Card>
-);
-
-/* A block of code with its name (a file name, or "Terminal") and an icon-only Copy.
-   copyText: what Copy puts on the clipboard when the block shows something else (a masked preview).
-   wrap={false} keeps lines whole and scrolls sideways, for files where indentation matters. */
-const CodeBlock = ({ children, label = 'Terminal', mono = true, wrap = true, actions, copyText, maxHeight }) => (
-  <div style={{ background: C.raised, border: `1px solid ${C.line}`, borderRadius: 10, overflow: 'hidden', minWidth: 0 }}>
-    <Flex justify="space-between" align="center" gap={8}
-      style={{ minHeight: 36, padding: '0 6px 0 14px', borderBottom: `1px solid ${C.line}` }}>
-      <span style={{ fontFamily: mono ? C.mono : undefined, fontSize: mono ? 12.5 : 13, color: C.ink2, minWidth: 0, overflow: 'hidden',
-        textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-      <Flex align="center" gap={2} style={{ flex: 'none' }}>
-        {actions}
-        <Tooltip title="Copy"><Button size="small" type="text" aria-label="Copy" icon={<icons.CopyOutlined />}
-          style={{ color: C.muted }} onClick={() => copy(copyText ?? children)} /></Tooltip>
-      </Flex>
-    </Flex>
-    <pre style={{ margin: 0, padding: 14, whiteSpace: wrap ? 'pre-wrap' : 'pre', overflowWrap: wrap ? 'anywhere' : 'normal',
-      overflow: wrap ? (maxHeight ? 'auto' : 'visible') : 'auto', maxHeight,
-      fontFamily: C.mono, fontSize: 12.5, lineHeight: '21px', color: C.ink }}>{children}</pre>
-  </div>
-);
-
-const KeyPill = ({ value }) => (
-  <Flex align="center" gap={4} style={{ background: C.raised, border: `1px solid ${C.line}`,
-    borderRadius: 6, padding: '2px 4px 2px 10px', width: 'fit-content', maxWidth: '100%' }}>
-    <Text style={{ fontFamily: C.mono, fontSize: 12.5, color: C.ink, wordBreak: 'break-all' }}>{value}</Text>
-    <Button size="small" type="text" aria-label="Copy" icon={<icons.CopyOutlined />} style={{ color: C.muted, flex: 'none' }} onClick={() => copy(value)} />
-  </Flex>
-);
-
-const STATUS_META = {
-  active:    { color: C.success, label: 'Active' },
-  exhausted: { color: C.warning, label: 'Exhausted' },
-  available: { color: C.success, label: 'Available' },
-};
-const StatusTag = ({ status }) => {
-  const s = STATUS_META[status] || { color: C.muted, label: status || 'Unknown' };
-  return (
-    <Flex align="center" gap={6} style={{ whiteSpace: 'nowrap' }}>
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
-      <Text style={{ color: C.ink, textTransform: STATUS_META[status] ? 'none' : 'capitalize' }}>{s.label}</Text>
-    </Flex>
-  );
-};
-
-/* Numbered steps: a circle, a title and the step's content. done shows a check. */
-const StepList = ({ items }) => {
-  const mobile = useIsMobile();
-  return (
-    <Flex vertical gap={mobile ? 24 : 28}>
-      {items.filter(Boolean).map((it, i) => (
-        <div key={i} style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: mobile ? 12 : 16 }}>
-          <span style={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 500,
-            border: `1px solid ${it.done ? 'transparent' : C.line2}`, background: it.done ? C.successSoft : C.surface,
-            color: it.done ? C.success : C.ink2 }}>{it.done ? <icons.CheckOutlined /> : i + 1}</span>
-          <div style={{ minWidth: 0, opacity: it.locked ? 0.5 : 1 }}>
-            <h2 style={{ margin: 0, fontSize: 16, lineHeight: '28px', fontWeight: 600, color: C.ink, letterSpacing: '-0.01em' }}>{it.title}</h2>
-            {it.text && <div style={{ fontSize: 14, lineHeight: '22px', color: C.ink2, marginTop: 2 }}>{it.text}</div>}
-            {it.body && <Flex vertical gap={10} style={{ marginTop: 10 }}>{it.body}</Flex>}
-          </div>
-        </div>
-      ))}
-    </Flex>
-  );
-};
-
-/* ── Usage chart: one series, one axis ──────────────────────────────────── */
-const UsageChart = ({ data, metric }) => {
-  const mobile = useIsMobile();
-  const c = AIUP[useMode()];
-  const cost = metric === 'cost';
-  const tick = { fontSize: 12, fill: c.muted };
-  return (
-    <ResponsiveContainer width="100%" height={mobile ? 200 : 240}>
-      <BarChart data={data} margin={{ top: 8, right: 0, left: 0, bottom: 0 }} barCategoryGap="20%">
-        <CartesianGrid stroke={c.line} vertical={false} />
-        <XAxis dataKey="date" tick={tick} axisLine={false} tickLine={false} minTickGap={24} />
-        <YAxis orientation="right" tick={tick} axisLine={false} tickLine={false} width={mobile ? 40 : 52}
-          tickFormatter={v => (cost ? `$${fmtCompact(v)}` : fmtCompact(v))} />
-        <RTooltip cursor={{ fill: c.raised }} separator=" "
-          contentStyle={{ fontSize: 12, border: `1px solid ${c.line}`, borderRadius: 10, background: c.surface, color: c.ink, boxShadow: 'none' }}
-          labelStyle={{ color: c.muted, marginBottom: 2 }} itemStyle={{ color: c.ink, padding: 0 }}
-          formatter={v => [cost ? fmtUsd(v) : fmtNum(v), cost ? 'Spend' : 'Requests']} />
-        <Bar dataKey={metric} fill={c.accent} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-      </BarChart>
-    </ResponsiveContainer>
-  );
-};
-
-/* ── Shell (user portal) ────────────────────────────────────────────────── */
-const WorkspaceSwitcher = ({ ws, workspaces, onChange }) => (
-  <Dropdown trigger={['click']} disabled={workspaces.length < 2} menu={{
-    items: workspaces.map(w => ({ key: w.id, label: w.name })), selectedKeys: [ws.id],
-    onClick: ({ key }) => onChange(key) }}>
-    <Button block aria-label={`Workspace: ${ws.name}`} style={{ padding: '0 10px' }}>
-      <Flex justify="space-between" align="center" gap={8} style={{ width: '100%', minWidth: 0 }}>
-        <Text style={{ fontWeight: 500 }} ellipsis>{ws.name}</Text>
-        {workspaces.length > 1 && <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"
-          strokeLinecap="round" strokeLinejoin="round" style={{ color: C.muted, flex: 'none' }} aria-hidden="true">
-          <path d="m5 6.5 3-3 3 3M5 9.5l3 3 3-3" /></svg>}
-      </Flex>
-    </Button>
-  </Dropdown>
-);
-
-/* The account row at the foot of the sidebar, with sign-out. */
-const AccountMenu = ({ user }) => (
-  <Dropdown trigger={['click']} menu={{ items: [{ key: 'out', icon: <icons.LogoutOutlined />, label: 'Sign out' }],
-    onClick: () => { window.location.href = '/auth/logout'; } }}>
-    <button type="button" className="aiup-plain" style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '4px 8px', borderRadius: 6 }}>
-      <Avatar size={30} style={{ background: C.raised, color: C.ink2, fontWeight: 600, fontSize: 11, flex: 'none' }}>{initials(user.name)}</Avatar>
-      <span style={{ minWidth: 0, display: 'block' }}>
-        <span style={{ display: 'block', fontSize: 13, fontWeight: 500, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name}</span>
-        <span style={{ display: 'block', fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.email}</span>
-      </span>
-    </button>
-  </Dropdown>
-);
-
-/* The sidebar body, shared by the desktop Sider and the mobile Drawer. onClose shows a close button (drawer only). */
-const SidebarContent = ({ me, ws, nav, onWorkspaceChange, active, onNavSelect, onClose }) => (
-  <Flex vertical gap={18} style={{ height: '100%', padding: '18px 12px 14px', boxSizing: 'border-box' }}>
-    <Flex align="center" justify="space-between" gap={8} style={{ padding: '4px 8px' }}>
-      <Brand name={me.config.portalName} />
-      {onClose && <Button type="text" size="small" aria-label="Close navigation" onClick={onClose}
-        icon={<icons.CloseOutlined />} style={{ color: C.muted, flex: 'none' }} />}
-    </Flex>
-    {ws && <WorkspaceSwitcher ws={ws} workspaces={me.workspaces} onChange={onWorkspaceChange} />}
-    <Menu mode="inline" inlineIndent={10} selectedKeys={[active]} style={{ borderInlineEnd: 'none', flex: 1, background: 'transparent' }}
-      items={nav.map(n => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => onNavSelect(key)} />
-    {me.user && <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 12 }}><AccountMenu user={me.user} /></div>}
-  </Flex>
-);
-
-/* lg and up: a fixed sidebar. Below lg: a top bar with a menu button that opens the same sidebar in a drawer. */
-const DRAWER_BELOW = 992;
-const Shell = ({ me, ws, nav, onWorkspaceChange, active, onNavSelect, children }) => {
-  const desktop = Grid.useBreakpoint().lg ?? window.innerWidth >= DRAWER_BELOW;
-  const mobile = useIsMobile();
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (desktop) setOpen(false); }, [desktop]);
-  const side = { me, ws, nav, active,
-    onNavSelect: key => { setOpen(false); onNavSelect(key); },
-    onWorkspaceChange: id => { setOpen(false); onWorkspaceChange(id); } };
-  return (
-    <Layout style={{ minHeight: '100vh' }}>
-      {desktop ? (
-        <Layout.Sider width={232} style={{ borderRight: `1px solid ${C.line}`, position: 'sticky', top: 0, height: '100vh' }}>
-          <SidebarContent {...side} />
-        </Layout.Sider>
-      ) : (
-        <Drawer open={open} onClose={() => setOpen(false)} placement="left" width={272} closable={false}
-          styles={{ body: { padding: 0 } }}>
-          <SidebarContent {...side} onClose={() => setOpen(false)} />
-        </Drawer>
-      )}
-      <Layout style={{ minWidth: 0 }}>
-        {!desktop && (
-          <Flex align="center" gap={8} style={{ position: 'sticky', top: 0, zIndex: 10, height: 56, padding: '0 12px',
-            background: C.surface, borderBottom: `1px solid ${C.line}` }}>
-            <Button type="text" aria-label="Open navigation" onClick={() => setOpen(true)}
-              icon={<icons.MenuOutlined style={{ fontSize: 16 }} />} style={{ color: C.ink, flex: 'none' }} />
-            <Brand name={me.config.portalName} />
-          </Flex>
-        )}
-        <Layout.Content style={{ padding: mobile ? '24px 16px 40px' : '32px 28px 48px', minWidth: 0 }}>
-          <div style={{ maxWidth: 1080, margin: '0 auto' }}>{children}</div>
-        </Layout.Content>
-      </Layout>
-    </Layout>
-  );
-};
-
-/* ── Sign-in ────────────────────────────────────────────────────────────── */
-const LoginScreen = ({ portalName, error, loginHref }) => {
-  const [loading, setLoading] = useState(false);
-  return (
-    <Centered>
-      <Flex vertical align="center" gap={28} style={{ width: '100%', maxWidth: 360, textAlign: 'center' }}>
-        <Mark size={44} />
-        <div>
-          <h1 style={{ margin: 0, fontSize: 24, lineHeight: '30px', fontWeight: 600, color: C.ink, letterSpacing: '-0.02em' }}>{portalName}</h1>
-          <div style={{ fontSize: 15, lineHeight: '24px', color: C.ink2, marginTop: 6 }}>Sign in with your company account.</div>
-        </div>
-        {error && <Alert type="error" showIcon message={error} style={{ width: '100%', textAlign: 'left' }} />}
-        <Button type="primary" block size="large" loading={loading}
-          onClick={() => { setLoading(true); window.location.href = loginHref; }}>
-          Sign in with SSO
-        </Button>
-      </Flex>
-    </Centered>
-  );
 };
 
 /* Loads the signed-in person from mePath. me: undefined while loading, null when signed out.
@@ -510,11 +117,6 @@ const useMe = mePath => {
   return { me, error, reload: load };
 };
 
-const LoadError = ({ message, onRetry }) => (
-  <Centered><Result status="warning" title="Could not load" subTitle={message}
-    extra={<Button onClick={onRetry}>Try again</Button>} /></Centered>
-);
-
 /* Remembers the chosen workspace under storageKey. */
 const useWorkspace = (storageKey, workspaces) => {
   const [id, setId] = useState(() => { try { return localStorage.getItem(storageKey); } catch { return null; } });
@@ -523,6 +125,931 @@ const useWorkspace = (storageKey, workspaces) => {
   return [ws, choose];
 };
 
-const Centered = ({ children }) => (
-  <Flex align="center" justify="center" style={{ minHeight: '100vh', padding: 16, boxSizing: 'border-box' }}>{children}</Flex>
+/* ── Routing and media ──────────────────────────────────────────────────── */
+const readHash = () => {
+  let h = window.location.hash.slice(1);
+  try { h = decodeURIComponent(h); } catch {}
+  const [page, ...rest] = h.split('/');
+  return [page, rest.join('/') || null];
+};
+// #page or #page/sub. An unknown page becomes fallback. A new page scrolls to the top and focuses its h1; a new
+// sub-route alone (a tab, a deploy target) leaves scroll and focus where they are.
+const useHashRoute = (pages, fallback) => {
+  const keys = Array.isArray(pages) ? pages : Object.keys(pages);
+  const resolve = () => {
+    const [page, sub] = readHash();
+    if (keys.includes(page)) return [page, sub];
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${fallback}`);
+    return [fallback, null];
+  };
+  const [route, setRoute] = useState(resolve);
+  const current = useRef(route);
+  current.current = route;
+  const moved = useRef(false);
+  useEffect(() => {
+    const on = () => {
+      const next = resolve(), prev = current.current;
+      if (next[0] === prev[0] && next[1] === prev[1]) return;
+      if (next[0] !== prev[0]) moved.current = true;
+      setRoute(next);
+    };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    window.scrollTo(0, 0);
+    document.querySelector('#main h1[tabindex="-1"], h1[tabindex="-1"]')?.focus({ preventScroll: true });
+  }, [route[0]]);
+  const go = useCallback((page, sub) => { window.location.hash = sub ? `${page}/${sub}` : page; }, []);
+  return [route[0], route[1], go];
+};
+const useMedia = query => {
+  const mql = useMemo(() => window.matchMedia(query), [query]);
+  const [on, setOn] = useState(() => mql.matches);
+  useEffect(() => {
+    const f = () => setOn(mql.matches);
+    f();
+    mql.addEventListener('change', f);
+    return () => mql.removeEventListener('change', f);
+  }, [mql]);
+  return on;
+};
+const usePhone = () => useMedia('(max-width: 759px)');
+const useNarrow = () => useMedia('(max-width: 959px)');
+
+/* ── Brand and icons ────────────────────────────────────────────────────── */
+// The mark: a doorway with a person in it. One colour, from currentColor (the accent by default).
+const Mark = ({ size = 24, className }) => (
+  <svg className={cx('mark', className)} viewBox="0 0 32 32" width={size} height={size} fill="none" aria-hidden="true" focusable="false">
+    <path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    <path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor" />
+  </svg>
 );
+const Brand = ({ name = PRODUCT, href, label, compactOnPhone, onClick }) => {
+  const El = href ? 'a' : 'span';
+  return (
+    <El className={cx('brand', compactOnPhone && 'compact')} href={href} onClick={onClick}>
+      <Mark />
+      <span className="brand-name" title={name}>{name}</span>
+      {label && <><span className="brand-div" aria-hidden="true" /><span className="brand-label">{label}</span></>}
+    </El>
+  );
+};
+
+// 16 grid: UI glyphs, stroke 1.5, round caps, drawn like the site's copy icon.
+const ICONS16 = {
+  copy: <><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75" /><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></>,
+  check: <path d="m3.5 8.5 3 3 6-7" />,
+  x: <path d="m4 4 8 8m0-8-8 8" />,
+  'chevron-down': <path d="m4 6 4 4 4-4" />,
+  'chevrons-up-down': <path d="m5 6.5 3-3 3 3m-6 3 3 3 3-3" />,
+  'arrow-right': <path d="M3 8h10M9 4l4 4-4 4" />,
+  external: <path d="M9.5 2.5h4v4m0-4-6 6m4 1v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />,
+  menu: <path d="M2.5 4.5h11M2.5 8h11m-11 3.5h11" />,
+  'sign-out': <path d="M6.5 13.5h-3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3M10.5 11l3-3-3-3m3 3h-7" />,
+  eye: <><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></>,
+  'eye-off': <path d="M6.6 3.65A6.6 6.6 0 0 1 8 3.5c4 0 6.5 4.5 6.5 4.5a11.7 11.7 0 0 1-1.65 2.3M4.15 4.9C2.5 6.1 1.5 8 1.5 8S4 12.5 8 12.5a6.1 6.1 0 0 0 3.3-1M2 2l12 12M6.6 6.6a2 2 0 0 0 2.8 2.8" />,
+  download: <path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11" />,
+  plus: <path d="M8 3v10M3 8h10" />,
+  minus: <path d="M3 8h10" />,
+  trash: <path d="M2.5 4.5h11m-7 0V3a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.5m-5.5 0 .6 8.1a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.1" />,
+  info: <><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25v3.5m0-5.5v.01" /></>,
+  alert: <path d="M7.13 2.6a1 1 0 0 1 1.74 0l5.4 9.9a1 1 0 0 1-.87 1.5H2.6a1 1 0 0 1-.87-1.5ZM8 6.5v3m0 2v.01" />,
+  'check-circle': <><circle cx="8" cy="8" r="6.25" /><path d="m5.5 8.25 1.75 1.75 3.25-3.75" /></>,
+  'x-circle': <><circle cx="8" cy="8" r="6.25" /><path d="m6 6 4 4m0-4-4 4" /></>,
+};
+// 24 grid: feature glyphs, verbatim from the homepage.
+const ICONS24 = {
+  docker: [{ strokeWidth: 1.5 }, <><path d="M3 12h15.5c.7-1 1-2 1-3" /><path d="M3 12c0 4 3 7 8 7 5.5 0 8.5-3 9.5-7" /><rect x="5" y="8.5" width="3" height="3" /><rect x="8.5" y="8.5" width="3" height="3" /><rect x="12" y="8.5" width="3" height="3" /><rect x="8.5" y="5" width="3" height="3" /></>],
+  kubernetes: [{ strokeWidth: 1.5 }, <><path d="M12 2.8 19.8 6.6 21.7 15 16.3 21.7H7.7L2.3 15 4.2 6.6Z" /><circle cx="12" cy="12.5" r="2.6" /><path d="M12 6v3.9M12 15.1v3.4M6.3 9.8l3.3 1.6M14.4 13.6l3.3 1.6M17.7 9.8l-3.3 1.6M9.6 13.6l-3.3 1.6" /></>],
+  linux: [{ strokeWidth: 1.5, strokeLinecap: 'round' }, <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m7.5 10 3 2.5-3 2.5M12.5 15h4" /></>],
+  lock: [{ strokeWidth: 1.6, strokeLinecap: 'round' }, <><rect x="4" y="10.5" width="16" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>],
+  person: [{ strokeWidth: 1.6, strokeLinecap: 'round' }, <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></>],
+};
+const Icon = ({ name, size = 16, className }) => {
+  const common = { width: size, height: size, fill: 'none', stroke: 'currentColor', strokeLinejoin: 'round',
+    className, 'aria-hidden': 'true', focusable: 'false' };
+  if (ICONS16[name]) return <svg viewBox="0 0 16 16" strokeWidth="1.5" strokeLinecap="round" {...common}>{ICONS16[name]}</svg>;
+  if (ICONS24[name]) return <svg viewBox="0 0 24 24" {...ICONS24[name][0]} {...common}>{ICONS24[name][1]}</svg>;
+  return null;
+};
+const iconOf = (icon, size) => (typeof icon === 'string' ? <Icon name={icon} size={size} /> : icon || null);
+
+/* ── Controls ───────────────────────────────────────────────────────────── */
+const Spinner = ({ size = 14 }) => (
+  <svg className="spinner" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+    <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" opacity=".25" />
+    <path className="arc" d="M8 1.75A6.25 6.25 0 0 1 14.25 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
+const Button = React.forwardRef(({ variant = 'secondary', size = 'md', icon, iconRight, loading, disabled, block, href, target,
+  type = 'button', onClick, children, className, ...rest }, ref) => {
+  const cls = cx('btn', `btn-${variant}`, size !== 'md' && `btn-${size}`, block && 'btn-block', className);
+  const inner = <>{loading ? <Spinner /> : iconOf(icon)}{children != null && children !== false && <span>{children}</span>}{iconOf(iconRight)}</>;
+  if (href) {
+    const off = disabled || loading;
+    return (
+      <a ref={ref} className={cls} href={off ? undefined : href} target={target} onClick={onClick}
+        rel={target === '_blank' ? 'noopener noreferrer' : undefined} aria-disabled={off || undefined}
+        aria-busy={loading || undefined} {...rest}>{inner}</a>
+    );
+  }
+  return (
+    <button ref={ref} type={type} className={cls} onClick={onClick} disabled={disabled || loading}
+      aria-busy={loading || undefined} {...rest}>{inner}</button>
+  );
+});
+
+// tip: where the tooltip sits, 'top' (default), 'top-end', 'bottom' or 'bottom-end'.
+const IconButton = React.forwardRef(({ label, icon, onClick, size = 'md', active, href, tip, className, ...rest }, ref) => {
+  const props = { ref, className: cx('icon-btn', size !== 'md' && `icon-btn-${size}`, active && 'active', className),
+    'aria-label': label, 'data-tip': label, 'data-tip-pos': tip && tip !== 'top' ? tip : undefined, onClick, ...rest };
+  return href ? <a href={href} {...props}>{iconOf(icon)}</a> : <button type="button" {...props}>{iconOf(icon)}</button>;
+});
+
+// variant 'icon': the docs' copy icon. variant 'term': the site's white Copy button, for the terminal.
+const PRESS_COPY = IS_MAC ? 'Press ⌘C' : 'Press Ctrl+C';
+const CopyButton = ({ text, variant = 'icon', label = 'Copy', tip }) => {
+  const [state, setState] = useState(null);   // null, 'done', 'manual' (text selected) or 'failed'
+  const timer = useRef();
+  const ref = useRef();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onClick = async () => {
+    const value = typeof text === 'function' ? text() : String(text ?? '');
+    const ok = await copyText(value);
+    let next = ok ? 'done' : 'failed';
+    if (!ok) {
+      // No clipboard at all: select the text so the person can copy it, but only when what is on screen is
+      // the value itself (not a masked preview), less the $ prompts, which are not selectable.
+      const box = ref.current?.closest('.cmd, .code, .copy-field, .copy-cell');
+      const el = box?.querySelector('pre, code');
+      if (el) {
+        const shown = el.cloneNode(true);
+        shown.querySelectorAll('.ps').forEach(n => n.remove());
+        if (shown.textContent.replace(/\s+$/, '') === value.replace(/\s+$/, '')) {
+          window.getSelection().selectAllChildren(el);
+          next = 'manual';
+        }
+      }
+    }
+    setState(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState(null), next === 'done' ? 1600 : 4000);
+  };
+  const said = state === 'done' ? 'Copied' : state === 'manual' ? PRESS_COPY : state === 'failed' ? 'Could not copy' : '';
+  if (variant === 'term') {
+    return (
+      <button ref={ref} type="button" className="copy" onClick={onClick}>
+        <Icon name="copy" size={15} /><span aria-live="polite">{said || label}</span>
+      </button>
+    );
+  }
+  const done = state === 'done';
+  return (
+    <button ref={ref} type="button" className={cx('copy-icon', done && 'done')} onClick={onClick}
+      aria-label={label} data-tip={said || label} data-tip-pos={tip && tip !== 'top' ? tip : undefined}>
+      <Icon name={done ? 'check' : 'copy'} size={15} />
+      <span className="sr-only" aria-live="polite">{said}</span>
+    </button>
+  );
+};
+
+// onChange(value). invalid: true for an error, 'warning' for a value that looks wrong.
+const Input = React.forwardRef(({ value, onChange, type = 'text', mono, invalid, width, onEnter, onKeyDown,
+  autoComplete = 'off', spellCheck = false, className, style, ...rest }, ref) => (
+  <input ref={ref} type={type} value={value ?? ''} autoComplete={autoComplete} spellCheck={spellCheck}
+    className={cx('input', mono && 'mono', invalid === 'warning' && 'warn', className)}
+    aria-invalid={invalid && invalid !== 'warning' ? true : undefined}
+    style={width ? { maxWidth: width, ...style } : style}
+    onChange={e => onChange?.(e.target.value)}
+    onKeyDown={e => {
+      if (e.key === 'Enter' && onEnter && !e.nativeEvent.isComposing) { e.preventDefault(); onEnter(e.currentTarget.value); }
+      onKeyDown?.(e);
+    }}
+    {...rest} />
+));
+const PasswordInput = ({ width, ...props }) => {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="input-wrap" style={width ? { maxWidth: width } : undefined}>
+      <Input {...props} type={show ? 'text' : 'password'} autoComplete="new-password" />
+      <IconButton label={show ? 'Hide secret' : 'Show secret'} icon={show ? 'eye-off' : 'eye'} tip="top-end" onClick={() => setShow(s => !s)} />
+    </div>
+  );
+};
+// A label, the control, then help or an error. The control gets the id and aria-describedby.
+const Field = ({ label, help, error, optional, children, className }) => {
+  const auto = useId();
+  const single = React.isValidElement(children) ? children : null;
+  const id = single?.props.id || auto;
+  const msg = error || help;
+  const hid = `${id}-help`;
+  const control = single ? React.cloneElement(single, {
+    id,
+    'aria-describedby': cx(single.props['aria-describedby'], msg && hid) || undefined,
+    ...(error && (single.type === Input || single.type === PasswordInput) && single.props.invalid == null && { invalid: true }),
+  }) : children;
+  return (
+    <div className={cx('field', className)}>
+      {label && <label className="field-label" htmlFor={single ? id : undefined}>{label}{optional && <span className="field-opt"> (optional)</span>}</label>}
+      {control}
+      {msg && <div id={hid} className={cx('field-help', error && 'error')}>{msg}</div>}
+    </div>
+  );
+};
+const InputGroup = ({ children, className }) => <div className={cx('input-group', className)}>{children}</div>;
+
+const NumberInput = ({ value, onChange, min = -Infinity, max = Infinity, step = 1, prefix, suffix, width, id, disabled, ...aria }) => {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  useEffect(() => { setText(value == null ? '' : String(value)); }, [value]);
+  const clamp = n => Math.min(max, Math.max(min, n));
+  const commit = n => { const v = clamp(n); setText(String(v)); if (v !== value) onChange?.(v); };
+  const base = Number.isFinite(Number(value)) && value !== null ? Number(value) : (Number.isFinite(min) ? min : 0);
+  const bump = d => commit(+(base + d * step).toPrecision(12));
+  const settle = () => {
+    const n = Number(text);
+    if (text.trim() === '' || !Number.isFinite(n)) setText(value == null ? '' : String(value));
+    else commit(n);
+  };
+  return (
+    <div className="num-input" style={{ width: width ?? (prefix || suffix ? 160 : 120) }}>
+      <button type="button" tabIndex={-1} aria-label="Decrease" disabled={disabled || base <= min} onClick={() => bump(-1)}><Icon name="minus" size={14} /></button>
+      {prefix && <span className="num-affix" aria-hidden="true">{prefix}</span>}
+      <input id={id} type="text" inputMode="numeric" role="spinbutton" autoComplete="off" value={text} disabled={disabled}
+        aria-valuemin={Number.isFinite(min) ? min : undefined} aria-valuemax={Number.isFinite(max) ? max : undefined} aria-valuenow={value ?? undefined}
+        onChange={e => {
+          const t = e.target.value;
+          setText(t);
+          const n = Number(t);
+          if (t.trim() !== '' && Number.isFinite(n) && n >= min && n <= max && n !== value) onChange?.(n);
+        }}
+        onBlur={settle}
+        onKeyDown={e => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); bump(1); }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1); }
+          else if (e.key === 'Enter') settle();
+        }}
+        {...aria} />
+      {suffix && <span className="num-affix" aria-hidden="true">{suffix}</span>}
+      <button type="button" tabIndex={-1} aria-label="Increase" disabled={disabled || base >= max} onClick={() => bump(1)}><Icon name="plus" size={14} /></button>
+    </div>
+  );
+};
+
+const Switch = ({ checked, onChange, label, disabled, className, ...aria }) => (
+  <button type="button" role="switch" aria-checked={!!checked} disabled={disabled} className={cx('switch', className)}
+    onClick={() => onChange?.(!checked)} {...aria}>
+    <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
+    {label != null && <span>{label}</span>}
+  </button>
+);
+const Checkbox = ({ checked, onChange, children, disabled, id, ...aria }) => (
+  <label className={cx('check', disabled && 'disabled')}>
+    <input type="checkbox" id={id} checked={!!checked} disabled={disabled} onChange={e => onChange?.(e.target.checked)} {...aria} />
+    {children != null && <span>{children}</span>}
+  </label>
+);
+const RadioCards = ({ name, value, onChange, options, id, ...aria }) => {
+  const auto = useId();
+  return (
+    <div role="radiogroup" className="radio-cards" id={id} {...aria}>
+      {options.map(o => (
+        <label key={o.value} className="radio-card">
+          <input type="radio" name={name || auto} value={o.value} checked={value === o.value} onChange={() => onChange?.(o.value)} />
+          <span><span className="radio-title">{o.title}</span>{o.description && <span className="radio-desc">{o.description}</span>}</span>
+        </label>
+      ))}
+    </div>
+  );
+};
+
+// Chips you type. Enter or a separator adds; Backspace on an empty box removes the last; suggestions filter as you type.
+const TagInput = ({ value = [], onChange, suggestions = [], placeholder, disabled, separators = [','], id, ...aria }) => {
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const input = useRef();
+  const listId = useId();
+  const matches = useMemo(() => {
+    const q = text.trim().toLowerCase();
+    if (!q) return [];
+    return [...new Set(suggestions)].filter(s => !value.includes(s) && s.toLowerCase().includes(q)).slice(0, 8);
+  }, [text, suggestions, value]);
+  const showList = open && !disabled && matches.length > 0;
+  const addAll = list => {
+    const next = [...value];
+    for (const raw of list) { const t = raw.trim(); if (t && !next.includes(t)) next.push(t); }
+    if (next.length !== value.length) onChange?.(next);
+  };
+  const add = raw => { addAll([raw]); setText(''); setOpen(false); setActive(0); };
+  const sep = separators.length ? new RegExp(separators.map(escapeRe).join('|')) : null;
+  return (
+    <div className={cx('tag-input', disabled && 'disabled')} onClick={() => input.current?.focus()}>
+      {!disabled && value.map(t => (
+        <Tag key={t}>{t}<button type="button" className="tag-x" aria-label={`Remove ${t}`}
+          onClick={e => { e.stopPropagation(); onChange?.(value.filter(v => v !== t)); }}><Icon name="x" size={12} /></button></Tag>
+      ))}
+      <input ref={input} id={id} value={disabled ? '' : text} disabled={disabled} autoComplete="off" spellCheck={false}
+        placeholder={disabled || !value.length ? placeholder : ''}
+        role="combobox" aria-autocomplete="list" aria-expanded={showList} aria-controls={showList ? listId : undefined}
+        aria-activedescendant={showList ? `${listId}-${active}` : undefined}
+        onChange={e => {
+          const v = e.target.value;
+          if (sep && sep.test(v)) {
+            const parts = v.split(sep);
+            addAll(parts.slice(0, -1));
+            setText(parts[parts.length - 1]);
+          } else setText(v);
+          setOpen(true); setActive(0);
+        }}
+        onBlur={() => { if (text.trim()) add(text); else setOpen(false); }}
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown' && matches.length) { e.preventDefault(); setOpen(true); setActive(a => (showList ? (a + 1) % matches.length : 0)); }
+          else if (e.key === 'ArrowUp' && matches.length) { e.preventDefault(); setOpen(true); setActive(a => (a - 1 + matches.length) % matches.length); }
+          else if (e.key === 'Enter') { e.preventDefault(); if (showList) add(matches[active]); else if (text.trim()) add(text); }
+          else if (e.key === 'Escape' && showList) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+          else if (e.key === 'Backspace' && !text && value.length) onChange?.(value.slice(0, -1));
+        }}
+        {...aria} />
+      {showList && (
+        <div className="menu" role="listbox" id={listId}>
+          {matches.map((m, i) => (
+            <div key={m} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={cx('menu-item', i === active && 'active')}
+              onPointerDown={e => { e.preventDefault(); add(m); }} onPointerEnter={() => setActive(i)}>
+              <span className="menu-label">{m}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// trigger(props) renders the button and spreads props on it. items: [{ key, label, description, icon, selected,
+// href, onSelect, tone }] or 'divider'. header: shown above the items, not focusable.
+const Dropdown = ({ trigger, items, align = 'start', header, label }) => {
+  const [open, setOpen] = useState(false);
+  const btn = useRef(); const box = useRef(); const menu = useRef(); const focusAt = useRef('selected');
+  const menuId = useId();
+  const list = items.filter(Boolean);
+  const radio = list.some(it => it !== 'divider' && it.selected !== undefined);
+  const entries = () => [...(menu.current?.querySelectorAll('[role^="menuitem"]') || [])];
+  const show = where => { focusAt.current = where; setOpen(true); };
+  const close = refocus => { setOpen(false); if (refocus) btn.current?.focus(); };
+  useLayoutEffect(() => {
+    if (!open) return;
+    const els = entries();
+    if (!els.length) return;
+    const sel = els.findIndex(e => e.getAttribute('aria-checked') === 'true');
+    els[focusAt.current === 'last' ? els.length - 1 : Math.max(0, sel)].focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = e => { if (!box.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const onMenuKey = e => {
+    const els = entries();
+    const i = els.indexOf(document.activeElement);
+    const to = n => { e.preventDefault(); els[(n + els.length) % els.length]?.focus(); };
+    if (e.key === 'ArrowDown') to(i + 1);
+    else if (e.key === 'ArrowUp') to(i - 1);
+    else if (e.key === 'Home') to(0);
+    else if (e.key === 'End') to(els.length - 1);
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === 'Tab') setOpen(false);
+    else if (e.key === ' ' && document.activeElement?.tagName === 'A') { e.preventDefault(); document.activeElement.click(); }
+  };
+  const triggerProps = {
+    ref: btn, 'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-controls': open ? menuId : undefined,
+    onClick: () => (open ? close(false) : show('selected')),
+    onKeyDown: e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); show('selected'); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); show('last'); }
+    },
+  };
+  return (
+    <div className="dd" ref={box}>
+      {trigger(triggerProps)}
+      {open && (
+        <div className={cx('menu', align === 'end' && 'end')} onKeyDown={onMenuKey}>
+          {header && <div className="menu-header">{header}</div>}
+          {header && list.length > 0 && <div className="menu-divider" />}
+          <div role="menu" id={menuId} aria-label={label} ref={menu}>
+            {list.map((it, i) => {
+              if (it === 'divider') return <div key={`d${i}`} className="menu-divider" role="separator" />;
+              const content = <>
+                {iconOf(it.icon)}
+                <span className={cx('menu-text', !it.description && 'plain')}>
+                  <span className="menu-label">{it.label}</span>
+                  {it.description && <span className="menu-desc">{it.description}</span>}
+                </span>
+                {it.selected && <Icon name="check" className="menu-check" />}
+              </>;
+              const props = { key: it.key ?? i, tabIndex: -1, className: cx('menu-item', it.tone === 'danger' && 'danger'),
+                role: radio && it.selected !== undefined ? 'menuitemradio' : 'menuitem',
+                'aria-checked': radio && it.selected !== undefined ? !!it.selected : undefined,
+                onClick: () => { close(!it.href); it.onSelect?.(); } };
+              return it.href ? <a href={it.href} {...props}>{content}</a> : <button type="button" {...props}>{content}</button>;
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const Segmented = ({ value, onChange, options, size = 'md', block, className, ...aria }) => {
+  const refs = useRef([]);
+  const idx = options.findIndex(o => o.value === value);
+  const move = d => {
+    const i = ((idx < 0 ? 0 : idx) + d + options.length) % options.length;
+    onChange?.(options[i].value);
+    refs.current[i]?.focus();
+  };
+  return (
+    <div role="radiogroup" className={cx('seg', size === 'sm' && 'seg-sm', block && 'seg-block', className)} {...aria}>
+      {options.map((o, i) => (
+        <button key={o.value} ref={el => { refs.current[i] = el; }} type="button" role="radio" aria-checked={o.value === value}
+          tabIndex={o.value === value || (idx < 0 && i === 0) ? 0 : -1} className="seg-item"
+          onClick={() => onChange?.(o.value)}
+          onKeyDown={e => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+          }}>
+          {iconOf(o.icon)}<span>{o.label}</span>{o.count != null && <span className="seg-count">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+// A quiet button that opens a menu: its label, ellipsed, then a muted chevron. 32px high. Spread a Dropdown's
+// trigger props on it. The workspace switcher and setup's step menu use it.
+const MenuButton = React.forwardRef(({ children, icon = 'chevron-down', className, ...rest }, ref) => (
+  <button ref={ref} type="button" className={cx('menu-btn', className)} {...rest}>
+    <span>{children}</span><Icon name={icon} size={14} />
+  </button>
+));
+
+// Real links (#key), so middle-click and copy-link work. onSelect(key) runs as well, to close a sheet say.
+const NavLinks = ({ items, active, onSelect, vertical, label = 'Main', className }) => (
+  <nav className={cx('nav', vertical && 'vertical', className)} aria-label={label}>
+    {items.map(it => (
+      <a key={it.key} href={it.href || `#${it.key}`} aria-current={it.key === active ? 'page' : undefined}
+        onClick={e => { if (onSelect && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onSelect(it.key, e); }}>
+        {it.label}
+      </a>
+    ))}
+  </nav>
+);
+
+/* ── Display ────────────────────────────────────────────────────────────── */
+// The h1 is the focus target after a route change (tabIndex -1, no ring on programmatic focus).
+const PageHeader = ({ title, description, actions }) => (
+  <header className="page-header">
+    <div className="page-header-text">
+      <h1 tabIndex={-1}>{title}</h1>
+      {description && <div className="page-header-desc">{description}</div>}
+    </div>
+    {actions && <div className="page-header-actions">{actions}</div>}
+  </header>
+);
+const Card = ({ title, actions, children, flush, className, ...rest }) => (
+  <section className={cx('card', flush && 'card-flush', className)} {...rest}>
+    {(title || actions) && (
+      <div className="card-head">
+        {title && <h2 className="card-title">{title}</h2>}
+        {actions && <div className="card-actions">{actions}</div>}
+      </div>
+    )}
+    <div className="card-body">{children}</div>
+  </section>
+);
+const Section = ({ title, description, actions, children, className }) => (
+  <section className={cx('section', className)}>
+    {(title || description || actions) && (
+      <div className="section-head">
+        <div>{title && <h2>{title}</h2>}{description && <p className="section-desc">{description}</p>}</div>
+        {actions && <div className="page-header-actions">{actions}</div>}
+      </div>
+    )}
+    {children}
+  </section>
+);
+const KeyValue = ({ rows }) => (
+  <dl className="kv">
+    {rows.filter(Boolean).map(([k, v], i) => (
+      <React.Fragment key={i}><dt>{k}</dt><dd>{v == null ? <span className="unset">Not set</span> : v}</dd></React.Fragment>
+    ))}
+  </dl>
+);
+const Tag = ({ tone = 'neutral', children, className }) => (
+  <span className={cx('tag', tone !== 'neutral' && `tag-${tone}`, className)}>{children}</span>
+);
+const STATUS = {
+  active: ['success', 'Active'], available: ['success', 'Available'], exhausted: ['warning', 'Exhausted'],
+  expired: ['danger', 'Expired'], revoked: [null, 'Revoked'], disabled: [null, 'Disabled'],
+};
+const Status = ({ status, label }) => {
+  const raw = String(status || '');
+  const [tone, text] = STATUS[raw] || [null, raw ? raw[0].toUpperCase() + raw.slice(1) : 'Unknown'];
+  return <span className={cx('status', tone && `status-${tone}`)}><span className="status-dot" aria-hidden="true" />{label ?? text}</span>;
+};
+// The trend is neutral in colour: spend going up is neither good nor bad.
+const StatTile = ({ label, value, trend, sub, loading }) => (
+  <div className="card stat">
+    <div className="stat-label">{label}</div>
+    {loading ? (
+      <div aria-busy="true" aria-label="Loading"><Skeleton w={64} h={28} /><Skeleton w={120} h={12} style={{ marginTop: 10 }} /></div>
+    ) : <>
+      <div className="stat-value">{value}</div>
+      {(trend || sub) && <div className="stat-sub">{trend && <span className="stat-trend">{trend}</span>}{trend && sub ? ' ' : ''}{sub}</div>}
+    </>}
+  </div>
+);
+
+// What you run: the site's dark terminal. children is the exact text Copy puts on the clipboard.
+// A $ goes before each line that does not continue the one before (after a \) and does not start with a space.
+const Terminal = ({ children, prompt = true, label, highlight = [], nowrap }) => {
+  const text = String(children ?? '');
+  const lines = text.replace(/\n+$/, '').split('\n');
+  const re = highlight.length ? new RegExp(`(${highlight.map(escapeRe).join('|')})`) : null;
+  const mark = s => (re ? s.split(re).map((part, i) => (i % 2 ? <span key={i} className="ph">{part}</span> : part)) : s);
+  return (
+    <div className="term-group" role="group" aria-label={label || 'Command'}>
+      {label && <div className="term-label" aria-hidden="true">{label}</div>}
+      <div className={cx('cmd term', prompt && 'prompted', nowrap && 'nowrap')}>
+        <pre>{lines.map((ln, i) => {
+          const ps = prompt && ln !== '' && !/^\s/.test(ln) && !(i > 0 && /\\\s*$/.test(lines[i - 1]));
+          return <span key={i} className={cx('ln', ps && 'has-ps')}>{ps && <span className="ps" aria-hidden="true">$</span>}{mark(ln)}</span>;
+        })}</pre>
+        <CopyButton variant="term" text={text} />
+      </div>
+    </div>
+  );
+};
+// What you save: the docs' light code block. copyText: what Copy takes when the block shows something else.
+const CodeBlock = ({ code, name, actions, copyText: copyValue, maxHeight, wrap = false }) => (
+  <div className={cx('code', name && 'named', wrap && 'soft')}>
+    {name && (
+      <div className="code-head">
+        <span className="code-name" title={name}>{name}</span>
+        <div className="code-actions">{actions}<CopyButton text={copyValue ?? code} tip="top-end" /></div>
+      </div>
+    )}
+    <pre style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}>{code}</pre>
+    {!name && <CopyButton text={copyValue ?? code} tip="top-end" />}
+  </div>
+);
+// A long value (a URL) may wrap after a slash, so it breaks between parts rather than inside a word.
+const breakable = v => String(v ?? '').split(/(?<=\/)/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+const CopyField = ({ value, ...aria }) => (
+  <span className="copy-field" {...aria}><code>{breakable(value)}</code><CopyButton text={value} tip="top-end" /></span>
+);
+// A mono value in a table cell with its copy button, keeping the row height. reveal: the button shows only on
+// row hover or focus, and always on phone and on touch screens, which have no hover.
+const CopyCell = ({ value, label = 'Copy', reveal, small }) => (
+  <span className={cx('copy-cell', small && 'small')}>
+    <code>{breakable(value)}</code>
+    <span className={reveal ? 'hover-only' : undefined}><CopyButton text={value} label={label} /></span>
+  </span>
+);
+const Code = ({ children }) => <code>{children}</code>;
+const ArrowLink = ({ href, children, external, onClick }) => (
+  <a className="arrow-link" href={href} onClick={onClick} {...(external && { target: '_blank', rel: 'noopener noreferrer' })}>
+    {children}<span aria-hidden="true">→</span>
+  </a>
+);
+
+// items: [{ title, text, body, state: 'todo' | 'current' | 'done' | 'locked' }]. titleAs: the heading level.
+const Steps = ({ items, size = 'md', titleAs: H = 'h2' }) => (
+  <ol className={cx('steps', size === 'sm' && 'steps-sm')}>
+    {items.filter(Boolean).map((it, i) => {
+      const state = it.state || 'todo';
+      return (
+        <li key={it.key ?? i} className={cx('step', state)} aria-current={state === 'current' ? 'step' : undefined}>
+          <span className="step-num">
+            {state === 'done' ? <><Icon name="check" size={14} /><span className="sr-only">Done</span></> : <span aria-hidden="true">{i + 1}</span>}
+          </span>
+          <div className="step-main">
+            <H className="step-title">{it.title}</H>
+            {it.text && <div className="step-text">{it.text}</div>}
+            {it.body && <div className="step-body">{it.body}</div>}
+          </div>
+        </li>
+      );
+    })}
+  </ol>
+);
+
+const ALERT_ICONS = { info: 'info', success: 'check-circle', warning: 'alert', danger: 'x-circle' };
+const Alert = ({ tone = 'info', title, children, action, className }) => (
+  <div className={cx('alert', tone !== 'info' && `alert-${tone}`, className)} role={tone === 'danger' ? 'alert' : 'status'}>
+    <Icon name={ALERT_ICONS[tone] || 'info'} className="alert-icon" />
+    <div className="alert-content">
+      {title && <div className="alert-title">{title}</div>}
+      {children != null && children !== false && <div className="alert-body">{children}</div>}
+      {action && <div className="alert-action">{action}</div>}
+    </div>
+  </div>
+);
+const Empty = ({ title, children, action }) => (
+  <div className="empty">
+    {title && <div className="empty-title">{title}</div>}
+    {children && <div className="empty-text">{children}</div>}
+    {action && <div className="empty-action">{action}</div>}
+  </div>
+);
+
+// A calm placeholder block. No spinner, no shimmer: a slow fade.
+const Skeleton = ({ w = '100%', h = 12, r = 6, className, style }) => (
+  <span className={cx('sk', className)} style={{ width: w, height: h, borderRadius: r, ...style }} aria-hidden="true" />
+);
+const SkeletonLines = ({ rows = 3 }) => (
+  <div className="sk-lines" aria-busy="true" aria-label="Loading">
+    {Array.from({ length: rows }, (_, i) => <Skeleton key={i} h={i ? 12 : 16} w={i ? `${Math.max(40, 92 - i * 11)}%` : '40%'} />)}
+  </div>
+);
+const SkeletonTable = ({ rows = 4, cols = 4 }) => (
+  <div className="table sk-table" aria-busy="true" aria-label="Loading">
+    {Array.from({ length: rows + 1 }, (_, r) => (
+      <div key={r} className="sk-row">
+        {Array.from({ length: cols }, (_, c) => <div key={c}><Skeleton h={r ? 12 : 10} w={r ? `${[72, 56, 64, 48][(r + c) % 4]}%` : '40%'} /></div>)}
+      </div>
+    ))}
+  </div>
+);
+const Loaded = ({ state, what = 'this', skeleton, children }) => state.error
+  ? <Alert tone="danger" title={`Could not load ${what}.`}
+      action={state.reload && <Button size="sm" onClick={state.reload}>Try again</Button>}>{state.error.message}</Alert>
+  : state.data === undefined ? (skeleton ?? <SkeletonLines />)
+  : children(state.data);
+
+/* Tablet and up: the site's table box, scrolling sideways inside itself. Phone: one block per row from the
+   same columns. The first column is the title, a column with key 'actions' sits beside it, and the rest
+   become label/value pairs; cells that render nothing are left out.
+   columns: [{ key, title, render(row, i), align, mono, nowrap, width, className }]. */
+const Table = ({ columns, rows, rowKey = 'id', empty, label }) => {
+  const phone = usePhone();
+  const keyOf = (r, i) => (typeof rowKey === 'function' ? rowKey(r, i) : r[rowKey] ?? i);
+  const cell = (c, r, i) => (c.render ? c.render(r, i) : r[c.key]);
+  const cls = c => cx(c.align === 'right' && 'right', c.mono && 'mono', c.nowrap && 'nowrap', c.key === 'actions' && 'actions', c.className);
+  if (!rows.length) return <div className="table">{typeof empty === 'string' || empty == null ? <Empty title={empty || 'None yet'} /> : empty}</div>;
+  if (phone) {
+    const [head, ...rest] = columns;
+    const actions = rest.find(c => c.key === 'actions');
+    const fields = rest.filter(c => c !== actions);
+    return (
+      <div className="table" role="list" aria-label={label}>
+        {rows.map((r, i) => {
+          const pairs = fields.map(c => [c, cell(c, r, i)]).filter(([, v]) => v != null && v !== '' && v !== false);
+          return (
+            <div key={keyOf(r, i)} className="tcard" role="listitem">
+              <div className="tcard-head">
+                <div className="tcard-title">{cell(head, r, i)}</div>
+                {actions && <div>{cell(actions, r, i)}</div>}
+              </div>
+              {pairs.length > 0 && (
+                <dl className="tcard-grid">
+                  {pairs.map(([c, v]) => <React.Fragment key={c.key}><dt>{c.title}</dt><dd className={cx(c.mono && 'mono')}>{v}</dd></React.Fragment>)}
+                </dl>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <div className="table">
+      <table aria-label={label}>
+        <thead>
+          <tr>{columns.map(c => (
+            <th key={c.key} scope="col" className={cls(c)} style={c.width ? { width: c.width } : undefined}>
+              {c.key === 'actions' ? <span className="sr-only">{c.title || 'Actions'}</span> : c.title}
+            </th>
+          ))}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => <tr key={keyOf(r, i)}>{columns.map(c => <td key={c.key} className={cls(c)}>{cell(c, r, i)}</td>)}</tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+/* ── Usage chart ────────────────────────────────────────────────────────── */
+// The smallest of {1, 2, 2.5, 5} x 10^k that is at least max / 4. integer: whole steps only.
+const chartStep = (max, integer) => {
+  if (!(max > 0)) return 1;
+  const raw = max / 4;
+  const k = Math.floor(Math.log10(raw));
+  for (let e = k - 1; e <= k + 1; e++) {
+    for (const m of [1, 2, 2.5, 5]) {
+      if (integer && m === 2.5 && e < 1) continue;
+      const s = +(m * 10 ** e).toPrecision(12);
+      if (s >= raw && (!integer || s >= 1)) return s;
+    }
+  }
+  return 10 ** (k + 1);
+};
+/* One SVG, no viewBox, every coordinate a percentage, its height fixed in CSS (240px, 200px on phone).
+   Nothing is measured and nothing animates, so the layout cannot loop. A bar is one rounded rect that runs
+   2% (at least 4px) past the baseline, clipped there, so its top is rounded and its base square. The
+   radius is 4px, 2px on phone, where bars are about 6px wide.
+   data: [{ date: 'YYYY-MM-DD', value }], 30 entries from fillDays. */
+const BarChart = ({ data, format = fmtNum, formatAxis = fmtCompact, label = 'Usage', integer }) => {
+  const [active, setActive] = useState(null);
+  const clip = `chart-clip${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const radius = usePhone() ? 2 : 4;
+  const n = data.length || 1;
+  const s = 100 / n;
+  const max = Math.max(0, ...data.map(d => d.value || 0));
+  const step = chartStep(max, integer);
+  const top = step * 4;
+  const p = x => `${+x.toFixed(4)}%`;
+  const height = v => (v > 0 ? Math.max(1, (v / top) * 100) : 0);
+  const lastWithValue = (() => { for (let i = n - 1; i >= 0; i--) if (data[i]?.value) return i; return n - 1; })();
+  const ticks = n === 30 ? [0, 7, 14, 21, 29] : [...new Set([0, Math.round((n - 1) / 2), n - 1])];
+  const cur = active != null ? data[active] : null;
+  const onKey = e => {
+    const keys = { ArrowLeft: -1, ArrowRight: 1 };
+    if (e.key in keys) { e.preventDefault(); setActive(a => (a == null ? lastWithValue : Math.min(n - 1, Math.max(0, a + keys[e.key])))); }
+    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActive(n - 1); }
+    else if (e.key === 'Escape') setActive(null);
+  };
+  let tip = null;
+  if (cur) {
+    const h = height(cur.value);
+    const edge = active < 3 ? 'start' : active > n - 4 ? 'end' : 'mid';
+    tip = {
+      left: p(edge === 'start' ? active * s : edge === 'end' ? (active + 1) * s : (active + 0.5) * s),
+      top: `max(calc(${p(100 - h)} - 8px), 64px)`,
+      transform: `translate(${edge === 'start' ? '0' : edge === 'end' ? '-100%' : '-50%'}, -100%)`,
+    };
+  }
+  return (
+    <div className="chart" tabIndex={0} role="group" aria-label={`${label}, last ${n} days. Use the arrow keys to read each day.`}
+      onKeyDown={onKey} onBlur={() => setActive(null)}
+      onFocus={e => { if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) setActive(a => a ?? lastWithValue); }}>
+      <div className="chart-plot">
+        <div className="chart-area">
+          <svg width="100%" aria-hidden="true" focusable="false" onPointerLeave={() => setActive(null)}>
+            {active != null && <rect className="col" x={p(active * s)} width={p(s)} y="0" height="100%" />}
+            {[1, 2, 3, 4].map(k => <line key={k} className="grid" x1="0" x2="100%" y1={p(100 - k * 25)} y2={p(100 - k * 25)} />)}
+            <defs><clipPath id={clip}><rect x="0" y="0" width="100%" height="100%" /></clipPath></defs>
+            <g clipPath={`url(#${clip})`}>
+              {data.map((d, i) => {
+                const h = height(d.value);
+                if (!h) return null;
+                return <rect key={d.date || i} className={cx('bar', i === active && 'on')} x={p(i * s + 0.17 * s)} width={p(0.66 * s)}
+                  y={p(100 - h)} height={p(h + 2)} rx={radius} ry={radius} />;
+              })}
+            </g>
+            <line className="grid base" x1="0" x2="100%" y1="100%" y2="100%" />
+            {data.map((d, i) => <rect key={`h${i}`} className="hit" x={p(i * s)} width={p(s)} y="0" height="100%" onPointerEnter={() => setActive(i)} />)}
+          </svg>
+          {cur && (
+            <div className="chart-tip" style={tip} aria-hidden="true">
+              <div className="chart-tip-value">{format(cur.value)}</div>
+              <div className="chart-tip-date">{fmtDate(cur.date, 'weekday')}</div>
+            </div>
+          )}
+        </div>
+        <div className="chart-y" aria-hidden="true">
+          {[0, 1, 2, 3, 4].map(k => <span key={k} style={{ top: p(100 - k * 25) }}>{formatAxis(+(step * k).toPrecision(12))}</span>)}
+        </div>
+      </div>
+      <div className="chart-x" aria-hidden="true">
+        {ticks.filter(i => data[i]).map(i => (
+          <span key={i} className={cx(i === 0 && 'first', i === n - 1 && 'last', n === 30 && (i === 7 || i === 21) && 'tick-minor')}
+            style={{ left: i === 0 ? 0 : i === n - 1 ? '100%' : p((i + 0.5) * s) }}>{fmtDate(data[i].date, 'day')}</span>
+        ))}
+      </div>
+      <span className="sr-only" aria-live="polite">{cur ? `${format(cur.value)}, ${fmtDate(cur.date, 'weekday')}` : ''}</span>
+      {/* In a div: a table ignores height: 1px, so .sr-only on the table itself would keep its full height. */}
+      <div className="sr-only">
+        <table>
+          <caption>{label}</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">{label}</th></tr></thead>
+          <tbody>{data.map((d, i) => <tr key={d.date || i}><td>{fmtDate(d.date, 'date')}</td><td>{format(d.value)}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+/* ── Layout ─────────────────────────────────────────────────────────────── */
+const skipToMain = e => {
+  e.preventDefault();   // a hash link would change the route
+  const main = document.getElementById('main');
+  if (!main) return;
+  if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+  main.focus();
+};
+// column: the bar's content lines up with the 880px task column (Deploy, Settings) instead of the 1120px page.
+const TopBar = ({ brand, children, right, column }) => (
+  <header className={cx('topbar', column && 'column')}>
+    <a className="skip" href="#main" onClick={skipToMain}>Skip to content</a>
+    <div className="wrap">
+      {brand}
+      <div className="topbar-main">{children}</div>
+      {right && <div className="topbar-right">{right}</div>}
+    </div>
+  </header>
+);
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+// The phone menu: a panel from the top. Focus stays inside while it is open and returns to the opener.
+const Sheet = ({ open, onClose, label, brand, children }) => {
+  const ref = useRef();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    const root = document.documentElement;
+    root.classList.add('sheet-open');
+    const all = () => [...(ref.current?.querySelectorAll(FOCUSABLE) || [])];
+    const body = ref.current?.querySelector('.sheet-body');
+    (body?.querySelector('[aria-current="page"], [aria-pressed="true"]') || body?.querySelector(FOCUSABLE) || all()[0])?.focus();
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); closeRef.current?.(); return; }
+      if (e.key !== 'Tab') return;
+      const els = all();
+      if (!els.length) return;
+      const first = els[0], last = els[els.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !ref.current.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !ref.current.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      root.classList.remove('sheet-open');
+      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+  if (!open) return null;
+  return (
+    <>
+      <div className="sheet-backdrop" onClick={() => closeRef.current?.()} />
+      <div ref={ref} className="sheet" role="dialog" aria-modal="true" aria-label={label}>
+        <div className="sheet-head">{brand}<IconButton label="Close menu" icon="x" size="lg" tip="bottom-end" onClick={() => closeRef.current?.()} /></div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </>
+  );
+};
+const SheetDivider = () => <div className="sheet-divider" role="separator" />;
+// One choice from a list, as rows in the phone sheet: items [{ key, label, selected, onSelect }]. Plain buttons
+// in a labelled group (aria-pressed marks the chosen one), so Tab moves through them as through the nav links.
+const SheetChoices = ({ label, items }) => (
+  <div className="sheet-group" role="group" aria-label={label}>
+    {items.map(it => (
+      <button key={it.key} type="button" className="menu-item" aria-pressed={!!it.selected} onClick={it.onSelect}>
+        <span className="menu-text plain"><span className="menu-label">{it.label}</span></span>
+        {it.selected && <Icon name="check" className="menu-check" />}
+      </button>
+    ))}
+  </div>
+);
+// The signed-in person: the name and email, each once. With no real name, the email alone, in the name's colour.
+const Account = ({ user }) => {
+  const name = displayName(user);
+  return (
+    <div className="acct">
+      {name && <div className="acct-name" title={name}>{name}</div>}
+      <div className={cx('acct-mail', !name && 'only')} title={user.email}>{user.email}</div>
+    </div>
+  );
+};
+// The round initials button and its menu: who is signed in, then items (Sign out, say).
+const AccountMenu = ({ user, items }) => (
+  <Dropdown align="end" label="Account" header={<Account user={user} />} items={items}
+    trigger={p => <button type="button" className="avatar" aria-label="Account" {...p}>{initials(user)}</button>} />
+);
+// Full-screen message: sign-in, no workspace, no access, a load failure. The homepage arches stand on the
+// content, so the mark stays in the inner doorway at any screen height.
+const Doorway = ({ title, children, actions }) => (
+  <main className="doorway" id="main">
+    <div className="doorway-inner">
+      <svg className="arches" viewBox="0 0 1400 900" preserveAspectRatio="xMidYMin slice" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true" focusable="false">
+        <path d="M460 900V420a240 240 0 0 1 480 0V900" />
+        <path d="M340 900V420a360 360 0 0 1 720 0V900" />
+        <path d="M220 900V420a480 480 0 0 1 960 0V900" />
+      </svg>
+      <Mark size={48} className="doorway-mark" />
+      <h1 tabIndex={-1}>{title}</h1>
+      {children && <div className="doorway-text">{children}</div>}
+      {actions && <div className="doorway-actions">{actions}</div>}
+    </div>
+  </main>
+);
+// The server's loading markup, rendered again so loading and the first render look the same.
+const BootSkeleton = () => <div className="boot" dangerouslySetInnerHTML={{ __html: BOOT_HTML }} />;
+const mount = element => ReactDOM.createRoot(document.getElementById('root')).render(<div className="app">{element}</div>);

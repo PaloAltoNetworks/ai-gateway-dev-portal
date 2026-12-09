@@ -114,7 +114,7 @@ test('the pages hold no data: served to anyone on this host, with a CSP, pinned 
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
     const html = await r.text();
     const tags = html.match(/<script src="[^"]+"[^>]*>|<link rel="stylesheet" href="https:\/\/cdn[^"]+"[^>]*>/g);
-    assert.ok(tags.length >= 4 && tags.every(t => /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), tags.join('\n'));
+    assert.ok(tags.length >= 2 && tags.every(t => /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), tags.join('\n'));
     // Compiled on the server: no Babel download, no text/babel, and only scripts carrying this response's nonce.
     assert.ok(!/text\/babel/i.test(html) && !/@babel\/standalone|babel(\.min)?\.js/i.test(html), p);
     const scripts = inlineScripts(html);

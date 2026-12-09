@@ -8,56 +8,72 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- The loading screen: plain HTML and CSS in #root, painted before any script loads. React replaces it. -->
+<style>/* @app-css */</style>
+<!-- The user portal's own styles: tokens only. -->
 <style>
-  html, body { margin: 0; background: #FAFAFA; }
-  @media (prefers-color-scheme: dark) { html, body { background: #0B0B0D; } }
-  .sk { --sk-bg:#FAFAFA; --sk-panel:#FFFFFF; --sk-line:#E7E7EA; --sk-block:#F0F0F2; --sk-mark:#3451E0;
-        position: fixed; inset: 0; display: grid; grid-template-columns: 232px 1fr; background: var(--sk-bg); }
-  @media (prefers-color-scheme: dark) { .sk { --sk-bg:#0B0B0D; --sk-panel:#141417; --sk-line:#26262B; --sk-block:#1C1C20; --sk-mark:#7C94FF; } }
-  .sk-side { background: var(--sk-panel); border-right: 1px solid var(--sk-line); padding: 22px 20px; display: flex; flex-direction: column; gap: 12px; }
-  .sk-mark { width: 22px; height: 22px; color: var(--sk-mark); flex: none; }
-  /* The 1080px content column plus the 28px padding on each side, as in the page. */
-  .sk-main { width: 100%; max-width: 1136px; margin: 0 auto; box-sizing: border-box; padding: 32px 28px; }
-  .sk-col { max-width: 760px; display: flex; flex-direction: column; }
-  .sk-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 16px; margin-top: 28px; }
-  .sk-step i { width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--sk-line); background: var(--sk-panel); }
-  .sk-step div { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
-  .sk b { display: block; border-radius: 6px; background: var(--sk-block); animation: sk 1.6s ease-in-out infinite alternate; }
-  @keyframes sk { to { opacity: .55; } }
-  @media (prefers-reduced-motion: reduce) { .sk b { animation: none; } }
-  @media (max-width: 991px) { .sk { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; } .sk-side { flex-direction: row; align-items: center; padding: 0 16px 0 56px; border-right: 0; border-bottom: 1px solid var(--sk-line); } .sk-side b { display: none; } }
-  @media (max-width: 767px) { .sk-main { padding: 24px 16px; } .sk-step { column-gap: 12px; margin-top: 24px; } }
+  .prose-col { max-width: var(--prose); }
+
+  /* Top bar: the workspace name, plain when there is only one */
+  .ws-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-weight: var(--weight-medium); }
+
+  /* Getting started */
+  .req-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .req-done { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); }
+  .req-done svg { color: var(--success); }
+  .req-note { color: var(--muted); }
+
+  /* Overview */
+  .chart-card .card-body { padding-top: var(--space-3); }
+  .chart-sk { padding-top: var(--space-2); }
+
+  /* Tables */
+  .key-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+  .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .past { color: var(--danger); }
+  .mcp-desc { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted); }
+  .catalog-tabs { margin-bottom: var(--space-4); }
+
+  /* Boot skeleton: the same frame as the first screen */
+  .boot-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+  .boot-right { display: flex; align-items: center; gap: var(--space-5); }
+  .boot-step { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+  @media (max-width: 759px) {
+    .ws-name { max-width: 180px; }
+  }
 </style>
 </head>
 <body>
 <div id="root">
-  <div class="sk" aria-busy="true" aria-label="Loading">
-    <div class="sk-side">
-      <svg class="sk-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
-      <b style="height:36px;margin-top:10px"></b>
-      <b style="height:12px;width:70%;margin-top:14px"></b><b style="height:12px;width:55%"></b><b style="height:12px;width:62%"></b><b style="height:12px;width:48%"></b>
+  <header class="topbar"><div class="wrap">
+    <div class="boot-bar">
+      <svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
+      <span class="sk" style="width:112px;height:14px"></span>
+      <span class="topbar-div hide-narrow"></span>
+      <span class="sk hide-narrow" style="width:120px;height:14px"></span>
     </div>
-    <div class="sk-main"><div class="sk-col">
-      <b style="height:28px;width:180px"></b><b style="height:14px;width:240px;max-width:70%;margin-top:12px"></b>
-      <div class="sk-step" style="margin-top:36px"><i></i><div><b style="height:16px;width:160px"></b><b style="height:14px;width:260px;max-width:90%"></b></div></div>
-      <div class="sk-step"><i></i><div><b style="height:16px;width:160px"></b><b style="height:190px"></b></div></div>
-    </div></div>
-  </div>
+    <div class="boot-right">
+      <span class="sk hide-narrow" style="width:96px;height:12px"></span>
+      <span class="sk hide-narrow" style="width:62px;height:12px"></span>
+      <span class="sk hide-narrow" style="width:58px;height:12px"></span>
+      <span class="sk hide-narrow" style="width:54px;height:12px"></span>
+      <span class="sk hide-narrow" style="width:32px;height:32px;border-radius:50%"></span>
+      <span class="sk only-narrow" style="width:36px;height:36px"></span>
+    </div>
+  </div></header>
+  <main class="page wrap" aria-busy="true" aria-label="Loading"><div class="prose-col">
+    <div class="page-header"><div class="page-header-text"><span class="sk sk-h1" style="width:200px"></span><span class="sk sk-desc" style="width:280px"></span></div></div>
+    <ol class="steps">
+      <li class="step"><span class="step-num"></span><div class="boot-step"><span class="sk" style="width:160px;height:16px"></span><span class="sk" style="width:260px;height:14px"></span></div></li>
+      <li class="step"><span class="step-num"></span><div class="boot-step"><span class="sk" style="width:160px;height:16px"></span><span class="sk" style="height:190px"></span></div></li>
+    </ol>
+  </div></main>
 </div>
 
 <!-- Pinned with Subresource Integrity, after #root so the loading screen paints while they download.
-     Recharts is loaded as Recharts.js, the file in the package; jsDelivr's .min.js is generated on request,
-     so its hash is not stable. To change a version, update the hash too (sha384 of the npm package file). -->
+     To change a version, update the hash too (sha384 of the npm package file). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js" integrity="sha384-/AfDwVDXNopzPvhxMPQ11y1OCpR6mVkWx47qzSwIiquvxkcMkZddEzDNtIOtfCpk" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.js" integrity="sha384-c99CDh0hsiVYMPgUBEuSCRm4J9PJNhisjlG05RHF/TP4vpKK1cqnhaulDYdmZuha" crossorigin="anonymous"></script>
 
 <!-- The user portal. server.js inlines public/shared.jsx at the marker below and compiles the JSX once
      at startup, so the browser runs plain JavaScript. -->
@@ -67,27 +83,36 @@
 /* User portal: read-only. Getting started, Overview, API keys and Catalog for the signed-in person,
    in whichever of their workspaces they pick. It never shows admin data and never writes. */
 
+// The portal name before /api/me answers, and after a sign-out (when document.title names a page).
+let portalName = document.title || PRODUCT;
+const muted = t => <span className="muted">{t}</span>;
+const notMatched = (me, ws) => `${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`;
+
 /* ── Getting started ────────────────────────────────────────────────────── */
-const GetStartedPage = ({ ws, me, onNavigate }) => {
+const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
+
+const GetStartedPage = ({ ws, me }) => {
   const { config } = me;
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
-  const [reqState, setReqState] = useState('idle');   // idle | listening | done
+  const overview = useApi(`/api/w/${ws.id}/overview`);   // a returning person sees step 2 done
+  const [req, setReq] = useState('idle');   // idle | listening | done | timeout
 
   // Poll my usage until a first request shows up in the logs.
   useEffect(() => {
-    if (reqState !== 'listening') return;
-    let tries = 0;
+    if (req !== 'listening') return;
+    let tries = 0, live = true;
     const check = () => api(`/api/w/${ws.id}/overview`)
-      .then(o => { if (o.requests > 0) setReqState('done'); else if (++tries >= 36) setReqState('idle'); })
-      .catch(() => setReqState('idle'));
+      .then(o => { if (!live) return; if (o.requests > 0) setReq('done'); else if (++tries >= POLL_TRIES) setReq('timeout'); })
+      .catch(() => { if (live) setReq('idle'); });
     check();
-    const t = setInterval(check, 5000);
-    return () => clearInterval(t);
-  }, [reqState, ws.id]);
+    const t = setInterval(check, POLL_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [req, ws.id]);
 
   const keyCount = keys.data?.length || 0;
   const hasKey = keyCount > 0;
+  const seen = req === 'done' || overview.data?.requests > 0;
   const model = catalog.data?.models[0]?.id || '@provider/model';
   const curl = `curl ${config.gatewayUrl}/chat/completions \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
@@ -97,223 +122,259 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
     "messages": [{ "role": "user", "content": "Hello" }]
   }'`;
 
-  const keyStep = keys.error ? (
-    <Flex align="center" gap={12} wrap="wrap">
-      <Text style={{ color: C.ink2 }}>Could not load your keys: {keys.error.message}</Text>
-      <Button size="small" onClick={keys.reload}>Try again</Button>
-    </Flex>
-  ) : keys.data === undefined ? <Sk h={16} w={260} />
-    : hasKey ? (
-      <Flex align="center" gap={12} wrap="wrap">
-        <Text style={{ color: C.ink }}>You have {keyCount} key{keyCount === 1 ? '' : 's'} in {ws.name}.</Text>
-        <Button size="small" onClick={() => onNavigate('keys')}>View keys</Button>
-      </Flex>
-    ) : <Text style={{ color: C.ink2 }}>{ws.member ? 'Ask your admin for a key. It shows up under API keys.'
-      : `${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`}</Text>;
+  const keyStep = { title: 'Get an API key' };
+  if (keys.error) Object.assign(keyStep, { state: 'current', text: `Could not load your keys. ${keys.error.message}`,
+    body: <Button size="sm" onClick={keys.reload}>Try again</Button> });
+  else if (keys.data === undefined) Object.assign(keyStep, { state: 'todo', body: <Skeleton h={16} w={260} /> });
+  else if (hasKey) Object.assign(keyStep, { state: 'done', text: `You have ${plural(keyCount, 'key')} in ${ws.name}.`,
+    body: <Button size="sm" href="#keys">View keys</Button> });
+  else Object.assign(keyStep, { state: 'current',
+    text: ws.member ? `You have no key in ${ws.name} yet. Ask your admin for one.` : notMatched(me, ws) });
 
-  const requestStep = (
-    <>
-      <CodeBlock>{curl}</CodeBlock>
-      <Flex align="center" gap={12} wrap="wrap">
-        {reqState === 'done' ? (
-          <>
-            <Flex align="center" gap={8}><icons.CheckCircleOutlined style={{ color: C.success }} /><Text style={{ color: C.ink }}>Request received.</Text></Flex>
-            <Button size="small" onClick={() => onNavigate('overview')}>View overview</Button>
-          </>
-        ) : (
-          <>
-            <Button onClick={() => setReqState('listening')} loading={reqState === 'listening'}>
-              {reqState === 'listening' ? 'Waiting for your request' : 'Check for my request'}</Button>
-            {reqState === 'listening' && <Text style={{ color: C.muted }}>Send it from your app or terminal.</Text>}
-          </>
-        )}
-      </Flex>
-    </>
+  const requestRow = seen ? (
+    <div className="req-row">
+      <span className="req-done"><Icon name="check-circle" />{req === 'done' ? 'Request received.' : 'You have sent requests in the last 30 days.'}</span>
+      <Button size="sm" href="#overview">View overview</Button>
+    </div>
+  ) : (
+    <div className="req-row">
+      <Button loading={req === 'listening'} onClick={() => setReq('listening')}>
+        {req === 'listening' ? 'Waiting for your request' : 'Check for your request'}
+      </Button>
+      {req === 'listening' && <span className="req-note">Send it from your app or terminal.</span>}
+      {req === 'timeout' && <span className="req-note">No request yet. Check again after you send one.</span>}
+    </div>
   );
 
   return (
-    <Flex vertical gap={32} style={{ maxWidth: 760 }}>
-      <PageHeader title={`Hi ${(me.user.name || me.user.email).split(/[ @]/)[0]}`}
-        description={`Make your first request in ${ws.name}.`}
-        extra={config.docsUrl && <a className="aiup-link" href={config.docsUrl} target="_blank" rel="noopener noreferrer">Developer docs <span aria-hidden="true">&rarr;</span></a>} />
-      <StepList items={[
-        { title: 'Get an API key', done: hasKey, body: keyStep },
-        { title: 'Send a request', done: reqState === 'done', locked: !hasKey, body: requestStep },
+    <div className="prose-col">
+      <PageHeader title="Getting started" description={`Make your first request in ${ws.name}.`}
+        actions={config.docsUrl && <ArrowLink href={config.docsUrl} external>Developer docs</ArrowLink>} />
+      <Steps items={[
+        keyStep,
+        { title: 'Send a request', state: seen ? 'done' : keys.data === undefined && !keys.error ? 'todo' : hasKey ? 'current' : 'locked',
+          body: <><Terminal nowrap highlight={['YOUR_API_KEY']}>{curl}</Terminal>{requestRow}</> },
       ]} />
-    </Flex>
+    </div>
   );
 };
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
+const METRICS = {
+  requests: { title: 'Requests per day', format: v => plural(v, 'request'), formatAxis: fmtCompact, integer: true },
+  // Below $1 the ticks keep their cents ($0.20, not $0.2).
+  cost: { title: 'Spend per day', format: fmtUsd, formatAxis: v => (v < 1 ? fmtUsd(v) : `$${fmtCompact(v)}`) },
+};
+
 const OverviewPage = ({ ws }) => {
   const overview = useApi(`/api/w/${ws.id}/overview`);
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const [metric, setMetric] = useState('requests');
-  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : null;
-  const mobile = useIsMobile();
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader title="Overview" description={`${ws.name}, last 30 days.`} />
-      <Loaded state={overview} rows={6}>{o => (
-        <Flex vertical gap={16} style={{ marginTop: 8 }}>
-          {o.partial && <Alert type="info" showIcon message="Based on the most recent requests. Older ones may be missing." />}
-          <Row gutter={[12, 12]}>
-            <Col xs={24} md={8}><StatTile label="Spend" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30 days" /></Col>
-            <Col xs={24} md={8}><StatTile label="Requests" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30 days" /></Col>
-            <Col xs={24} md={8}><StatTile label="Active keys" value={activeKeys ?? <Sk h={24} w={40} style={{ marginTop: 3 }} />}
-              sub={keys.data ? `of ${keys.data.length}` : null} /></Col>
-          </Row>
-          <SectionCard title={metric === 'cost' ? 'Spend per day' : 'Requests per day'}
-            extra={<Segmented size="small" value={metric} onChange={setMetric}
-              options={[{ label: 'Requests', value: 'requests' }, { label: 'Spend', value: 'cost' }]} />}>
-            <div style={{ padding: mobile ? '4px 12px 16px' : '4px 20px 20px' }}>
-              {o.series.length ? <UsageChart metric={metric}
-                data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
-                : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No requests in the last 30 days" />}
-            </div>
-          </SectionCard>
-        </Flex>
-      )}</Loaded>
-    </Flex>
+  const m = METRICS[metric];
+  const days = useMemo(() => (overview.data ? fillDays(overview.data.series, 30) : []), [overview.data]);
+
+  const keysTile = keys.error
+    ? <StatTile label="Active keys" value={muted('–')} sub="Could not load your keys" />
+    : <StatTile label="Active keys" loading={!keys.data}
+        value={keys.data && fmtNum(keys.data.filter(k => k.status === 'active').length)}
+        sub={keys.data && `of ${fmtNum(keys.data.length)}`} />;
+
+  const loading = (
+    <div className="stack" aria-busy="true" aria-label="Loading">
+      <div className="stat-grid"><StatTile label="Spend" loading /><StatTile label="Requests" loading /><StatTile label="Active keys" loading /></div>
+      <Card title="Requests per day"><div className="chart-sk"><Skeleton h={240} r={8} /></div></Card>
+    </div>
   );
+
+  return <>
+    <PageHeader title="Overview" description={`Your usage in ${ws.name} over the last 30 days.`} />
+    <Loaded state={overview} what="your usage" skeleton={loading}>{o => {
+      const spendTrend = fmtTrend(o.spend, o.spendPrev);
+      const reqTrend = fmtTrend(o.requests, o.requestsPrev);
+      return (
+        <div className="stack">
+          {o.partial && <Alert>Based on the most recent requests. Older ones may be missing.</Alert>}
+          <div className="stat-grid">
+            <StatTile label="Spend" value={fmtUsd(o.spend)} trend={spendTrend} sub={spendTrend && 'vs. previous 30 days'} />
+            <StatTile label="Requests" value={fmtCount(o.requests)} trend={reqTrend} sub={reqTrend && 'vs. previous 30 days'} />
+            {keysTile}
+          </div>
+          <Card className="chart-card" title={m.title}
+            actions={o.series.length > 0 && <Segmented size="sm" aria-label="Metric" value={metric} onChange={setMetric}
+              options={[{ value: 'requests', label: 'Requests' }, { value: 'cost', label: 'Spend' }]} />}>
+            {o.series.length
+              ? <BarChart key={metric} data={days.map(d => ({ date: d.date, value: d[metric] }))} label={m.title}
+                  format={m.format} formatAxis={m.formatAxis} integer={m.integer} />
+              : <Empty title="No requests in the last 30 days" action={<ArrowLink href="#start">Send your first request</ArrowLink>} />}
+          </Card>
+        </div>
+      );
+    }}</Loaded>
+  </>;
 };
 
 /* ── API keys (read-only) ───────────────────────────────────────────────── */
+const isPast = v => { const t = new Date(v).getTime(); return Number.isFinite(t) && t < Date.now(); };
+const KEY_COLUMNS = [
+  { key: 'name', title: 'Name', render: k => <><div className="key-name">{k.name}</div>
+      <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span></div></> },
+  { key: 'env', title: 'Environment', render: k => k.env || muted('None') },
+  { key: 'rate', title: 'Rate limit', nowrap: true, render: k => (k.rate_limit ? fmtRate(k.rate_limit) : muted('Default')) },
+  { key: 'budget', title: 'Monthly budget', nowrap: true, render: k => {
+      const ul = k.usage_limit;
+      if (!ul) return muted('No limit');
+      return ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens`;
+    } },
+  { key: 'expires', title: 'Expires', nowrap: true, render: k => (k.expires_at
+      ? <span className={isPast(k.expires_at) ? 'past' : undefined}>{fmtDate(k.expires_at, 'date')}</span> : muted('Never')) },
+  { key: 'status', title: 'Status', render: k => <Status status={k.status} /> },
+];
+
 const ApiKeysPage = ({ ws, me }) => {
   const keys = useApi(`/api/w/${ws.id}/keys`);
-  const dim = t => <Text style={{ color: C.muted }}>{t}</Text>;
-  const columns = [
-    { title: 'Name', dataIndex: 'name', render: (v, r) => (
-        <Flex vertical gap={2}><Text style={{ color: C.ink, fontWeight: 500 }}>{v}</Text>
-          <Tooltip title="Only the start and end of a key are shown.">
-            <Text style={{ fontFamily: C.mono, fontSize: 12, color: C.muted, cursor: 'default' }}>{r.key}</Text>
-          </Tooltip>
-        </Flex>) },
-    { title: 'Environment', dataIndex: 'env', render: v => v || dim('None') },
-    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Default') },
-    { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
-        !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
-    { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
-    { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
-  ];
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader title="API keys" description={`Your keys in ${ws.name}.`} />
-      {!ws.member && <Alert type="info" showIcon style={{ marginTop: 8 }}
-        message={`${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`} />}
-      <div style={{ marginTop: 8 }}>
-        <Loaded state={keys}>{data => (
-          <SectionCard>
-            <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
-              emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`No keys in ${ws.name}`} />} />
-          </SectionCard>
-        )}</Loaded>
-      </div>
-    </Flex>
-  );
+  return <>
+    <PageHeader title="API keys" description={`Your keys in ${ws.name}. Ask your admin to add or change one.`} />
+    <div className="stack">
+      {!ws.member && <Alert>{notMatched(me, ws)}</Alert>}
+      <Loaded state={keys} what="your keys" skeleton={<SkeletonTable rows={3} cols={6} />}>{data => (
+        <Table label="API keys" columns={KEY_COLUMNS} rows={data} rowKey="id"
+          empty={<Empty title={`No keys in ${ws.name}`}>{ws.member ? 'Ask your admin for one.' : null}</Empty>} />
+      )}</Loaded>
+    </div>
+  </>;
 };
 
 /* ── Catalog (read-only registry) ───────────────────────────────────────── */
-const price = v => v == null ? <Text style={{ color: C.muted }}>Not listed</Text> : fmtUsd(v);
+const price = v => (v == null ? muted('Not listed') : fmtUsd(v));
 
-const ModelsTable = ({ models }) => {
-  const cols = [
-    { title: 'Model', dataIndex: 'id', render: v => <Text copyable style={{ fontFamily: C.mono, fontSize: 12.5, color: C.ink }}>{v}</Text> },
-    { title: 'Provider', dataIndex: 'provider', render: v => <Tag bordered={false}>{v}</Tag> },
-    { title: 'Input, per 1M tokens', dataIndex: 'input', align: 'right', render: price },
-    { title: 'Output, per 1M tokens', dataIndex: 'output', align: 'right', render: price },
-  ];
-  return <SectionCard><ResponsiveTable dataSource={models} columns={cols} rowKey="id"
-    emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No models" />} /></SectionCard>;
+// The model ID's copy button shows on row hover or focus (always on phone); the URL's always shows.
+const ModelsTable = ({ models, ws }) => {
+  const priced = models.some(m => m.input != null || m.output != null);
+  const columns = [
+    { key: 'id', title: 'Model', render: m => <CopyCell value={m.id} label="Copy model ID" reveal /> },
+    { key: 'provider', title: 'Provider', render: m => <Tag>{m.provider}</Tag> },
+    priced && { key: 'input', title: 'Input, per 1M tokens', align: 'right', render: m => price(m.input) },
+    priced && { key: 'output', title: 'Output, per 1M tokens', align: 'right', render: m => price(m.output) },
+  ].filter(Boolean);
+  return <Table label="Models" columns={columns} rows={models} rowKey="id" empty={`No models in ${ws.name}`} />;
 };
 
-const McpTable = ({ servers }) => {
-  const cols = [
-    { title: 'Name', dataIndex: 'name', render: (v, r) => (
-        <Flex vertical gap={2}><Text style={{ color: C.ink, fontWeight: 500 }}>{v}</Text>
-          {r.description && <Text style={{ fontSize: 13, color: C.muted }}>{r.description}</Text>}</Flex>) },
-    { title: 'Auth', dataIndex: 'auth_type', render: v => v ? <Tag bordered={false}>{v}</Tag> : null },
-    { title: 'Gateway URL', dataIndex: 'url', render: v => (
-        <Text copyable={!!v} style={{ fontFamily: C.mono, fontSize: 12, color: C.ink2 }}>{v}</Text>) },
-    { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s === 'active' ? 'available' : s} /> },
+const AUTH = { oauth: 'OAuth', headers: 'Headers', none: 'None' };
+const authLabel = a => AUTH[String(a).toLowerCase()] || String(a)[0].toUpperCase() + String(a).slice(1);
+
+const McpTable = ({ servers, ws }) => {
+  const columns = [
+    { key: 'name', title: 'Name', render: s => <><div className="key-name">{s.name}</div>{s.description && <div className="mcp-desc">{s.description}</div>}</> },
+    { key: 'auth', title: 'Auth', render: s => (s.auth_type ? <Tag>{authLabel(s.auth_type)}</Tag> : null) },
+    { key: 'url', title: 'Gateway URL', render: s => (s.url ? <CopyCell value={s.url} label="Copy URL" small /> : null) },
+    { key: 'status', title: 'Status', render: s => <Status status={s.status === 'active' ? 'available' : s.status} /> },
   ];
-  return <SectionCard><ResponsiveTable dataSource={servers} columns={cols} rowKey="slug"
-    emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No MCP servers" />} /></SectionCard>;
+  return <Table label="MCP servers" columns={columns} rows={servers} rowKey="slug" empty={`No MCP servers in ${ws.name}`} />;
 };
 
-const CatalogPage = ({ ws }) => {
-  const [tab, setTab] = useState('models');
+const CatalogPage = ({ ws, sub, go }) => {
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
-  const count = n => (catalog.data ? ` ${n}` : '');
+  const tab = sub === 'mcp' ? 'mcp' : 'models';
+  const c = catalog.data;
+  return <>
+    <PageHeader title="Catalog" description={`Models and MCP servers you can use in ${ws.name}.`} />
+    <Segmented className="catalog-tabs" aria-label="Catalog" value={tab} onChange={v => (v === 'mcp' ? go('catalog', 'mcp') : go('catalog'))}
+      options={[{ value: 'models', label: 'Models', count: c?.models.length }, { value: 'mcp', label: 'MCP servers', count: c?.mcpServers.length }]} />
+    <Loaded state={catalog} what="the catalog" skeleton={<SkeletonTable rows={5} cols={4} />}>{data => (tab === 'models'
+      ? <ModelsTable models={data.models} ws={ws} />
+      : <McpTable servers={data.mcpServers} ws={ws} />)}</Loaded>
+  </>;
+};
+
+/* ── Shell ──────────────────────────────────────────────────────────────── */
+const NAV = [
+  { key: 'start', label: 'Getting started' },
+  { key: 'overview', label: 'Overview' },
+  { key: 'keys', label: 'API keys' },
+  { key: 'catalog', label: 'Catalog' },
+];
+const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
+const TITLES = { start: 'Getting started', overview: 'Overview', keys: 'API keys', catalog: 'Catalog' };
+
+const WorkspaceSwitcher = ({ me, ws, choose }) => {
+  if (me.workspaces.length < 2) return <span className="ws-name" title={ws.name}>{ws.name}</span>;
   return (
-    <Flex vertical gap={16}>
-      <PageHeader title="Catalog" description={`What you can use in ${ws.name}.`} />
-      <Segmented value={tab} onChange={setTab} style={{ alignSelf: 'flex-start', marginTop: 8 }}
-        options={[{ label: `Models${count(catalog.data?.models.length)}`, value: 'models' },
-          { label: `MCP servers${count(catalog.data?.mcpServers.length)}`, value: 'mcp' }]} />
-      <Loaded state={catalog}>{c => tab === 'models' ? <ModelsTable models={c.models} /> : <McpTable servers={c.mcpServers} />}</Loaded>
-    </Flex>
+    <Dropdown label="Workspace"
+      items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id, onSelect: () => choose(w.id) }))}
+      trigger={p => (
+        <MenuButton icon="chevrons-up-down" aria-label={`Workspace: ${ws.name}`} title={ws.name} {...p}>{ws.name}</MenuButton>
+      )} />
   );
 };
 
-/* ── App ────────────────────────────────────────────────────────────────── */
-const NAV = [
-  { key: 'start', label: 'Getting started', icon: <icons.ArrowRightOutlined /> },
-  { key: 'overview', label: 'Overview', icon: <icons.BarChartOutlined /> },
-  { key: 'keys', label: 'API keys', icon: <icons.KeyOutlined /> },
-  { key: 'catalog', label: 'Catalog', icon: <icons.AppstoreOutlined /> },
-];
-const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
+const Portal = ({ me, ws, choose }) => {
+  const [page, sub, go] = useHashRoute(PAGES, 'start');
+  const narrow = useNarrow();
+  const [menu, setMenu] = useState(false);
+  const name = me.config.portalName;
+  useEffect(() => { document.title = `${TITLES[page]} · ${name}`; }, [page, name]);
+  useEffect(() => { if (!narrow) setMenu(false); }, [narrow]);
+  const Page = PAGES[page];
+  const brand = <Brand name={name} href="#start" />;
 
-/* The same frame as the loading screen in #root, while /api/me answers. */
-const PortalSkeleton = () => {
-  const desktop = Grid.useBreakpoint().lg ?? window.innerWidth >= DRAWER_BELOW;
-  const mobile = useIsMobile();
+  return <>
+    <TopBar brand={brand}
+      right={narrow
+        ? <IconButton label="Open menu" icon="menu" size="lg" tip="bottom-end" aria-expanded={menu} onClick={() => setMenu(true)} />
+        : <>
+            <NavLinks items={NAV} active={page} />
+            <AccountMenu user={me.user} items={[{ key: 'out', label: 'Sign out', icon: 'sign-out', href: '/auth/logout' }]} />
+          </>}>
+      {!narrow && <><span className="topbar-div" aria-hidden="true" /><WorkspaceSwitcher me={me} ws={ws} choose={choose} /></>}
+    </TopBar>
+    <Sheet open={menu} onClose={() => setMenu(false)} label="Menu" brand={<Brand name={name} />}>
+      {me.workspaces.length > 1 && <>
+        <SheetChoices label="Workspace" items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id,
+          onSelect: () => { choose(w.id); setMenu(false); } }))} />
+        <SheetDivider />
+      </>}
+      <NavLinks items={NAV} active={page} vertical onSelect={() => setMenu(false)} />
+      <SheetDivider />
+      <Account user={me.user} />
+      <Button variant="ghost" icon="sign-out" href="/auth/logout">Sign out</Button>
+    </Sheet>
+    <main id="main" className="page wrap">
+      <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} />
+    </main>
+  </>;
+};
+
+/* ── Screens with nothing to show ───────────────────────────────────────── */
+const Login = () => {
+  const [going, setGoing] = useState(false);
+  useEffect(() => { document.title = portalName; }, []);
   return (
-    <div aria-busy="true" aria-label="Loading" style={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: desktop ? '232px 1fr' : '1fr', alignContent: 'start' }}>
-      {desktop ? <Flex vertical gap={12} style={{ background: C.surface, borderRight: `1px solid ${C.line}`, padding: '22px 20px', minHeight: '100vh', boxSizing: 'border-box' }}>
-        <Mark /><Sk h={36} style={{ marginTop: 10 }} />{[70, 55, 62, 48].map((w, i) => <Sk key={i} w={`${w}%`} style={i ? null : { marginTop: 14 }} />)}
-      </Flex> : <Flex align="center" style={{ height: 56, padding: '0 16px 0 56px', background: C.surface, borderBottom: `1px solid ${C.line}` }}><Mark /></Flex>}
-      {/* Getting started, the first page after sign-in: title, line, then two numbered steps. */}
-      <div style={{ width: '100%', maxWidth: 1136, margin: '0 auto', padding: mobile ? '24px 16px' : '32px 28px', boxSizing: 'border-box' }}>
-        <Flex vertical style={{ maxWidth: 760 }}>
-          <Sk h={28} w={180} /><Sk h={14} w={240} style={{ maxWidth: '70%', marginTop: 12 }} />
-          {[[260, 14], [null, 190]].map(([w, h], i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: mobile ? 12 : 16, marginTop: i ? (mobile ? 24 : 28) : 36 }}>
-              <span style={{ width: 28, height: 28, borderRadius: '50%', boxSizing: 'border-box', border: `1px solid ${C.line}`, background: C.surface }} />
-              <Flex vertical gap={10} style={{ paddingTop: 6 }}><Sk h={16} w={160} /><Sk h={h} w={w || '100%'} style={w ? { maxWidth: '90%' } : null} /></Flex>
-            </div>
-          ))}
-        </Flex>
-      </div>
-    </div>
+    <Doorway title={portalName}
+      actions={<Button variant="primary" size="lg" block loading={going}
+        onClick={() => { setGoing(true); window.location.href = '/auth/login'; }}>Sign in with SSO</Button>}>
+      Sign in with your company account.
+    </Doorway>
   );
 };
 
 function App() {
   const { me, error, reload } = useMe('/api/me');
-  const [ws, chooseWorkspace] = useWorkspace('workspace', me?.workspaces);
-  const [active, setActive] = useState('start');
-  useEffect(() => { if (me?.config) document.title = me.config.portalName; }, [me]);
+  const [ws, choose] = useWorkspace('workspace', me?.workspaces);
+  if (me?.config?.portalName) portalName = me.config.portalName;
 
-  let body;
-  if (error) body = <LoadError message={error} onRetry={reload} />;
-  else if (me === undefined) body = <PortalSkeleton />;
-  else if (!me) body = <LoginScreen portalName={document.title} loginHref="/auth/login" />;
-  else if (!ws) body = <Centered><Result status="403" title="No workspace yet"
-    subTitle="Your sign-in is not mapped to a workspace. Ask your admin." /></Centered>;
-  else {
-    const Page = PAGES[active] || GetStartedPage;
-    body = (
-      <Shell me={me} ws={ws} nav={NAV} active={active} onNavSelect={setActive}
-        onWorkspaceChange={id => { chooseWorkspace(id); setActive('start'); }}>
-        <Page key={`${ws.id}:${active}`} ws={ws} me={me} onNavigate={setActive} />
-      </Shell>
-    );
-  }
-  return <AppRoot>{body}</AppRoot>;
+  if (error) return (
+    <Doorway title="Could not load the portal" actions={<Button onClick={reload}>Try again</Button>}>{error}</Doorway>
+  );
+  if (me === undefined) return <BootSkeleton />;
+  if (!me) return <Login />;
+  if (!ws) return (
+    <Doorway title="No workspace yet" actions={<Button variant="ghost" icon="sign-out" href="/auth/logout">Sign out</Button>}>
+      Your sign-in is not mapped to a workspace. Ask your admin.
+    </Doorway>
+  );
+  return <Portal me={me} ws={ws} choose={choose} />;
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+mount(<App />);
 </script>
 </body></html>
