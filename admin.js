@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp, compilePage, newNonce, SIGN_IN_NOTICES } from './server.js';
-import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels } from './gateway.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
@@ -388,6 +388,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
   };
   const KEY_NAME = /^[A-Za-z0-9 ._-]{1,60}$/;
+  const listed = xs => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`);
   const keyError = (err, doing) => {
     if (err instanceof Fail) return err.message;
     if (err.upstream === 401 || err.upstream === 403) return 'The key admin account cannot change keys in this workspace. Give it the Superuser role on All Apps & Services.';
@@ -445,7 +446,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let servicesError = null;
     const [people, services] = w ? await Promise.all([keyPeople(w),
       keyServices(w).catch(err => { servicesError = keyError(err, 'list the service keys'); return []; })]) : [[], []];
-    return { workspaces, workspace: w, people, services, servicesError, serviceKeys: cfg.serviceKeys.metadataKeys.length > 0, delivery: deliveryState() };
+    return { workspaces, workspace: w, people, services, servicesError, serviceKeys: cfg.serviceKeys.metadataKeys.length > 0,
+      labelKeys: cfg.serviceKeys.metadataKeys, identifiers: Object.keys(cfg.serviceKeys.owners).sort(), delivery: deliveryState() };
   }
 
   // A person may get a new key only when the console can name them in that workspace.
@@ -515,6 +517,37 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       }
       audit('servicekey.rotate', { outcome: 'ok', ws: w.id, key_id: k.id, people: k.people });
       return { oldWorksUntil: r.key_transition_expires_at || null, people: k.people };
+    }),
+    // A new service key for the people the admin names, by the label setup chose. Its value is sealed into its
+    // description, as a hand-off would, so its owners can show it in the user portal; the console never sees it.
+    createService: keyAction('servicekey.create', 'make the key', async (w, b) => {
+      const { metadataKeys, owners } = cfg.serviceKeys;
+      if (!metadataKeys.length) fail('Set up Service keys in Settings first.');
+      const name = text(b.name, 'Key name', { max: 60 });
+      if (!KEY_NAME.test(name)) fail('Name the key with up to 60 letters, numbers, spaces, dots, dashes or underscores.');
+      const label = b.label == null || b.label === '' ? metadataKeys[0] : String(b.label);
+      if (!metadataKeys.includes(label)) fail(`Choose one of your labels: ${metadataKeys.join(', ')}.`);
+      const named = [...new Set((Array.isArray(b.owners) ? b.owners : String(b.owners ?? '').split(/[\s,;]+/))
+        .map(x => String(x).trim().toLowerCase()).filter(Boolean))];
+      if (!named.length) fail('Name at least one owner: an email address, or an identifier from your list.');
+      if (named.length > 20) fail('Name up to 20 owners.');
+      const odd = named.filter(t => !isOwnerEmail(t) && !owners[t]);
+      if (odd.length) fail(`${listed(odd)} ${odd.length === 1 ? 'is not an email address or an identifier' : 'are not email addresses or identifiers'} from your list.`);
+      const value = named.join(', ');
+      const people = [...new Set(serviceKeyLabels({ [label]: value }, cfg.serviceKeys).flatMap(l => l.emails))];
+      const expiresAt = futureDate(b.expiresAt, 'End date');
+      const g = keyAdmin();
+      const made = await g.serviceKeys.create(w.id, { name, scopes: ['completions.write'], description: 'Made in AI User Portal',
+        defaults: { metadata: { aiup: '1', [label]: value } }, ...(expiresAt && { expires_at: expiresAt }) });
+      try {
+        await g.serviceKeys.update(w.id, made.id, { description: sealForDescription(made.key, cfg.portal.deliveryKey, serviceSeal(w.id, made.id)) });
+      } catch (err) {
+        // The key stays: it carries its label, and a hand-off gives it a value its owners can show.
+        audit('servicekey.create', { outcome: 'partial', ws: w.id, key_id: made.id, name, reason: 'not_delivered' });
+        fail(`${name} was made, but its value could not be handed off. Hand it off from the list to give its owners a value.`);
+      }
+      audit('servicekey.create', { outcome: 'ok', ws: w.id, key_id: made.id, name, label, people });
+      return { id: made.id, name, people };
     }),
     create: keyAction('key.create', 'make the key', async (w, b) => {
       const name = text(b.name, 'Key name', { max: 60 });
@@ -931,6 +964,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/expire': () => keysApi.expire(body),
       'POST /api/keys/revoke': () => keysApi.revoke(body),
       'POST /api/keys/hand-off': () => keysApi.handOff(body),
+      'POST /api/keys/service': () => keysApi.createService(body),
       'GET /api/keys/jwt': () => jwtInfo(),
       'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
     }[route];

@@ -225,6 +225,14 @@ const ICONS16 = {
   alert: <path d="M7.13 2.6a1 1 0 0 1 1.74 0l5.4 9.9a1 1 0 0 1-.87 1.5H2.6a1 1 0 0 1-.87-1.5ZM8 6.5v3m0 2v.01" />,
   'check-circle': <><circle cx="8" cy="8" r="6.25" /><path d="m5.5 8.25 1.75 1.75 3.25-3.75" /></>,
   'x-circle': <><circle cx="8" cy="8" r="6.25" /><path d="m6 6 4 4m0-4-4 4" /></>,
+  // Sidebar nav
+  flag: <path d="M3.5 13.75V2.75m0 .5h8.25L10.25 6l1.5 2.75H3.5" />,
+  chart: <path d="M2.5 13.25h11M4.75 10.75v-3M8 10.75V4.5m3.25 6.25V8.25" />,
+  key: <><circle cx="5.25" cy="10.75" r="2.75" /><path d="m7.25 8.75 5.5-5.5m-1.75 1.75 1.5 1.5M9.25 6.75l1.25 1.25" /></>,
+  grid: <><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.25" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.25" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.25" /><rect x="9" y="9" width="4.5" height="4.5" rx="1.25" /></>,
+  server: <><rect x="2.5" y="2.75" width="11" height="4.25" rx="1.25" /><rect x="2.5" y="9" width="11" height="4.25" rx="1.25" /><path d="M5 4.9h.01M5 11.1h.01" /></>,
+  sliders: <path d="M2.5 4.75h5.25m3 0h2.75m-11 6.5h2.75m3 0h5.25M9.25 3.25v3m-3 3.5v3" />,
+  book: <path d="M8 4.25C6.75 3.1 4.9 2.5 2.75 2.5v9.75c2.15 0 4 .6 5.25 1.75 1.25-1.15 3.1-1.75 5.25-1.75V2.5C11.1 2.5 9.25 3.1 8 4.25Zm0 0V14" />,
 };
 // 24 grid: feature glyphs, verbatim from the homepage.
 const ICONS24 = {
@@ -971,8 +979,9 @@ const TopBar = ({ brand, children, right, column }) => (
   </header>
 );
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
-// The phone menu: a panel from the top. Focus stays inside while it is open and returns to the opener.
-const Sheet = ({ open, onClose, label, brand, children }) => {
+// The phone menu: a panel from the top, or with drawer, from the left. Focus stays inside while it is open and
+// returns to the opener.
+const Sheet = ({ open, onClose, label, brand, drawer, children }) => {
   const ref = useRef();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -1004,13 +1013,63 @@ const Sheet = ({ open, onClose, label, brand, children }) => {
   return (
     <>
       <div className="sheet-backdrop" onClick={() => closeRef.current?.()} />
-      <div ref={ref} className="sheet" role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={ref} className={cx('sheet', drawer && 'drawer')} role="dialog" aria-modal="true" aria-label={label}>
         <div className="sheet-head">{brand}<IconButton label="Close menu" icon="x" size="lg" tip="bottom-end" onClick={() => closeRef.current?.()} /></div>
         <div className="sheet-body">{children}</div>
       </div>
     </>
   );
 };
+
+/* The app frame: a sidebar with the brand, a switch (the workspace, say), the nav, and a foot (who is signed in).
+   Below 960px, a bar whose menu button opens the same sidebar as a drawer. Both are in the page and CSS shows
+   one, so the first paint matches the loading screen. nav: [{ key, label, icon, href }]. drawerSwitch: the
+   switch as it shows in the drawer, when a menu there would be awkward. */
+const SideNav = ({ items, active, label, onSelect }) => (
+  <nav className="side-nav" aria-label={label}>
+    {items.map(it => (
+      <a key={it.key} href={it.href || `#${it.key}`} aria-current={it.key === active ? 'page' : undefined}
+        onClick={e => { if (onSelect && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onSelect(it.key, e); }}>
+        {it.icon && <Icon name={it.icon} />}<span>{it.label}</span>
+      </a>
+    ))}
+  </nav>
+);
+const AppShell = ({ brand, sideSwitch, drawerSwitch, nav, active, navLabel = 'Main', foot, children }) => {
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (!narrow) setOpen(false); }, [narrow]);
+  const close = () => setOpen(false);
+  return (
+    <div className="shell">
+      <a className="skip" href="#main" onClick={skipToMain}>Skip to content</a>
+      <aside className="side">
+        <div className="side-brand">{brand}</div>
+        {sideSwitch && <div className="side-switch">{sideSwitch}</div>}
+        <SideNav items={nav} active={active} label={navLabel} />
+        {foot && <div className="side-foot">{foot}</div>}
+      </aside>
+      <header className="shell-bar">
+        <IconButton label="Open menu" icon="menu" size="lg" tip="bottom-start" aria-expanded={open} onClick={() => setOpen(true)} />
+        {brand}
+      </header>
+      <Sheet open={open} onClose={close} label="Menu" brand={brand} drawer>
+        {(drawerSwitch || sideSwitch) && <div className="side-switch">{drawerSwitch || sideSwitch}</div>}
+        <SideNav items={nav} active={active} label={navLabel} onSelect={close} />
+        {foot && <div className="side-foot">{foot}</div>}
+      </Sheet>
+      <div className="shell-main">{children}</div>
+    </div>
+  );
+};
+// The signed-in person at the foot of the sidebar, with Sign out.
+const SideAccount = ({ user, onSignOut }) => (
+  <div className="side-acct">
+    <span className="avatar" aria-hidden="true">{initials(user)}</span>
+    <Account user={user} />
+    <IconButton label="Sign out" icon="sign-out" tip="top-end" onClick={onSignOut} />
+  </div>
+);
 const SheetDivider = () => <div className="sheet-divider" role="separator" />;
 // One choice from a list, as rows in the phone sheet: items [{ key, label, selected, onSelect }]. Plain buttons
 // in a labelled group (aria-pressed marks the chosen one), so Tab moves through them as through the nav links.

@@ -11,7 +11,7 @@
 <style>/* @app-css */</style>
 <!-- Deploy and Settings only. Tokens only, no raw colours. -->
 <style>
-  /* One 880px column (.page.column), and the bar lines up with it (ConsoleBar column) */
+  /* One 880px column (.page.column) beside the sidebar */
   .console .seg { margin-bottom: var(--space-6); }
 
   /* Try it on this machine */
@@ -61,8 +61,9 @@
   @media (min-width: 760px) { .keys .table { overflow: visible; } }
 
   /* JWT */
-  .jwt-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
-  .jwt-form-actions { display: flex; gap: var(--space-2); }
+  .jwt-form, .sk-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
+  .jwt-form-actions, .sk-form-actions { display: flex; gap: var(--space-2); }
+  .sk-form { margin-bottom: var(--space-5); }
   .jwt-claims { margin-top: var(--space-5); }
   .jwt-claims h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-semibold); color: var(--ink); }
   .jwt-note { margin-top: var(--space-3); font-size: 13px; line-height: 18px; color: var(--muted); }
@@ -70,8 +71,9 @@
   .saved-in + .term-group { margin-top: var(--space-4); }
 
   /* Boot skeleton */
-  .boot-nav { display: flex; gap: var(--space-1); }
-  .boot-nav > span { display: flex; align-items: center; height: 36px; padding: 0 var(--space-3); }
+  .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+  .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
+  .boot-nav-v .sk { margin: 12px 10px; }
   .boot-seg { width: 306px; height: 38px; margin-bottom: var(--space-6); border-radius: var(--radius-md); }
   .boot-steps .step-main .sk:first-child { margin-top: 5px; }
   .boot-steps .step-main .sk + .sk { margin-top: var(--space-4); }
@@ -89,12 +91,14 @@
 <body>
 <!-- The loading screen: plain HTML on the kit's classes, painted before any script loads. BootSkeleton
      renders this same markup until the console's first answer arrives. -->
-<div id="root">
-  <header class="topbar column"><div class="wrap">
-    <span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span>
-    <div class="topbar-main"></div>
-    <div class="topbar-right"><div class="boot-nav" aria-hidden="true"><span><span class="sk" style="width:48px;height:12px"></span></span><span><span class="sk" style="width:56px;height:12px"></span></span></div></div>
-  </div></header>
+<div id="root"><div class="shell">
+  <aside class="side" aria-hidden="true">
+    <div class="side-brand"><span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span></div>
+    <div class="boot-nav-v"><span class="sk" style="width:46%;height:12px"></span><span class="sk" style="width:36%;height:12px"></span><span class="sk" style="width:50%;height:12px"></span></div>
+    <div class="side-foot"><div class="boot-nav-v"><span class="sk" style="width:34%;height:12px"></span></div></div>
+  </aside>
+  <header class="shell-bar" aria-hidden="true"><span class="sk" style="width:36px;height:36px"></span><span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span></header>
+  <div class="shell-main">
   <main class="page wrap column console" aria-busy="true" aria-label="Loading">
     <div class="page-header"><div class="page-header-text">
       <span class="sk sk-h1" style="width:120px"></span>
@@ -106,7 +110,8 @@
       <li class="step"><span class="step-num">2</span><div class="step-main"><span class="sk" style="width:180px;height:16px"></span><span class="sk" style="height:56px"></span></div></li>
     </ol>
   </main>
-</div>
+  </div>
+</div></div>
 
 <!-- Only React is loaded from the CDN, pinned with Subresource Integrity: these pages run with the console's
      authority. To change a version, update the hash too (sha384 of the npm package file). They sit after
@@ -439,12 +444,35 @@ const NoKeyAdmin = () => (
   </>
 );
 
+// A new service key: its name, the people who own it (by the label setup chose), and when it ends.
+const ENDS = [{ value: '', label: 'Never' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: '1 year' }];
+const ServiceKeyForm = ({ labelKeys, identifiers, busy, onMake, onCancel }) => {
+  const [f, setF] = useState({ name: '', owners: [], label: labelKeys[0], ends: '' });
+  const set = k => v => setF(x => ({ ...x, [k]: v }));
+  return (
+    <div className="sk-form">
+      <Field label="Name"><Input value={f.name} onChange={set('name')} placeholder="billing-service" width={320} onEnter={() => onMake(f)} /></Field>
+      <Field label="Owners" help={identifiers.length ? 'Email addresses, or identifiers from your list. They can show the key in the user portal whenever they need it.'
+        : 'Email addresses. They can show the key in the user portal whenever they need it.'}>
+        <TagInput value={f.owners} onChange={set('owners')} suggestions={identifiers} separators={[',', ' ', ';']} placeholder="name@example.com" />
+      </Field>
+      {labelKeys.length > 1 && <Field label="Label"><Segmented value={f.label} onChange={set('label')} options={labelKeys.map(k => ({ value: k, label: k }))} aria-label="Label" /></Field>}
+      <Field label="Ends"><Segmented value={f.ends} onChange={set('ends')} options={ENDS} aria-label="Ends" /></Field>
+      <div className="sk-form-actions">
+        <Button variant="primary" loading={busy} onClick={() => onMake(f)}>Make key</Button>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+      </div>
+    </div>
+  );
+};
+
 // The workspace is the sub-route (#keys/<workspace ID>), so a link can open one.
 const KeysPage = ({ sub, go, doc }) => {
   const info = useApi(`/api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
   const [busy, setBusy] = useState(null);         // the key ID, user ID or 'all' being worked on
   const [notice, setNotice] = useState(null);     // { tone, text, sub }
   const [confirm, setConfirm] = useState(null);   // { revoke: row } | { all: n } | { handOff: service key }
+  const [making, setMaking] = useState(false);    // the new service key form is open
   const d = info.data;
 
   const act = async (id, path, body, done) => {
@@ -467,6 +495,16 @@ const KeysPage = ({ sub, go, doc }) => {
         sub: r.failed.slice(0, 5).map(f => `${f.email}: ${f.error}`).join(' ') }
     : { tone: 'success', text: `Made ${plural(r.made, 'key')}. Each person can see theirs once, in the user portal.` }));
 
+  const makeService = async f => {
+    setBusy('new'); setNotice(null); setConfirm(null);
+    const r = await post('/api/keys/service', { workspaceId: d.workspace.id, name: f.name.trim(), owners: f.owners, label: f.label,
+      expiresAt: f.ends ? daysFromNow(Number(f.ends)) : null });
+    setBusy(null);
+    if (r.ok) setMaking(false);
+    setNotice(r.ok ? { tone: 'success', text: `Made ${r.name}. ${listOf(r.people)} can show it in the user portal whenever they need it.` }
+      : { tone: 'danger', text: r.error });
+    if (r.ok || /was made/.test(r.error || '')) info.reload();
+  };
   const handOff = k => act(k.id, 'hand-off', { keyId: k.id }, r => ({ tone: 'success',
     text: `Handed off ${k.name}. ${listOf(r.people)} can show it in the user portal whenever they need it.`,
     sub: r.oldWorksUntil ? `The old value keeps working until ${timeOf(r.oldWorksUntil)}.` : null }));
@@ -540,9 +578,13 @@ const KeysPage = ({ sub, go, doc }) => {
             </Section>
           )}
           <Section title="Service keys" description={data.serviceKeys
-              ? 'Hand one off to rotate it. Its owners can then show the new value in the user portal whenever they need it.'
+              ? 'Make one for the people who own it, or hand one off to rotate it. Its owners can show its value in the user portal whenever they need it.'
               : 'Hand service keys to the people who own them, by a label in each key\'s metadata.'}
-            actions={<Button size="sm" href="/setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>}>
+            actions={<>
+              {data.serviceKeys && !making && <Button size="sm" icon="plus" onClick={() => { setNotice(null); setConfirm(null); setMaking(true); }}>New service key</Button>}
+              <Button size="sm" href="/setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>
+            </>}>
+            {making && <ServiceKeyForm labelKeys={data.labelKeys} identifiers={data.identifiers} busy={busy === 'new'} onMake={makeService} onCancel={() => setMaking(false)} />}
             {confirm?.handOff && (
               <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
                 <Button size="sm" variant="primary" onClick={() => handOff(confirm.handOff)}>Rotate and hand off</Button></>}>
@@ -552,7 +594,7 @@ const KeysPage = ({ sub, go, doc }) => {
             )}
             {data.servicesError && <Alert tone="danger">{data.servicesError}</Alert>}
             {data.serviceKeys && !data.servicesError && <Table label={`Service keys in ${data.workspace.name}`} columns={serviceColumns} rows={data.services} rowKey="id"
-              empty={<Empty title={`No labelled service keys in ${data.workspace.name}`}>Add an owner label to a service key in Strata Cloud Manager.</Empty>} />}
+              empty={<Empty title={`No labelled service keys in ${data.workspace.name}`}>Make one with New service key, or add an owner label to one in Strata Cloud Manager.</Empty>} />}
           </Section>
           <JwtSection doc={doc} go={go} />
         </>;
@@ -657,7 +699,8 @@ const JwtSection = ({ doc, go }) => {
 /* ── App ────────────────────────────────────────────────────────────────── */
 // Keys shows only when a key admin account is saved.
 const PAGES = { deploy: 'Deploy', keys: 'Keys', settings: 'Settings' };
-const navFor = me => Object.entries(PAGES).filter(([k]) => k !== 'keys' || me?.keyAdmin).map(([key, label]) => ({ key, label, href: `#${key}` }));
+const ICONS = { deploy: 'server', keys: 'key', settings: 'sliders' };
+const navFor = me => Object.entries(PAGES).filter(([k]) => k !== 'keys' || me?.keyAdmin).map(([key, label]) => ({ key, label, icon: ICONS[key], href: `#${key}` }));
 
 function App() {
   const { me, error, reload } = useMe('/api/admin/me');
@@ -676,14 +719,14 @@ function App() {
   }
   if (me === undefined || unfinished) return <BootSkeleton />;
   return (
-    <>
-      <ConsoleBar label="Admin console" nav={nav} active={page} column />
+    <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
+      foot={<a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>}>
       <main id="main" className="page wrap column console">
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
           : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
           : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
       </main>
-    </>
+    </AppShell>
   );
 }
 

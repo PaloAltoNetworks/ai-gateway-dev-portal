@@ -277,7 +277,7 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 </table></div>
 
 <h2 id="service-keys">Service keys</h2>
-<p>Optional. Hand service keys to the people who own them. Each owner sees their service keys on <strong>API keys</strong> in the user portal, below their personal keys, and can show a key's value whenever they need it. Everyone else sees nothing of them.</p>
+<p>Optional. Make service keys for the people who own them, or hand existing ones to them. Each owner sees their service keys on <strong>API keys</strong> in the user portal, below their personal keys, and can show a key's value whenever they need it. Everyone else sees nothing of them.</p>
 <p>A service key goes to the people its label names: a default metadata key on the service key in Strata Cloud Manager, such as <code>service_owner</code>. A label can name owners in two ways.</p>
 <ul>
   <li><strong>Email address</strong>: <code>service_owner: ana@example.com</code>. List several owners with commas: <code>ana@example.com, raj@example.com</code>.</li>
@@ -294,6 +294,14 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
   <li>Click <strong>Save and continue</strong>, then generate the files again on <strong>Deploy</strong> and redeploy. They now carry <code>SERVICE_KEY_METADATA</code> and, for identifiers, <code>SERVICE_KEY_OWNERS</code>.</li>
 </ol>
 <p>Owners see a service key only in workspaces they are a member of. Matching ignores case.</p>
+<h3 id="make-service-key">Make a service key</h3>
+<p>With the <a href="#key-admin">key admin</a>, make service keys in the console. On <strong>Keys</strong>, under <strong>Service keys</strong>, click <strong>New service key</strong>.</p>
+<ol>
+  <li>Name the key, for example <code>billing-service</code>.</li>
+  <li>Enter its owners: email addresses, or identifiers from your list. With more than one metadata key, choose the label to save them under.</li>
+  <li>Choose when it ends, or Never, then click <strong>Make key</strong>.</li>
+</ol>
+<p>The console makes the key with the label, then seals its value into the key's description, as a hand-off does. Its owners can show it in the user portal right away. The console never sees the value. If sealing fails, the key stays with its label: click <strong>Hand off</strong> on it to give its owners a value.</p>
 <h3>Hand off a key</h3>
 <p>A service key's value exists only when it is made or rotated, so owners can show it once the console hands it off. This needs the <a href="#key-admin">key admin</a>. On <strong>Keys</strong>, under <strong>Service keys</strong>, click <strong>Hand off</strong>. The console rotates the key and seals the new value into its description, bound to that key and workspace, with the user portal's <code>KEY_DELIVERY_KEY</code>. The console never sees the value.</p>
 <ul>

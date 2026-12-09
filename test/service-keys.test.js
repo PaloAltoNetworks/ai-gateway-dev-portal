@@ -286,6 +286,80 @@ test('each showing is in the portal log, with who, which key and its label, and 
   assert.ok(!lines.some(l => l.includes(firstSecret)));
 });
 
+/* ── Making a service key ── */
+
+test('the key admin makes a service key for the people it names; its value is sealed for them, and the console never sees it', async () => {
+  const before = mock.state.keys.length;
+  const r = await post('/api/keys/service', { workspaceId: 'ws-data', name: 'billing-service', owners: ['Team-Data', 'Ana.Lee@example.com', 'team-data'],
+    expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.people, ['sarah.chen@example.com', 'diane.kowalski@example.com', 'ana.lee@example.com']);
+  assert.ok(!JSON.stringify(r.body).includes('sk-mock-'));
+  assert.equal(mock.state.keys.length, before + 1);
+  const k = mockKey(r.body.id);
+  assert.equal(k.type, 'workspace-service');
+  assert.equal(k.name, 'billing-service');
+  assert.equal(k.user_id, null);
+  assert.deepEqual(k.scopes, ['completions.write']);
+  assert.deepEqual(k.defaults.metadata, { aiup: '1', service_owner: 'team-data, ana.lee@example.com' });
+  assert.ok(Date.parse(k.expires_at) > Date.now() + 29 * 86_400_000);
+  assert.ok(isSealed(k.description) && !k.description.includes('sk-mock-'));
+  const made = mock.state.calls.findLast(c => c.method === 'POST' && c.path === '/api-keys/service');
+  assert.equal(made.body.workspace_id, 'ws-data');
+  const line = auditLines().findLast(l => l.audit === 'servicekey.create');
+  assert.deepEqual([line.outcome, line.key_id, line.label, line.people], ['ok', r.body.id, 'service_owner', r.body.people]);
+  assert.ok(!fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').includes('sk-mock-'));
+  // Keys lists it as handed off, and each owner can show it in the user portal.
+  const keys = await get('/api/keys?workspace=ws-data');
+  assert.ok(keys.body.services.some(x => x.id === r.body.id && x.sealed));
+  assert.deepEqual(keys.body.labelKeys, ['service_owner']);
+  assert.deepEqual(keys.body.identifiers, ['team-data']);
+  for (const email of ['diane.kowalski@example.com', 'ana.lee@example.com']) {
+    const p = await portalAs(email);
+    const list = await p.json('/api/w/ws-data/service-keys');
+    assert.ok(list.body.some(x => x.id === r.body.id && x.showable), email);
+    const shown = await p.reveal(r.body.id);
+    assert.equal(shown.status, 200, JSON.stringify(shown.body));
+    assert.match(shown.body.secret, /^sk-mock-[0-9a-f]{24}$/);
+  }
+});
+
+test('a new service key needs a plain name, owners the console knows and one of the labels', async () => {
+  const before = mock.state.keys.length;
+  const ok = { workspaceId: 'ws-data', name: 'reports', owners: ['team-data'] };
+  const cases = [
+    [{ ...ok, name: '' }, /Key name/],
+    [{ ...ok, name: 'reports/2026' }, /Name the key with up to 60 letters/],
+    [{ ...ok, owners: [] }, /Name at least one owner/],
+    [{ ...ok, owners: ['ops', 'not-an-email@'] }, /ops, not-an-email@ are not email addresses or identifiers from your list/],
+    [{ ...ok, owners: Array.from({ length: 21 }, (_, i) => `p${i}@example.com`) }, /up to 20 owners/],
+    [{ ...ok, label: 'team' }, /Choose one of your labels: service_owner/],
+    [{ ...ok, expiresAt: new Date(Date.now() + 60_000).toISOString() }, /at least an hour from now/],
+    [{ ...ok, workspaceId: 'ws-elsewhere' }, /cannot reach this workspace/],
+  ];
+  for (const [b, re] of cases) {
+    const r = await post('/api/keys/service', b);
+    assert.equal(r.status, 400, JSON.stringify(b));
+    assert.match(r.body.error, re);
+  }
+  assert.equal(mock.state.keys.length, before, 'nothing made');
+});
+
+test('a new service key whose value cannot be sealed stays, with its label, and a hand-off gives it one', async () => {
+  mock.state.failPut = true;
+  const r = await post('/api/keys/service', { workspaceId: 'ws-quant', name: 'nightly-batch', owners: 'sarah.chen@example.com' });
+  mock.state.failPut = false;
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /nightly-batch was made, but its value could not be handed off\. Hand it off from the list/);
+  const k = mock.state.keys.find(x => x.name === 'nightly-batch');
+  assert.equal(k.description, 'Made in AI User Portal');
+  assert.equal(k.defaults.metadata.service_owner, 'sarah.chen@example.com');
+  assert.ok(auditLines().some(l => l.audit === 'servicekey.create' && l.key_id === k.id && l.outcome === 'partial'));
+  const h = await post('/api/keys/hand-off', { workspaceId: 'ws-quant', keyId: k.id });
+  assert.equal(h.status, 200, JSON.stringify(h.body));
+  assert.ok(isSealed(mockKey(k.id).description));
+});
+
 test('a portal without the settings lists no service keys and reads none from Strata Cloud Manager', async () => {
   const { SERVICE_KEY_METADATA: _m, SERVICE_KEY_OWNERS: _o, ...env } = envObject(cfg());
   const sarah = await portalAs('sarah.chen@example.com', env);
@@ -306,4 +380,7 @@ test('removing the settings takes them out of the deploy files', async () => {
   const h = await post('/api/keys/hand-off', { workspaceId: 'ws-data', keyId: 'kaf1' });
   assert.equal(h.status, 400);
   assert.match(h.body.error, /Set up Service keys/);
+  const m = await post('/api/keys/service', { workspaceId: 'ws-data', name: 'reports', owners: ['sarah.chen@example.com'] });
+  assert.equal(m.status, 400);
+  assert.match(m.body.error, /Set up Service keys/);
 });

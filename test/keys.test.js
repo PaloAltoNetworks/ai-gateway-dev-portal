@@ -100,11 +100,11 @@ test('a delivery key is 32 bytes in base64url, and its fingerprint names it with
 
 /* ── Allowlists ── */
 
-test('only the key admin list writes: user keys, changing or rotating service keys, and the organisation\'s JWT keys; the portal and console lists read', () => {
+test('only the key admin list writes: user keys, making, changing or rotating service keys, and the organisation\'s JWT keys; the portal and console lists read', () => {
   for (const list of [PORTAL_ROUTES, CONSOLE_ROUTES]) assert.ok(list.every(r => r.method === 'GET' && !r.body && r.plane !== 'admin'));
   const writes = KEY_ADMIN_ROUTES.filter(r => r.method !== 'GET');
-  assert.deepEqual(writes.map(r => r.method).sort(), ['DELETE', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT']);
-  for (const r of writes) assert.ok(['/api-keys/user', '/api-keys/user/k1', '/api-keys/user/k1/rotate', '/api-keys/service/k1', '/api-keys/service/k1/rotate', '/organisations/o1/auth-settings'].some(x => r.path.test(x)), String(r.path));
+  assert.deepEqual(writes.map(r => r.method).sort(), ['DELETE', 'POST', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT']);
+  for (const r of writes) assert.ok(['/api-keys/user', '/api-keys/user/k1', '/api-keys/user/k1/rotate', '/api-keys/service', '/api-keys/service/k1', '/api-keys/service/k1/rotate', '/organisations/o1/auth-settings'].some(x => r.path.test(x)), String(r.path));
   assert.ok(allowedCall('PUT', 'admin', '/organisations/o1/auth-settings', [], true, KEY_ADMIN_ROUTES));
   assert.ok(!allowedCall('PUT', 'admin', '/organisations/o1/auth-settings', [], true, CONSOLE_ROUTES));
   assert.ok(!allowedCall('GET', 'admin', '/organisations/o1/auth-settings', [], false, PORTAL_ROUTES));
@@ -118,8 +118,10 @@ test('only the key admin list writes: user keys, changing or rotating service ke
   assert.ok(allowedCall('PUT', 'control', '/api-keys/user/k1', q, true, KEY_ADMIN_ROUTES));
   assert.ok(!allowedCall('POST', 'control', '/api-keys/user', q, true, CONSOLE_ROUTES));
   assert.ok(!allowedCall('POST', 'control', '/api-keys/user', q, true, PORTAL_ROUTES));
-  assert.ok(!allowedCall('POST', 'control', '/api-keys/service', q, true, KEY_ADMIN_ROUTES), 'the console never makes a service key');
-  assert.ok(!allowedCall('DELETE', 'control', '/api-keys/service/k1', q, false, KEY_ADMIN_ROUTES));
+  assert.ok(allowedCall('POST', 'control', '/api-keys/service', q, true, KEY_ADMIN_ROUTES));
+  assert.ok(!allowedCall('POST', 'control', '/api-keys/service', q, true, CONSOLE_ROUTES));
+  assert.ok(!allowedCall('POST', 'control', '/api-keys/service', q, true, PORTAL_ROUTES));
+  assert.ok(!allowedCall('DELETE', 'control', '/api-keys/service/k1', q, false, KEY_ADMIN_ROUTES), 'the console never deletes a service key');
   assert.ok(!allowedCall('GET', 'control', '/api-keys/user', q, true, KEY_ADMIN_ROUTES), 'a GET carries no body');
   assert.ok(!allowedCall('PUT', 'control', '/api-keys/user/../service/k1', q, true, KEY_ADMIN_ROUTES));
   assert.ok(!allowedCall('POST', 'control', '/api-keys/user', ['workspace_id', 'user_id'], true, KEY_ADMIN_ROUTES), 'unknown query keys');

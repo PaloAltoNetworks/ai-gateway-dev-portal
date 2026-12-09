@@ -45,7 +45,7 @@ export const PORTAL_ROUTES = Object.freeze([
 export const CONSOLE_ROUTES = PORTAL_ROUTES;
 export const READ_ROUTES = PORTAL_ROUTES;
 // The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys,
-// changes and rotates service keys to hand them off (never makes or deletes one), and reads and changes the
+// makes service keys and changes and rotates them to hand them off (never deletes one), and reads and changes the
 // organisation's auth settings on the admin plane, for JWT signing keys.
 // The user portal never gets this list, and never holds that account.
 const USER_KEY = new RegExp(`^/api-keys/user/${SEG}$`);
@@ -57,6 +57,7 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('PUT', 'control', USER_KEY, ['workspace_id'], { body: true }),
   route('POST', 'control', new RegExp(`^/api-keys/user/${SEG}/rotate$`), ['workspace_id'], { body: true }),
   route('DELETE', 'control', USER_KEY, ['workspace_id']),
+  route('POST', 'control', /^\/api-keys\/service$/, ['workspace_id'], { body: true }),
   route('GET', 'control', SERVICE_KEY, ['workspace_id']),
   route('PUT', 'control', SERVICE_KEY, ['workspace_id'], { body: true }),
   route('POST', 'control', new RegExp(`^/api-keys/service/${SEG}/rotate$`), ['workspace_id'], { body: true }),
@@ -473,8 +474,9 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
       }
     },
   };
-  // Service keys: the key admin changes and rotates one to hand it off. It never makes or deletes one.
+  // Service keys: the key admin makes one, and changes and rotates one to hand it off. It never deletes one.
   const serviceKeys = {
+    create: (wsId, body) => mgmt('POST', '/api-keys/service', { ...wsQuery(wsId), body: { ...body, workspace_id: wsId } }).finally(() => forgetKeys(wsId)),
     get: (wsId, id) => mgmt('GET', `/api-keys/service/${id}`, wsQuery(wsId)),
     update: (wsId, id, body) => mgmt('PUT', `/api-keys/service/${id}`, { ...wsQuery(wsId), body }).finally(() => forgetKeys(wsId)),
     rotate: (wsId, id) => mgmt('POST', `/api-keys/service/${id}/rotate`, { ...wsQuery(wsId), body: { key_transition_period_ms: 1_800_000 } }).finally(() => forgetKeys(wsId)),
