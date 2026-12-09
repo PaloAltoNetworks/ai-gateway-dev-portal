@@ -91,3 +91,11 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 
 - 2026-12-09: the first probe ran with the role on the wrong workspace, so everything was refused. With the role on the test workspace: key create (service) worked, but list, get and delete were refused. Then the `{type}` path variants were found.
 - 2026-12-09 (later): user keys bind to SCM identity IDs. A key bound to the service account's own `sub` was created, rotated and deleted. `scopes` is required. `?user_id=` is ignored. The workspace's `users[]` stays empty. Added `USER_DIRECTORY` to the portal, and unmapped key holders now show on Members.
+
+## Roles and identities (verified 2026-12-09)
+
+- **View Only Administrator with no scopes** (the tenant root) is enough for every user portal read: Workspace Service list (all workspaces in the tenant), workspace detail, `/providers`, `/providers/models`, `/integrations`, `/mcp-servers`, `/api-keys/user`, `/api-keys/service`, `/logs`. `/integrations/{slug}/models` (prices) still answers 403. Creating a key answers 403 "Access denied".
+- A role scoped to workspaces never covers IAM: IAM reads are checked at the tenant root. With no scopes, `GET /iam/v1/access_policies` lists principals (users by email, service accounts by client ID), with no per-user ID field. `/iam/v1/users` answers 403 even for Superuser; `/iam/v1/sso_users` answers 404.
+- A user key's `user_id` must be an SCM identity ID; an email is refused ("Invalid user_id"). A service account's ID equals its token `sub`.
+- **`GET /mcp-servers/{id}/user-access?search=<email>`** returns `user_id, first_name, last_name` for people the gateway knows (workspace members), searchable by email. Its `user_id` makes a valid user key. It needs an MCP server in the workspace.
+- A key's `description` holds 200 characters (500 is refused), is returned by list, and can be changed with PUT.

@@ -3,7 +3,7 @@
 //
 // It calls the management APIs with one SCM service-account token (client_credentials, scope
 // tsg_id:<TSG>), minted and refreshed here. Nothing here writes to AI Gateway: every management call
-// is a GET. Every route was checked against a live tenant; see API-FINDINGS.md.
+// is a GET on READ_ROUTES. Every route was checked against a live tenant; see API-FINDINGS.md.
 import fs from 'node:fs';
 
 const DAY = 86_400_000;
@@ -16,6 +16,29 @@ export const DEFAULT_ENDPOINTS = {
   apiBase: 'https://api.apps.paloaltonetworks.com/ai_gw',
   workspaceUrl: 'https://api.sase.paloaltonetworks.com/airs/workspace/v1',
 };
+
+// Every management call the apps may make, and nothing else. mgmt() refuses any call that is not on this
+// list before it mints a token or opens a connection: the method, the API, the exact path shape and the
+// query keys must all match. Path segments that come from data (a workspace ID, an integration slug) may
+// hold only letters, digits, '-' and '_', so no '..', '/', '%' or '?' can change where a call goes.
+// The SCM role behind the token is the second wall: the user portal's is View Only Administrator.
+const SEG = '[A-Za-z0-9_-]{1,128}';
+const PAGED = ['workspace_id', 'page_size', 'current_page'];
+const route = (method, plane, path, query) => Object.freeze({ method, plane, path, query: Object.freeze(query) });
+export const READ_ROUTES = Object.freeze([
+  route('GET', 'workspace', /^\/workspaces$/, ['limit', 'offset']),
+  route('GET', 'control', new RegExp(`^/workspaces/${SEG}$`), ['workspace_id']),
+  route('GET', 'control', /^\/api-keys\/(user|service)$/, PAGED),
+  route('GET', 'control', /^\/(providers|providers\/models|integrations|mcp-servers)$/, PAGED),
+  route('GET', 'control', new RegExp(`^/integrations/${SEG}/models$`), ['workspace_id']),
+  route('GET', 'control', /^\/logs$/, ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']),
+]);
+
+// The allowlist entry for a call, or null. keys: the query keys it sets; hasBody: whether it sends one.
+export function allowedCall(method, plane, path, keys = [], hasBody = false) {
+  const r = READ_ROUTES.find(r => r.method === method && r.plane === plane && typeof path === 'string' && r.path.test(path));
+  return r && !hasBody && keys.every(k => r.query.includes(k)) ? r : null;
+}
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -54,8 +77,11 @@ export function gatewayConfigFromEnv(env) {
 }
 
 // cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, workspace}, userDirectory, workspaceGroups }
+// The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
+// logged, and it is sent only to the configured management APIs, never along a redirect.
 export function createGateway(cfg) {
   cfg = { ...cfg, userDirectory: cfg.userDirectory || {}, workspaceGroups: cfg.workspaceGroups || null };
+  const planeBase = Object.fromEntries(Object.entries(cfg.planes).map(([k, v]) => [k, new URL(v)]));
 
   /* ── Small in-memory cache; failures are not cached ── */
   const cache = new Map();
@@ -97,7 +123,7 @@ export function createGateway(cfg) {
     const entry = { exp: Infinity };   // concurrent callers share one in-flight request
     entry.value = (async () => {
       const r = await fetch(cfg.scm.authUrl, {
-        method: 'POST',
+        method: 'POST', redirect: 'error',
         headers: {
           'content-type': 'application/x-www-form-urlencoded',
           authorization: 'Basic ' + Buffer.from(`${cfg.scm.clientId}:${cfg.scm.clientSecret}`).toString('base64'),
@@ -122,11 +148,17 @@ export function createGateway(cfg) {
   // plane: 'control' (/ai_gw/v2) or 'workspace' (Workspace Service). Every control-plane call is
   // workspace-scoped: SCM authorises it against the role on that workspace's scope.
   async function mgmt(method, path, { query, body, plane = 'control' } = {}, retried = false) {
-    const url = new URL(cfg.planes[plane] + path);
-    for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, v);
+    const keys = Object.keys(query || {}).filter(k => query[k] != null);
+    const base = planeBase[plane];
+    const url = base && allowedCall(method, plane, path, keys, body !== undefined) && new URL(base.href + path);
+    if (!url || url.origin !== base.origin || url.pathname !== base.pathname + path) {
+      console.error(`Refused a management call that is not on the allowlist: ${method} ${plane} ${String(path).slice(0, 200)}`);
+      throw new HttpError(500, 'Something went wrong. Try again later.');
+    }
+    for (const k of keys) url.searchParams.set(k, query[k]);
     const bearer = await accessToken();
     const r = await fetch(url, {
-      method,
+      method, redirect: 'error',
       headers: { authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) },
       body: body && JSON.stringify(body),
     });
@@ -294,7 +326,9 @@ export function createGateway(cfg) {
   });
 
   return {
-    accessToken, mgmt, all, cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
+    // Mints the token ahead of the first request without handing it out.
+    warmToken: async () => { await accessToken(); },
+    cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     memberFor, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
   };
 }

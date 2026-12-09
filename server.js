@@ -237,7 +237,7 @@ export function createApp(env = process.env) {
   // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
   server.warm = async () => {
     try {
-      await gw.accessToken();
+      await gw.warmToken();
       await Promise.allSettled((await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)));
     } catch (err) { console.error(`Warm-up skipped: ${err.message}`); }
   };
