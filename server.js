@@ -108,7 +108,7 @@ export function createApp(env = process.env) {
     // One workspace the service account can list but not read must not take the others down with it.
     const settled = await Promise.allSettled(visible.map(async w => {
       const d = await gw.wsDetail(w.id);
-      return { id: w.id, name: w.name, slug: d.slug, gatewayUserId: gw.memberFor(d, session.email) };
+      return { id: w.id, name: w.name, slug: d.slug, gatewayUserId: await gw.memberFor(d, session.email) };
     }));
     settled.forEach((r, i) => { if (r.status === 'rejected') console.error(`workspace ${visible[i].id} skipped: ${r.reason?.message}`); });
     const workspaces = settled.filter(r => r.status === 'fulfilled').map(r => r.value);

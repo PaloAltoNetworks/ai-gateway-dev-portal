@@ -33,6 +33,8 @@ export const PORTAL_ROUTES = Object.freeze([
   route('GET', 'control', /^\/api-keys\/user$/, PAGED),
   route('GET', 'control', /^\/(providers|providers\/models|mcp-servers)$/, PAGED),
   route('GET', 'control', /^\/logs$/, ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']),
+  // Who the gateway knows in a workspace, searched by the signed-in person's email: their gateway user ID.
+  route('GET', 'control', new RegExp(`^/mcp-servers/${SEG}/user-access$`), ['workspace_id', 'search', 'page_size']),
 ]);
 // The admin console also lists every key in a workspace, service keys included.
 export const CONSOLE_ROUTES = Object.freeze([...PORTAL_ROUTES, route('GET', 'control', /^\/api-keys\/service$/, PAGED)]);
@@ -237,12 +239,51 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
     const want = cfg.workspaceGroups[w.id] ?? cfg.workspaceGroups[w.name] ?? cfg.workspaceGroups[w.scope_name];
     return Array.isArray(want) && (want.includes('*') || want.some(g => groups.includes(g)));
   };
-  // The person's gateway user ID: from the workspace's member list, else from the admin's directory.
-  const memberFor = (detail, email) => {
+  // The person's gateway user ID: from the workspace's member list, else the admin's directory, else the
+  // gateway's own list of people in the workspace (lookupUser). Null when none of them knows the email.
+  const memberFor = async (detail, email) => {
     const m = (detail.users || []).find(u => String(u.email || '').toLowerCase() === email);
     if (m) return m.user_id || m.id;
-    return cfg.userDirectory[email] || null;
+    if (cfg.userDirectory[email]) return cfg.userDirectory[email];
+    if (!detail.id) return null;
+    const found = lookupUser(detail.id, email).catch(err => {
+      console.error(`Looking up a person in workspace ${detail.id} failed: ${err.message}`);
+      return null;
+    });
+    // A slow gateway must not hold up sign-in: after LOOKUP_WAIT_MS the page loads without this workspace's
+    // keys, and the lookup finishes behind it for the next visit.
+    let timer;
+    const late = new Promise(r => { timer = setTimeout(() => r(null), LOOKUP_WAIT_MS); });
+    return Promise.race([found, late]).finally(() => clearTimeout(timer));
   };
+
+  // The gateway lists everyone in a workspace, SCM identity or not, under any of its MCP servers'
+  // user-access, with their user ID but not their email. Its search is a case-insensitive substring match
+  // that treats '_' and '%' as wildcards (SQL ILIKE, verified live; see API-FINDINGS.md). So a search for
+  // ana@example.com also finds dana@example.com. A row is the person only when it matches the email and
+  // matches neither '_' + email nor email + '_', that is, nothing comes before or after the email in theirs.
+  // A last search, '_' + the email without its first letter, must find that row: it proves '_' still acts as
+  // a wildcard. If the gateway ever escaped it, the two checks above would pass for anyone, so this fails
+  // closed instead. Exactly one row must be left. Four GETs; the answer is served for a day while it
+  // refreshes every 10 minutes behind the request.
+  const likeEscape = s => s.replace(/[\\%_]/g, '\\$&');
+  const LOOKUP_WAIT_MS = 2_000;
+  const lookupUser = (wsId, email) => swr(`lookup:${wsId}:${email}`, 600_000, DAY, async () => {
+    if (!/^[^\s@]+@[^\s@]+$/.test(email || '')) return null;
+    const mcp = await cached(`mcp:${wsId}`, 300_000, () => all('/mcp-servers', { workspace_id: wsId }));
+    const server = mcp.find(m => new RegExp(`^${SEG}$`).test(String(m.id)));
+    if (!server) return null;
+    const search = async term => {
+      const r = await mgmt('GET', `/mcp-servers/${server.id}/user-access`, { query: { workspace_id: wsId, search: term, page_size: 100 } });
+      const rows = r.data || [];
+      if (rows.length >= 100) throw new Error('too many matches to tell people apart');
+      return new Set(rows.map(u => u.user_id).filter(Boolean));
+    };
+    const e = likeEscape(email);
+    const [hits, before, after, probe] = await Promise.all([search(e), search(`_${e}`), search(`${e}_`), search(`_${likeEscape(email.slice(1))}`)]);
+    const exact = [...hits].filter(id => !before.has(id) && !after.has(id));
+    return exact.length === 1 && probe.has(exact[0]) ? exact[0] : null;
+  });
 
   /* ── API keys ── */
   // SCM authorises key calls only with the type in the path: /api-keys/{user|service}.
