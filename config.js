@@ -214,6 +214,46 @@ type: Opaque
 stringData:
 ${env.map(v => `  ${v.name}: ${yamlStr(v.value)}`).join('\n')}
 ---
+# Show key opens each key's value once. The portal records what it has shown in this ConfigMap, so every
+# replica knows. Do not delete it: keys shown before would show again. The portal adds its data itself.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${NS}-reveals
+  namespace: ${NS}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+---
+# The portal may read and update that one ConfigMap, and nothing else in the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ${NS}-reveals
+  namespace: ${NS}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["${NS}-reveals"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ${NS}-reveals
+  namespace: ${NS}
+subjects:
+  - kind: ServiceAccount
+    name: ${NS}
+    namespace: ${NS}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ${NS}-reveals
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -231,6 +271,7 @@ spec:
       labels:
         app: ${NS}
     spec:
+      serviceAccountName: ${NS}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -246,6 +287,9 @@ spec:
           envFrom:
             - secretRef:
                 name: ${NS}
+          env:
+            - name: REVEAL_STORE
+              value: kubernetes
           # Kubernetes stops routing to the pod while it sleeps; then the portal finishes open requests (up to 10 s).
           lifecycle:
             preStop:
@@ -331,6 +375,9 @@ EnvironmentFile=/etc/${NS}/portal.env
 Environment=PORT=3000
 ExecStart=/usr/local/bin/${NS}
 DynamicUser=yes
+# Where the portal records which key values it has shown (Show key opens each once). Kept across restarts.
+StateDirectory=${NS}
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
@@ -384,7 +431,8 @@ export function deployFiles(cfg, target, opts = {}) {
     assertEnvSafe(env);
     return {
       files: [{ name: 'portal.env', content: dockerEnv(env), secret: true }],
-      commands: [{ label: 'Start the user portal', command: `docker run -d --name ${NS} --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}` }],
+      // The volume keeps the record of which key values were shown (Show key opens each once) across upgrades.
+      commands: [{ label: 'Start the user portal', command: `docker run -d --name ${NS} --restart unless-stopped -p 3000:3000 --env-file portal.env -v ${NS}:/var/lib/${NS} -e STATE_DIR=/var/lib/${NS} ${IMAGE}` }],
     };
   }
   if (target === 'kubernetes') {

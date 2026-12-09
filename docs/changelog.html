@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-6-0">
+<div class="when"><a href="#v1-6-0">1.6.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Show key shows each key once, as Strata Cloud Manager does with a new key, and the key admin screens say plainly what happens.</p>
+<ul><li><strong>Seen once, then gone.</strong> Show key first asks, then shows the value with Copy. Once the person closes it, the portal does not show that key again, on any device or replica. Leaving the page while the value is on screen asks first. A rotated key can be shown once more.</li><li><strong>Every copy of the portal agrees.</strong> The portal records which keys it has shown: in a Docker volume, in systemd's state folder, or in the Kubernetes ConfigMap <code>ai-user-portal-reveals</code>, which it may read and update but nothing else. Without a record, a production portal shows no keys rather than show one twice. Redeploy with the new files from Deploy.</li><li><strong>The deploy check says where the record is,</strong> and warns when the portal keeps it only in memory or cannot reach it.</li><li><strong>Plain words on Key admin and Keys.</strong> They say what the second account is for, why it needs Superuser, that it stays on your computer, and that each person sees a new key once and you never see it.</li><li>Show key is now a POST from the portal's own address. A page opened before this version asks to be reloaded.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-5-0">
 <div class="when"><a href="#v1-5-0">1.5.0</a><span>9 December 2026</span></div>
 <div class="notes">

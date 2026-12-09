@@ -257,7 +257,7 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 </ol>
 <p>The key admin account stays in the config on this computer. It never goes into the deploy files, and the user portal keeps its View Only account.</p>
 <h3>How a new key reaches its owner</h3>
-<p>The console never shows a key's value. When it makes or rotates a key, it seals the new value into the key's description for that person and workspace, with a key only the user portal holds (<code>KEY_DELIVERY_KEY</code>). The owner signs in to the user portal and clicks <strong>Show key</strong> on <strong>API keys</strong>. Nobody else can open it there, and Strata Cloud Manager stores only the sealed text.</p>
+<p>The console never shows a key's value. When it makes or rotates a key, it seals the new value into the key's description for that person and workspace, with a key only the user portal holds (<code>KEY_DELIVERY_KEY</code>). The owner signs in to the user portal and clicks <strong>Show key</strong> on <strong>API keys</strong>. They see it once, as with a new key in Strata Cloud Manager: after they close it, the portal does not show it again. Nobody else can see it there, and Strata Cloud Manager stores only the sealed text. If someone loses a key, rotate it.</p>
 <ul>
   <li><strong>Make key</strong> gives a person in the workspace a key named Personal key. <strong>Make keys for all</strong> does it for everyone listed under <strong>No key yet</strong>.</li>
   <li><strong>Rotate</strong> gives the key a new value. The old value keeps working for 30 minutes, and a key can be rotated once in that time. To stop a leaked key at once, revoke it.</li>
@@ -265,12 +265,12 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <li><strong>Revoke</strong> deletes the key. Anything using it stops working at once.</li>
 </ul>
 <p>Every change is written to <code>audit.log</code> beside the config, and every <strong>Show key</strong> to the user portal's log. Neither holds a key value.</p>
-<p>Keys made in Strata Cloud Manager carry no sealed value. Rotate one here to deliver it. If you remove the key admin, the delivery key stays, so keys already delivered still open.</p>
+<p>Keys made in Strata Cloud Manager carry no sealed value. Rotate one here to give its owner a value they can see. If you remove the key admin, the delivery key stays, so keys people have not seen yet can still be seen once.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
   <tr><td>"Use a second service account. ..."</td><td>Add another service account for keys. The user portal's stays View Only.</td></tr>
   <tr><td>"The key admin account can read but not change keys. ..."</td><td>Give it the Superuser role on All Apps &amp; Services. The check makes nothing.</td></tr>
-  <tr><td>"People cannot open new keys until the user portal runs its latest files."</td><td>Redeploy with the files from <strong>Deploy</strong>, then run the check there.</td></tr>
+  <tr><td>"People cannot see the keys you make until the user portal runs its latest files."</td><td>Redeploy with the files from <strong>Deploy</strong>, then run the check there.</td></tr>
   <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, or revoke the key.</td></tr>
 </table></div>
 
@@ -311,7 +311,9 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><td>"Could not check which workspaces you are in. ..."</td><td>Strata Cloud Manager did not say in time who is in the workspaces. It usually passes on the next try. The log names the workspace.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account. The log names the failing call.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer in time. ..."</td><td>A call took longer than 15 seconds (30 for usage). The log names it. If it keeps happening, check the portal's network path to <code>api.sase.paloaltonetworks.com</code>.</td></tr>
-  <tr><td>"This portal cannot open new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>. Redeploy with the files from <strong>Deploy</strong>.</td></tr>
+  <tr><td>"This portal cannot show new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>, or without somewhere to record which keys it has shown (<code>STATE_DIR</code>, or the ConfigMap on Kubernetes). Redeploy with the files from <strong>Deploy</strong>.</td></tr>
+  <tr><td>"This key was already shown. ..."</td><td>Each key is shown once. Rotate it on <strong>Keys</strong> to give the person a new value.</td></tr>
+  <tr><td>"Could not show the key right now. ..."</td><td>The portal could not record that it showed the key, so it did not show it. On Kubernetes, check the ConfigMap <code>ai-user-portal-reveals</code> and its Role. The log says why.</td></tr>
   <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>.</td></tr>
 </table></div>
 

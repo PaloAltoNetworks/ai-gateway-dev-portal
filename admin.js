@@ -43,6 +43,8 @@ const LINK_USED = 'This link was already used, a newer link was printed, or it i
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
 const REQUIRED_STEPS = ['scm', 'gateway'];
+// Where a deployed portal can record which key values it has shown, so each is shown once across restarts and replicas.
+const LASTING = ['file', 'kubernetes'];
 const BODY_LIMIT = 64 * 1024;
 const newSecret = () => crypto.randomBytes(32).toString('base64url');
 
@@ -364,10 +366,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // Key holders nobody can name are listed too, so their keys can be rotated or revoked; only named people get new keys.
     return [...byId.values()].sort((a, b) => (!a.email - !b.email) || String(a.email || a.userId).localeCompare(String(b.email || b.userId)));
   }
+  // deployed: the last deploy check found a portal that holds the delivery key and somewhere to record which
+  // keys it has shown (each is shown once), so people can see the keys made here.
   const deliveryState = () => {
     if (!cfg.portal.deliveryKey) return 'off';
     const last = cfg.deploy.lastCheck;
-    return last?.delivery === deliveryFingerprint(cfg.portal.deliveryKey) ? 'deployed' : 'not_deployed';
+    return last?.delivery === deliveryFingerprint(cfg.portal.deliveryKey) && LASTING.includes(last?.reveals) ? 'deployed' : 'not_deployed';
   };
   async function keysInfo(q) {
     const workspaces = await listWorkspaces(keyAdmin(), 'Superuser');
@@ -512,7 +516,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         // phase: a portal from before 1.4.0 reports none, which counts as ready.
         if (j.phase === 'misconfigured') return { name, ok: false, detail: 'The user portal is up, but Strata Cloud Manager refuses its service account. Check SCM_CLIENT_ID, SCM_CLIENT_SECRET and SCM_TSG_ID in the deployed settings.' };
         if (j.phase === 'warming') return { name, ok: false, detail: 'The user portal is starting. Check again in a few seconds.' };
-        return { name, ok: true, delivery: j.delivery ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+        return { name, ok: true, delivery: j.delivery ?? null, reveals: j.reveals ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
       }
       if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
       if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
@@ -572,13 +576,17 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // With a key admin, the portal must hold the delivery key, or people cannot see the keys made for them.
     if (cfg.portal.deliveryKey && up.ok) {
       const want = deliveryFingerprint(cfg.portal.deliveryKey);
-      checks.push(up.delivery === want
-        ? { name: 'Keys reach people', ok: true, detail: 'The portal can open the keys you make for people.' }
-        : { name: 'Keys reach people', ok: false, detail: 'The portal cannot open the keys you make for people yet. Deploy the latest files, which carry KEY_DELIVERY_KEY.' });
+      const name = 'Keys reach people';
+      checks.push(up.delivery !== want
+        ? { name, ok: false, detail: 'The portal cannot show people the keys you make yet. Deploy the latest files, which carry KEY_DELIVERY_KEY.' }
+        : LASTING.includes(up.reveals) ? { name, ok: true, detail: 'People can see each key you make for them once, in the user portal.' }
+        : up.reveals === 'unavailable' ? { name, ok: false, detail: 'The portal cannot reach where it records which keys it has shown (the ConfigMap ai-user-portal-reveals, or STATE_DIR), so it shows none. Its log says why.' }
+        : up.reveals === 'memory' ? { name, ok: false, detail: 'The portal records which keys it has shown only in memory, so after a restart, or on another replica, a key could show again. Deploy the latest files.' }
+        : { name, ok: false, detail: 'The portal has nowhere to record which keys it has shown, so it shows none. Deploy the latest files, which give it one.' });
     }
     const ok = checks.every(c => c.ok);
-    const { delivery, ...upShown } = up;
-    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null } } });
+    const { delivery, reveals, ...upShown } = up;
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null } } });
     return { ok, checks: [upShown, ...checks.slice(1)] };
   }
 

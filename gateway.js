@@ -6,7 +6,7 @@
 // call is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Only the console's optional key admin account, on
 // KEY_ADMIN_ROUTES, writes, and only user keys. Every route was checked against a live tenant; see API-FINDINGS.md.
 import fs from 'node:fs';
-import { isSealed } from './seal.js';
+import { isSealed, sealId } from './seal.js';
 
 const DAY = 86_400_000;
 const num = v => Number(v) || 0;
@@ -357,18 +357,22 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
       env: k.defaults?.metadata?.environment || null,
       rate_limit: rl ? { value: rl.value, unit: rl.unit } : null,
       usage_limit: ul && { type: ul.type || 'cost', credit_limit: ul.credit_limit },
-      // The description is never sent on; only whether it holds a sealed key value for its owner.
-      sealed: isSealed(k.description),
+      // The description is never sent on; only whether it holds a sealed key value for its owner, and a short
+      // name for that value (the user portal keeps it to itself, to know whether it has been shown).
+      sealed: isSealed(k.description), sealId: sealId(k.description),
     };
   }
 
-  // The description of one of the person's own user keys, for the portal to open a sealed value. Null when
-  // the key is not theirs.
+  // One of the person's own user keys, for the portal to open its sealed value: { description, sealed }, where
+  // sealed names every sealed value now on a key in the workspace (`<key>/<seal>`). Null when the key is not theirs.
   // Read fresh, not from the 30-second list cache, so a key rotated a moment ago opens to its new value.
-  async function ownKeyDescription(ws, keyId) {
+  async function ownSealedKey(ws, keyId) {
     if (!ws.gatewayUserId) return null;
-    const k = (await all('/api-keys/user', { workspace_id: ws.id })).find(x => x.id === keyId && x.user_id === ws.gatewayUserId);
-    return k ? String(k.description || '') : null;
+    const keys = await all('/api-keys/user', { workspace_id: ws.id });
+    const k = keys.find(x => x.id === keyId && x.user_id === ws.gatewayUserId);
+    if (!k) return null;
+    const sealed = new Set(keys.map(x => [x.id, sealId(x.description)]).filter(([, s]) => s).map(([id, s]) => `${id}/${s}`));
+    return { description: String(k.description || ''), sealed };
   }
 
   /* ── User key writes: the console's key admin account only (KEY_ADMIN_ROUTES; any other list refuses them) ── */
@@ -465,6 +469,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     warmToken: async () => { await accessToken(); },
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
-    membership, members, ownKeyDescription, userKeys, userDirectory: cfg.userDirectory,
+    membership, members, ownSealedKey, userKeys, userDirectory: cfg.userDirectory,
   };
 }

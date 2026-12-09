@@ -161,7 +161,7 @@ test('deploy files for every target carry the saved setup', async () => {
   assert.deepEqual(d.env.filter(e => e.secret).map(e => e.name), ['SCM_CLIENT_SECRET', 'SESSION_SECRET', 'OIDC_CLIENT_SECRET']);
   assert.equal(d.files[0].name, 'portal.env');
   assert.ok(d.files[0].content.includes(`SESSION_SECRET=${secret}\n`));
-  assert.match(d.commands[0].command, /--env-file portal\.env ghcr\.io\/paloaltonetworks\/ai-user-portal:latest$/);
+  assert.match(d.commands[0].command, /--env-file portal\.env -v ai-user-portal:\/var\/lib\/ai-user-portal -e STATE_DIR=\/var\/lib\/ai-user-portal ghcr\.io\/paloaltonetworks\/ai-user-portal:latest$/);
 
   const k = (await get('/api/deploy?target=kubernetes&replicas=3')).body;
   assert.equal(k.files[0].name, 'portal.yaml');

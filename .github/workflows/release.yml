@@ -15,6 +15,7 @@ on:
       - 'gateway.js'
       - 'config.js'
       - 'seal.js'
+      - 'reveals.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'
