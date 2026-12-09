@@ -95,6 +95,12 @@ async function admin(args) {
   if (interactive) {
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', () => console.log(`  ${link(server.newLaunchCode())}\n`));
+    // A terminal Bun cannot watch (macOS kqueue rejects /dev/tty with EINVAL) must not stop the console;
+    // it only loses the Enter shortcut.
+    process.stdin.on('error', () => {
+      process.stdin.removeAllListeners('data');
+      console.log('Enter cannot print a new link in this terminal. Restart the console for a new link.');
+    });
   }
   if (o.open) openBrowser(link(token));
   onStop(() => { console.log(''); server.stopLocal(); server.close(); });

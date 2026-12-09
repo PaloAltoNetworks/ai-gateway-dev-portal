@@ -72,7 +72,7 @@
 <ul>
   <li>macOS on Apple silicon or Intel. Linux on arm64 or x86_64 with glibc. On Windows, run it in WSL.</li>
   <li>Keep the terminal open while you use the console. <kbd>Ctrl</kbd>+<kbd>C</kbd> stops it.</li>
-  <li>The link the console prints works once. Press <kbd>Enter</kbd> in the terminal for a new one.</li>
+  <li>The link the console prints works once. For a new one, stop the console and start it again with the command below. Started that way, <kbd>Enter</kbd> prints a new link.</li>
 </ul>
 <p>To start the console again later:</p>
 <div class="code"><pre>~/.ai-user-portal/bin/ai-user-portal admin</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
@@ -199,7 +199,7 @@
   <tr><td>"The checksum ... does not match SHA256SUMS"</td><td>The download was cut short. Nothing was installed. Run the command again.</td></tr>
   <tr><td>"Windows is not supported."</td><td>Run the command in a WSL terminal.</td></tr>
   <tr><td>The browser does not open</td><td>Copy the link from the terminal.</td></tr>
-  <tr><td>A page asks you to open the link from your terminal</td><td>Links work once, and sessions end when the console stops. Press <kbd>Enter</kbd> in the terminal for a new link.</td></tr>
+  <tr><td>A page asks you to open the link from your terminal</td><td>Links work once, and sessions end when the console stops. Press <kbd>Enter</kbd> in the terminal for a new link, or restart the console.</td></tr>
   <tr><td>"The admin console answers only on 127.0.0.1 and localhost."</td><td>Open the exact link from the terminal.</td></tr>
   <tr><td>"Other users can write to the config folder ..."</td><td>Run <code>chmod 700</code> on the folder, or choose one in your home directory with <code>--config</code>.</td></tr>
   <tr><td>The binary exits at once on Linux</td><td>The system has no glibc, as on Alpine. Use another machine for the console.</td></tr>
