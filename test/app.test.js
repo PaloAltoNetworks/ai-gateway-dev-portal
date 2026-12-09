@@ -172,12 +172,13 @@ test('warm-up mints the token and loads the workspaces, so the first /api/me nee
   const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
   const r = await fetch(`${base}/api/me`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
   assert.equal(r.status, 200);
-  assert.deepEqual(callsSince(n), [], 'the first /api/me waited on the management plane');
+  // Finding Diane in the workspace she is not a member of is a per-person lookup, not a workspace call.
+  assert.deepEqual(callsSince(n).filter(c => !c.path.startsWith('/mcp-servers')), [], 'the first /api/me waited on the management plane');
   assert.equal(mock.state.tokenRequests, tokens);
 });
 
 test('after a quiet minute, /api/me answers from the warmed copies while they refresh behind it', async () => {
-  const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'diane.kowalski@example.com' });
+  const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'sarah.chen@example.com' });
   const base = await listen(server);
   await server.warm();
   const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
@@ -198,6 +199,25 @@ test('after a quiet minute, /api/me answers from the warmed copies while they re
     assert.equal(r, 200, '/api/me waited on a workspace call');
   } finally {
     Date.now = realNow;
+    mock.state.hold = null;
+  }
+});
+
+test('a person lookup the gateway does not answer holds sign-in for at most two seconds', async () => {
+  const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com' });
+  const base = await listen(server);
+  await server.warm();
+  const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
+  let release;
+  mock.state.hold = new Promise(r => { release = r; });
+  try {
+    const t0 = Date.now();
+    const r = await fetch(`${base}/api/me`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
+    assert.equal(r.status, 200);
+    assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
+    assert.ok(!(await r.json()).workspaces.some(w => w.member));
+  } finally {
+    release();
     mock.state.hold = null;
   }
 });
@@ -549,4 +569,53 @@ test('wrong service account credentials give 502, not a leak', async () => {
 test('nothing the portal did in this whole run wrote to AI Gateway', () => {
   const writes = mock.state.calls.filter(c => c.method !== 'GET');
   assert.deepEqual(writes, []);
+});
+
+/* ── Finding a person the gateway knows by email (MCP user-access search) ── */
+
+test('someone with no SCM identity is found by email and sees only their own keys', async () => {
+  mock.state.keys.push({ ...mock.state.keys.find(k => k.id === 'k7d8'), id: 'kana1', name: 'ana-notebook', user_id: 'gu-ana', defaults: {} });
+  try {
+    const ana = await signIn('ana.lee@example.com');
+    const me = await ana.call('GET', '/api/me');
+    assert.equal(me.status, 200);
+    assert.deepEqual(me.body.workspaces.filter(w => w.member).map(w => w.id), ['ws-data']);
+    const keys = await ana.call('GET', '/api/w/ws-data/keys');
+    assert.deepEqual(keys.body.map(k => k.name), ['ana-notebook']);
+  } finally {
+    mock.state.keys = mock.state.keys.filter(k => k.id !== 'kana1');
+  }
+});
+
+test('an email that is only part of someone else\'s is not taken for theirs', async () => {
+  const w = mock.state.workspaces.find(x => x.id === 'ws-data');
+  const saved = w.people;
+  const person = (id, email) => ({ object: 'workspace-user', id, email, first_name: 'X', last_name: 'Y', role: 'member', status: 'active' });
+  try {
+    // ana.lee@ is inside diana.lee@, and inside ana.lee@example.com.au: neither is Ana.
+    w.people = [person('gu-diana', 'diana.lee@example.com'), person('gu-au', 'ana.lee@example.com.au')];
+    const ana = await signIn('ana.lee@example.com');
+    assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    const diana = await signIn('diana.lee@example.com');
+    assert.ok((await diana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    // '_' in an email is a wildcard to the gateway: a_b@ must not match axb@.
+    w.people = [person('gu-axb', 'axb@example.com')];
+    const ab = await signIn('a_b@example.com');
+    assert.ok(!(await ab.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+    w.people = [person('gu-axb', 'axb@example.com'), person('gu-ab', 'a_b@example.com')];
+    const ab2 = await signIn('a_b@example.com');
+    assert.ok((await ab2.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+  } finally {
+    w.people = saved;
+  }
+});
+
+test('if the gateway stops treating _ as a wildcard, nobody is matched by search', async () => {
+  mock.state.searchLiteral = true;
+  try {
+    const ana = await signIn('ana.lee@example.com');
+    assert.ok(!(await ana.call('GET', '/api/me')).body.workspaces.find(x => x.id === 'ws-data').member);
+  } finally {
+    mock.state.searchLiteral = false;
+  }
 });
