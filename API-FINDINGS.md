@@ -20,7 +20,7 @@ The spec says `/api-keys`, `/api-keys/{id}` and `/api-keys/{id}/rotate`. With a 
 | Operation | Works | Refused (AUTHZ_DENIED) |
 |---|---|---|
 | List | `GET /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `GET /api-keys`, `/v1/api-keys`, `/admin/v2/api-keys`, `/workspaces/{id}/api-keys` |
-| Create | `POST /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `POST /api-keys/workspace/{type}` (Portkey path) |
+| Create | `POST /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `POST /api-keys/workspace/{type}` (legacy path) |
 | Get | `GET /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>` | `GET /api-keys/{id}` |
 | Update | `PUT /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>`, returns `{}` | `PUT /api-keys/{id}` |
 | Rotate | `POST /ai_gw/v2/api-keys/{type}/{id}/rotate?workspace_id=<uuid>`, body `{"key_transition_period_ms":1800000}`, returns `{id, key, key_transition_expires_at}` | `POST /api-keys/{id}/rotate` |
@@ -39,7 +39,6 @@ Other facts about keys:
 - **One rotation per transition window.** While the previous key version is still valid, a second rotate gives 400 "Cannot rotate: a previous key version is still active". So rotate cannot cut off a leaked key at once; deleting the key can.
 - Rotate returns the new full key (28 characters) and `key_transition_expires_at`; the old key keeps working until then.
 - **`?user_id=` on `GET /api-keys/user` is ignored**: it returns every user key in the workspace. Filtering to a person's own keys has to happen in the portal, which it does.
-- The organisation ID for this tenant is `<org-uuid>` (from a key's `organisation_id`).
 
 ## Policies
 
@@ -68,7 +67,7 @@ Other facts about keys:
 - These return 200 with `?workspace_id=`: `/ai_gw/v2/providers`, `/v2/providers/models`, `/v2/mcp-servers`, `/v2/mcp-integrations`, `/v2/configs`, `/v2/guardrails`, `/v2/policies/access`, and **`/ai_gw/v2/integrations`** (the control plane serves integrations as well).
 - `/ai_gw/admin/v2/integrations`, `/v2/models` and `/v2/feedback` return `AUTHZ_DENIED` with a workspace-scoped role.
 - The test workspace has no integrations, providers or MCP servers yet, so it cannot serve inference.
-- The test tenant's gateway host is internal (VPN only).
+- The test tenant's gateway is on a private network, not the public internet.
 - **With a provider in the workspace (2026-12-09):** `/providers` lists it (`slug`, `integration_id`, `integration_slug`, `status`), `/integrations` lists its integration, and `/mcp-servers` lists MCP servers with `url`, `auth_type`, `status`.
 - **`GET /ai_gw/v2/providers/models?workspace_id=` lists the workspace's models**: `{object, total, data:[{slug, base_model_slug, provider_count, supported_providers, provider_details:{id, ai_provider_id, integration_id}}]}`. `provider_details.id` is the provider's `id`, so a model's gateway name is `@<provider slug>/<model slug>`. It carries no pricing.
 - **`GET /integrations/{slug}/models` returns 403** ("You do not have enough permissions") for a workspace-scoped role: integrations are organisation-level. Pricing therefore needs an org-level role; the portal must list models from `/providers/models` and treat prices as optional.

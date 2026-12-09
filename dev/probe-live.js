@@ -1,4 +1,4 @@
-// Live probe of the Prisma AIRS management APIs for the user portal design (GATEWA-13, GATEWA-25).
+// Live probe of the Prisma AIRS management APIs, run while designing the user portal.
 //
 // Answers, with real responses: can user API keys be created, listed, fetched, filtered and rotated
 // per user through the SCM API; what identity endpoints exist; how analytics and policy filters
@@ -204,7 +204,7 @@ async function probe() {
     if (r.json?.key) secrets.add(r.json.key);
     if (r.ok && r.json?.id) { created.push({ kind: 'key', id: r.json.id, type: sub }); keys[label] = { id: r.json.id, full: r.json.key }; }
   }
-  // Also the old Portkey path, in case it is still routed.
+  // Also the legacy untyped path, in case it is still routed.
   const legacy = await call('E create legacy path', 'control', 'POST', '/api-keys/workspace/user', { query: { workspace_id: WS }, body: keyBody('legacy-path') });
   if (legacy.ok && legacy.json?.id) { created.push({ kind: 'key', id: legacy.json.id, type: 'user' }); secrets.add(legacy.json.key); }
   finding('Which user-key create variants succeed?', variants.map(([l]) => `${l}: ${keys[l] ? 'created' : 'refused'}`).join('; ') + `; legacy /workspace/user path: ${legacy.status}`,
@@ -348,9 +348,7 @@ async function jwtTest() {
   const base = { iat: now, exp: now + 600, email_id: 'probe-a@example.com', sub: 'probe-a@example.com', scope: ['completions.write'],
     defaults: { metadata: { _user: 'probe-a@example.com', probe: RUN } } };
   const variants = [
-    ['portkey_oid + portkey_workspace', { ...base, portkey_oid: org, portkey_workspace: slug }],
     ['organisation_id + workspace_slug', { ...base, organisation_id: org, workspace_slug: slug }],
-    ['workspace via header', { ...base, portkey_oid: org }, { 'x-portkey-workspace': slug }],
     ['bare IdP-style token', { iat: now, exp: now + 600, sub: 'probe-a@example.com', email: 'probe-a@example.com' }],
   ];
   for (const [label, payload, headers = {}] of variants) {
