@@ -187,7 +187,7 @@ test('before setup, / is setup, with the shared code inlined', async () => {
   assert.equal(state.setupDone, false);
   assert.equal(state.docsBase, 'https://docs.example.com/');
   assert.equal(state.redirectUri, null);
-  assert.deepEqual(state.steps, { scm: false, gateway: false, sso: false, access: false, people: false });
+  assert.deepEqual(state.steps, { scm: false, gateway: false, sso: false, access: false, people: false, keyadmin: false });
 });
 
 test('the Deploy and Settings API wait for setup', async () => {

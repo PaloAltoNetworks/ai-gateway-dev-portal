@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-3-0">
+<div class="when"><a href="#v1-3-0">1.3.0</a><span>9 December 2026</span></div>
+<div class="notes">
+<p>An optional key admin lets the console make, rotate and revoke people's keys, and each person opens their new key in the user portal.</p>
+<ul><li><strong>A Keys page in the console.</strong> Add a second service account with the Superuser role in setup's new Key admin step, and the console lists each workspace's people and their keys. Make a key for one person or for everyone without one, rotate it, set it to end in 7, 30 or 90 days, or revoke it.</li><li><strong>Only the owner sees the value.</strong> The console never shows a key. It seals each new value into the key's description for that person and workspace; the owner clicks Show key on API keys in the user portal, and nobody else can open it.</li><li><strong>The user portal still only reads.</strong> It keeps its View Only account and gets one new setting, <code>KEY_DELIVERY_KEY</code>, which the console makes. The Superuser account stays on the admin's computer.</li><li><strong>The deploy check covers it.</strong> Keys reach people passes once the deployed portal holds the delivery key, and Keys warns until it does.</li><li><strong>Every change is logged.</strong> The console writes each make, rotate, end date and revoke to <code>audit.log</code> beside its config, and the portal logs each Show key. Neither holds a key value.</li><li>Setup checks that the key admin can change keys without making one.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-2-2">
 <div class="when"><a href="#v1-2-2">1.2.2</a><span>9 December 2026</span></div>
 <div class="notes">

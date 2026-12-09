@@ -59,7 +59,7 @@ test('API needs a session', async () => {
 
 test('/healthz names the app and its version, for the admin console\'s deploy check', async () => {
   const r = await fetch(`${sarah.base}/healthz`);
-  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version });
+  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version, delivery: null });
 });
 
 test('the user portal has no admin pages: /admin and /api/admin/* are 404, before any management call', async () => {

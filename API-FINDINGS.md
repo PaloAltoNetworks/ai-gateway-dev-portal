@@ -102,6 +102,13 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 - The search is SQL `ILIKE '%term%'` over email and names, unescaped, case-insensitive: `_` matches one character, `%` any run, `\` escapes; regex characters are literal. It does not return the email, and has no exact-match parameter (`email=`, `user_email=`, `filter=` are ignored). So `ana@example.com` also finds `dana@example.com`. The portal (`lookupUser` in gateway.js) keeps a row only when it matches the escaped email and matches neither `_` + email nor email + `_`, requires exactly one, and checks with `_` + the email without its first letter that wildcards still work, so it finds no one if the gateway ever escapes them. Each search took about 0.2 s; a lookup about 0.8 s.
 - A key's `description` holds 200 characters (500 is refused), is returned by list, and can be changed with PUT.
 
+## Key admin: what the console's Superuser account relies on (verified 2026-12-09)
+
+- **A PUT of only `description` keeps every other field**: name, `defaults.metadata` and `expires_at` stay. The View Only list returns the new description at once.
+- **`expires_at` can be set on create and moved by PUT** to any future time. A past time gives 400 "API key expiry date must be in the future".
+- **A create with an empty body tells the roles apart without making anything.** `POST /api-keys/user?workspace_id=<id>` with `{}`: Superuser gets 404 "Invalid request" (AB02, no `workspace_id` in the body), View Only gets 403 "Access denied". Setup's key admin check uses it.
+- **Sealed delivery works end to end.** A key made for a directory-synced person, its value sealed into the description (151 characters), opened by the user portal for that person: the value answers 200 at the gateway's `/models`, a made-up key 401. After a rotate the new value also answers 200, and a second rotate within 30 minutes is refused. The test key was revoked.
+
 ## Directory-provisioned members: email to user ID (verified 2026-12-09)
 
 - **`GET /ai_gw/v2/dp-members?workspace_id=<id>`** answers 200 for View Only Administrator. Each row: `id, email, first_name, last_name, cie_unique_identifier, workspace_role, created_at, last_updated_at`. `id` is the `user_id` a user key needs, and the same ID MCP `user-access` returns for that person (3 of 3 on the test workspace).

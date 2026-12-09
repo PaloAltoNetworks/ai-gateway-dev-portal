@@ -93,6 +93,9 @@ const SetupSummary = ({ setup, edit, workspaces = [] }) => {
     { key: 'people', title: 'People', optional: true, done: steps.people,
       body: dir.length ? <KeyValue rows={dir.map(([email, uid]) => [email, mono(uid)])} />
         : <p className="muted">No one added by hand. Developers synced from your directory are found by email.</p> },
+    { key: 'keyadmin', title: 'Key admin', optional: true, done: steps.keyadmin,
+      body: steps.keyadmin ? <KeyValue rows={[['Client ID', mono(v.keyAdmin?.clientId)], ['Client secret', saved(v.keyAdmin?.hasSecret)]]} />
+        : <p className="muted">Not added. Keys are made in Strata Cloud Manager.</p> },
   ];
   return (
     <section className="card summary">

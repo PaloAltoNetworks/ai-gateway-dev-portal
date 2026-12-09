@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 · 9 December 2026
+
+An optional key admin lets the console make, rotate and revoke people's keys, and each person opens their new key in the user portal.
+
+- **A Keys page in the console.** Add a second service account with the Superuser role in setup's new Key admin step, and the console lists each workspace's people and their keys. Make a key for one person or for everyone without one, rotate it, set it to end in 7, 30 or 90 days, or revoke it.
+- **Only the owner sees the value.** The console never shows a key. It seals each new value into the key's description for that person and workspace; the owner clicks Show key on API keys in the user portal, and nobody else can open it.
+- **The user portal still only reads.** It keeps its View Only account and gets one new setting, `KEY_DELIVERY_KEY`, which the console makes. The Superuser account stays on the admin's computer.
+- **The deploy check covers it.** Keys reach people passes once the deployed portal holds the delivery key, and Keys warns until it does.
+- **Every change is logged.** The console writes each make, rotate, end date and revoke to `audit.log` beside its config, and the portal logs each Show key. Neither holds a key value.
+- Setup checks that the key admin can change keys without making one.
+
 ## 1.2.2 · 9 December 2026
 
 Setup's People step shows who the portal already recognises.

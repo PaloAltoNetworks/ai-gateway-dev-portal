@@ -29,6 +29,12 @@
   /* Tables */
   .key-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
   .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .key-mask .link-btn { margin-left: var(--space-2); font-family: var(--font-sans); }
+  .key-full { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); line-height: 18px; cursor: pointer; }
+  .link-btn:hover { color: var(--accent-hover); text-decoration: underline; }
+  .link-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+  .key-error { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 18px; color: var(--danger); max-width: 40ch; }
   .past { color: var(--danger); }
   .catalog-tabs { margin-bottom: var(--space-5); }
 
@@ -229,9 +235,31 @@ const OverviewPage = ({ ws }) => {
 
 /* ── API keys (read-only) ───────────────────────────────────────────────── */
 const isPast = v => { const t = new Date(v).getTime(); return Number.isFinite(t) && t < Date.now(); };
-const KEY_COLUMNS = [
-  { key: 'name', title: 'Name', render: k => <><div className="key-name">{k.name}</div>
-      <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span></div></> },
+// A key made or rotated in the admin console carries its value sealed to this portal. Only its owner can open it.
+const KeyName = ({ k, ws }) => {
+  const [shown, setShown] = useState(null);   // { secret } | { error }
+  const [busy, setBusy] = useState(false);
+  const show = async () => {
+    setBusy(true);
+    try { setShown({ secret: (await api(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}/secret`)).secret }); }
+    catch (err) { setShown({ error: err.message }); }
+    setBusy(false);
+  };
+  return <>
+    <div className="key-name">{k.name}</div>
+    {shown?.secret ? (
+      <div className="key-full"><CopyCell value={shown.secret} label="Copy key" small />
+        <button type="button" className="link-btn" onClick={() => setShown(null)}>Hide</button></div>
+    ) : (
+      <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span>
+        {k.sealed && <button type="button" className="link-btn" onClick={show} disabled={busy} aria-label={`Show the key ${k.name}`}>{busy ? 'Opening' : 'Show key'}</button>}</div>
+    )}
+    {shown?.error && <div className="key-error" role="alert">{shown.error}</div>}
+  </>;
+};
+
+const keyColumns = ws => [
+  { key: 'name', title: 'Name', render: k => <KeyName k={k} ws={ws} /> },
   { key: 'env', title: 'Environment', render: k => k.env || muted('None') },
   { key: 'rate', title: 'Rate limit', nowrap: true, render: k => (k.rate_limit ? fmtRate(k.rate_limit) : muted('Default')) },
   { key: 'budget', title: 'Monthly budget', nowrap: true, render: k => {
@@ -251,7 +279,7 @@ const ApiKeysPage = ({ ws, me }) => {
     <div className="stack">
       {!ws.member && <Alert>{notMatched(me, ws)}</Alert>}
       <Loaded state={keys} what="your keys" skeleton={<SkeletonTable rows={3} cols={6} />}>{data => (
-        <Table label="API keys" columns={KEY_COLUMNS} rows={data} rowKey="id"
+        <Table label="API keys" columns={keyColumns(ws)} rows={data} rowKey="id"
           empty={<Empty title={`No keys in ${ws.name}`}>{ws.member ? 'Ask your admin for one.' : null}</Empty>} />
       )}</Loaded>
     </div>

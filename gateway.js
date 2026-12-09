@@ -2,9 +2,11 @@
 // The user portal (server.js) and the admin console (admin.js) both use it.
 //
 // It calls the management APIs with one SCM service-account token (client_credentials, scope
-// tsg_id:<TSG>), minted and refreshed here. Nothing here writes to AI Gateway: every management call
-// is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Every route was checked against a live tenant; see API-FINDINGS.md.
+// tsg_id:<TSG>), minted and refreshed here. The user portal and the console's main account only read: every
+// call is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Only the console's optional key admin account, on
+// KEY_ADMIN_ROUTES, writes, and only user keys. Every route was checked against a live tenant; see API-FINDINGS.md.
 import fs from 'node:fs';
+import { isSealed } from './seal.js';
 
 const DAY = 86_400_000;
 const num = v => Number(v) || 0;
@@ -25,7 +27,8 @@ export const DEFAULT_ENDPOINTS = {
 // Each app gets its own list: createGateway(cfg, { routes }). The default is the user portal's.
 const SEG = '[A-Za-z0-9_-]{1,128}';
 const PAGED = ['workspace_id', 'page_size', 'current_page'];
-const route = (method, plane, path, query) => Object.freeze({ method, plane, path, query: Object.freeze(query) });
+// body: the call may send a JSON body. Only key admin routes do.
+const route = (method, plane, path, query, { body = false } = {}) => Object.freeze({ method, plane, path, query: Object.freeze(query), body });
 // The user portal's calls. A person sees their own user keys, so it reads user keys and nothing else.
 export const PORTAL_ROUTES = Object.freeze([
   route('GET', 'workspace', /^\/workspaces$/, ['limit', 'offset']),
@@ -39,11 +42,21 @@ export const PORTAL_ROUTES = Object.freeze([
 // The admin console also lists every key in a workspace, service keys included.
 export const CONSOLE_ROUTES = Object.freeze([...PORTAL_ROUTES, route('GET', 'control', /^\/api-keys\/service$/, PAGED)]);
 export const READ_ROUTES = PORTAL_ROUTES;
+// The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys.
+// The user portal never gets this list, and never holds that account.
+const USER_KEY = new RegExp(`^/api-keys/user/${SEG}$`);
+export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
+  route('POST', 'control', /^\/api-keys\/user$/, ['workspace_id'], { body: true }),
+  route('GET', 'control', USER_KEY, ['workspace_id']),
+  route('PUT', 'control', USER_KEY, ['workspace_id'], { body: true }),
+  route('POST', 'control', new RegExp(`^/api-keys/user/${SEG}/rotate$`), ['workspace_id'], { body: true }),
+  route('DELETE', 'control', USER_KEY, ['workspace_id']),
+]);
 
 // The allowlist entry for a call, or null. keys: the query keys it sets; hasBody: whether it sends one.
 export function allowedCall(method, plane, path, keys = [], hasBody = false, routes = PORTAL_ROUTES) {
   const r = routes.find(r => r.method === method && r.plane === plane && typeof path === 'string' && r.path.test(path));
-  return r && !hasBody && keys.every(k => r.query.includes(k)) ? r : null;
+  return r && (!hasBody || r.body) && keys.every(k => r.query.includes(k)) ? r : null;
 }
 
 export class HttpError extends Error {
@@ -166,7 +179,8 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
   /* ── Management API client ── */
   // plane: 'control' (/ai_gw/v2) or 'workspace' (Workspace Service). Every control-plane call is
   // workspace-scoped: SCM authorises it against the role on that workspace's scope.
-  async function mgmt(method, path, { query, body, plane = 'control' } = {}, retried = false) {
+  // quiet: an answer that is expected to fail (the key admin's write check) is not logged as an error.
+  async function mgmt(method, path, { query, body, plane = 'control', quiet = false } = {}, retried = false) {
     const keys = Object.keys(query || {}).filter(k => query[k] != null);
     const base = planeBase[plane];
     const url = base && allowedCall(method, plane, path, keys, body !== undefined, routes) && new URL(base.href + path);
@@ -185,19 +199,20 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
     // cached token if it is the one that was rejected, so parallel 401s share one refresh.
     if (r.status === 401 && !retried) {
       if (token?.resolved === bearer) token = null;
-      return mgmt(method, path, { query, body, plane }, true);
+      return mgmt(method, path, { query, body, plane, quiet }, true);
     }
     const text = await r.text();
     if (r.ok) return text ? JSON.parse(text) : {};
-    console.error(`management API ${method} ${url.pathname} -> ${r.status} ${text.slice(0, 300)}`);
+    if (!quiet) console.error(`management API ${method} ${url.pathname} -> ${r.status} ${text.slice(0, 300)}`);
     // Backend errors look like {success:false,data:{message,errorCode}}; SCM's own like {error:{code}}.
     let msg, code; try { const j = JSON.parse(text); msg = j.message || j.data?.message; code = j.data?.errorCode; } catch {}
     // Fixed messages only: what SCM says stays in the server log above (detail), never in a response.
     if ([400, 404, 409, 422].includes(r.status)) throw Object.assign(new HttpError(r.status, 'Strata Cloud Manager rejected the request.'), { detail: msg });
     // A backend 403 with an AB code is AI Gateway's answer about the request, not an outage.
     if (r.status === 403 && /^AB\d+$/.test(code || '')) throw Object.assign(new HttpError(409, 'AI Gateway refused the request.'), { detail: msg });
-    // 401/403 here mean the service account lacks a role on this workspace; not the user's fault.
-    throw new HttpError(502, 'Strata Cloud Manager did not answer.');
+    // 401/403 here mean the service account lacks a role on this workspace; not the user's fault. upstream
+    // lets the admin console say so.
+    throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.'), { upstream: r.status });
   }
 
   // At most MAX_PAGES pages, so an upstream that never says it is done cannot keep the portal calling.
@@ -295,8 +310,44 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
       env: k.defaults?.metadata?.environment || null,
       rate_limit: rl ? { value: rl.value, unit: rl.unit } : null,
       usage_limit: ul && { type: ul.type || 'cost', credit_limit: ul.credit_limit },
+      // The description is never sent on; only whether it holds a sealed key value for its owner.
+      sealed: isSealed(k.description),
     };
   }
+
+  // The description of one of the person's own user keys, for the portal to open a sealed value. Null when
+  // the key is not theirs.
+  // Read fresh, not from the 30-second list cache, so a key rotated a moment ago opens to its new value.
+  async function ownKeyDescription(ws, keyId) {
+    if (!ws.gatewayUserId) return null;
+    const k = (await all('/api-keys/user', { workspace_id: ws.id })).find(x => x.id === keyId && x.user_id === ws.gatewayUserId);
+    return k ? String(k.description || '') : null;
+  }
+
+  /* ── User key writes: the console's key admin account only (KEY_ADMIN_ROUTES; any other list refuses them) ── */
+  const wsQuery = wsId => ({ query: { workspace_id: wsId } });
+  const forgetKeys = wsId => cache.delete(`keys:user:${wsId}`);
+  const userKeys = {
+    get: (wsId, id) => mgmt('GET', `/api-keys/user/${id}`, wsQuery(wsId)),
+    create: (wsId, body) => mgmt('POST', '/api-keys/user', { ...wsQuery(wsId), body: { ...body, workspace_id: wsId } }).finally(() => forgetKeys(wsId)),
+    update: (wsId, id, body) => mgmt('PUT', `/api-keys/user/${id}`, { ...wsQuery(wsId), body }).finally(() => forgetKeys(wsId)),
+    // The old value keeps working for 30 minutes, the shortest window the gateway takes.
+    rotate: (wsId, id) => mgmt('POST', `/api-keys/user/${id}/rotate`, { ...wsQuery(wsId), body: { key_transition_period_ms: 1_800_000 } }).finally(() => forgetKeys(wsId)),
+    remove: (wsId, id) => mgmt('DELETE', `/api-keys/user/${id}`, wsQuery(wsId)).finally(() => forgetKeys(wsId)),
+    // Whether this account may write keys, asked with a create the gateway cannot accept (no workspace in the
+    // body): a role that may write gets 404, View Only gets 403, and nothing is made. Verified live.
+    async canWrite(wsId) {
+      try {
+        const made = await mgmt('POST', '/api-keys/user', { ...wsQuery(wsId), body: {}, quiet: true });
+        if (made?.id) await userKeys.remove(wsId, made.id).catch(() => {});
+        return true;
+      } catch (err) {
+        if (err.upstream === 401 || err.upstream === 403) return false;
+        if (err.status === 400 || err.status === 404) return true;
+        throw err;
+      }
+    },
+  };
 
   // scope 'mine': ws.gatewayUserId's user keys. 'all': every user and service key in the workspace.
   async function listKeys(ws, scope) {
@@ -366,6 +417,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
     // Mints the token ahead of the first request without handing it out.
     warmToken: async () => { await accessToken(); },
     cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
-    memberFor, members, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
+    memberFor, members, ownKeyDescription, userKeys, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
   };
 }

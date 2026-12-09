@@ -11,10 +11,13 @@
 import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createApp, compilePage, newNonce } from './server.js';
-import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES } from './gateway.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES } from './gateway.js';
+import { newDeliveryKey, deliveryFingerprint, sealForDescription } from './seal.js';
 import {
-  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME,
+  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
   text, httpsUrl, origin, isEmail, isGroupName, isUserId,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
@@ -36,7 +39,7 @@ const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 
   "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
 const LINK_USED = 'This link was already used, or it is from an earlier start of the console. Each link works once. Press Enter in the terminal where the console runs to print a new link, or stop the console with Ctrl+C and start it again.';
 
-const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People' };
+const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People', keyadmin: 'Key admin' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
 const REQUIRED_STEPS = ['scm', 'gateway', 'access'];
 const BODY_LIMIT = 64 * 1024;
@@ -93,17 +96,28 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   const redirectUri = () => (cfg.portal.publicUrl ? `${cfg.portal.publicUrl}/auth/callback` : null);
 
   /* ── Service account ── */
-  const scmError = err => {
+  const scmError = (err, role = 'View Only Administrator') => {
     // Strata Cloud Manager shows a new account's ID and secret before its role is saved, so each refusal
     // below also points at the role.
-    if (err.authStatus === 401 || err.authStatus === 403) return 'Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the View Only Administrator role on All Apps & Services.';
+    if (err.authStatus === 401 || err.authStatus === 403) return `Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the ${role} role on All Apps & Services.`;
     if (err.authStatus === 400) return 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.';
     if (err.authStatus) return `Strata Cloud Manager could not sign the service account in (HTTP ${err.authStatus}). Try again in a few minutes.`;
-    if (err instanceof HttpError) return 'The service account signed in, but Strata Cloud Manager would not list its workspaces. Check that it has the View Only Administrator role on All Apps & Services, then check again.';
+    if (err instanceof HttpError) return `The service account signed in, but Strata Cloud Manager would not list its workspaces. Check that it has the ${role} role on All Apps & Services, then check again.`;
     return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
   };
-  const listWorkspaces = async (g = gateway()) => {
-    try { return (await within(g.freshWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err)); }
+  const listWorkspaces = async (g = gateway(), role) => {
+    try { return (await within(g.freshWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err, role)); }
+  };
+  // The optional key admin account: its own client, on the only route list that writes, and only here.
+  let ka = null, kaKey = '';
+  const keyAdminEnv = c => ({ ...envObject(c), SCM_CLIENT_ID: c.keyAdmin.clientId, SCM_CLIENT_SECRET: c.keyAdmin.clientSecret, SCM_TSG_ID: c.keyAdmin.tsgId });
+  const keyAdmin = () => {
+    if (!cfg.keyAdmin.clientId || !cfg.keyAdmin.clientSecret) fail('Add a key admin account in Settings first.');
+    if (!ka || kaKey !== JSON.stringify([cfg.keyAdmin, cfg.endpoints])) {
+      ka = createGateway(gatewayConfigFromEnv(keyAdminEnv(cfg)), { routes: KEY_ADMIN_ROUTES });
+      kaKey = JSON.stringify([cfg.keyAdmin, cfg.endpoints]);
+    }
+    return ka;
   };
   const needScm = () => { if (!cfg.steps.scm) fail('Set up the service account first.'); };
 
@@ -299,6 +313,179 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true, directory: out };
   }
 
+  /* ── Key admin (optional): a Superuser account the console uses to make, rotate and revoke people's keys ── */
+  async function setupKeyAdmin(b) {
+    if (b.remove === true) {
+      const next = draft();
+      next.keyAdmin = emptyConfig().keyAdmin;
+      delete next.steps.keyadmin;
+      save(next);   // the delivery key stays, so values already sealed for people still open
+      return { ok: true, removed: true };
+    }
+    const clientId = text(b.clientId, 'Client ID');
+    const tsgId = text(b.tsgId, 'TSG ID', { required: false }) || clientId.match(/@(\d+)\./)?.[1] || '';
+    if (!/^\d{1,20}$/.test(tsgId)) fail('The TSG ID is a number, for example 1234567890.');
+    if (cfg.scm.tsgId && tsgId !== cfg.scm.tsgId) fail(`The key admin account must be in the same tenant as the service account (TSG ID ${cfg.scm.tsgId}).`);
+    if (clientId === cfg.scm.clientId) fail('Use a second service account. The user portal\'s account stays View Only.');
+    const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || (clientId === cfg.keyAdmin.clientId ? cfg.keyAdmin.clientSecret : '');
+    if (!clientSecret) fail('Client secret is required.');
+    const next = draft();
+    next.keyAdmin = { clientId, clientSecret, tsgId };
+    const g = createGateway(gatewayConfigFromEnv(keyAdminEnv(next)), { routes: KEY_ADMIN_ROUTES });
+    const workspaces = await listWorkspaces(g, 'Superuser');
+    if (!workspaces.length) fail('The key admin account signed in, but it cannot see any AI Gateway workspace. Give it the Superuser role on All Apps & Services, then check again.');
+    let writes;
+    try { writes = await g.userKeys.canWrite(workspaces[0].id); } catch (err) {
+      fail(err instanceof HttpError ? 'Strata Cloud Manager did not answer the key check. Try again in a few minutes.' : `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`);
+    }
+    if (!writes) fail('The key admin account can read but not change keys. Give it the Superuser role on All Apps & Services, then check again.');
+    const fresh = !next.portal.deliveryKey;
+    if (fresh) next.portal.deliveryKey = newDeliveryKey();
+    next.steps.keyadmin = now();
+    save(next);
+    return { ok: true, workspaces, redeploy: fresh };
+  }
+
+  /* ── Keys: people's user keys, with the key admin account. The console never shows a key's value: a new
+     value is sealed to the user portal's delivery key, and only the person it belongs to sees it there. ── */
+  const auditFile = () => path.join(path.dirname(configPath), 'audit.log');
+  const audit = (event, fields) => {
+    try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
+  };
+  const KEY_NAME = /^[A-Za-z0-9 ._-]{1,60}$/;
+  const keyError = (err, doing) => {
+    if (err instanceof Fail) return err.message;
+    if (err.upstream === 401 || err.upstream === 403) return 'The key admin account cannot change keys in this workspace. Give it the Superuser role on All Apps & Services.';
+    const d = String(err.detail || '');
+    if (/previous key version is still active/i.test(d)) return 'This key was rotated less than 30 minutes ago. Rotate it again once its old value stops working.';
+    if (/expiry date must be in the future/i.test(d)) return 'Choose an end date in the future.';
+    if (/invalid user_id/i.test(d)) return 'AI Gateway does not know this person in the workspace.';
+    if (err.status === 404) return 'This key no longer exists. It may have been revoked.';
+    if (err instanceof HttpError) return `Strata Cloud Manager would not ${doing}${d ? `: ${d.replace(/\.$/, '')}` : ''}.`;
+    return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
+  };
+  // The workspace, or a refusal. Writes check it against a fresh list, so a stale page cannot pick another.
+  const keysWorkspace = async id => {
+    const w = (await listWorkspaces(keyAdmin(), 'Superuser')).find(x => x.id === id);
+    if (!w) fail('The key admin account cannot reach this workspace. Reload the page and choose again.');
+    return w;
+  };
+  // Everyone in the workspace who can hold a personal key, with their keys: people synced from the directory,
+  // people added in setup's People step, and anyone who already holds a user key there.
+  async function keyPeople(w) {
+    const g = keyAdmin();
+    const [synced, keys] = await Promise.all([within(g.members(w.id), 20), within(g.listKeys(w, 'all'), 20)]);
+    const byId = new Map();
+    const person = id => byId.get(id) || byId.set(id, { userId: id, email: null, name: null, source: 'unknown', keys: [] }).get(id);
+    for (const m of synced) {
+      if (typeof m.id !== 'string' || !m.id) continue;
+      Object.assign(person(m.id), { email: String(m.email || '').trim().toLowerCase() || null, name: [m.first_name, m.last_name].filter(Boolean).join(' ') || null, source: 'directory' });
+    }
+    for (const [email, id] of Object.entries(cfg.directory)) { const p = person(id); if (p.source !== 'directory') Object.assign(p, { email, source: 'added' }); }
+    for (const k of keys) if (k.type === 'user' && k.user_id) person(k.user_id).keys.push(
+      { id: k.id, name: k.name, key: k.key, status: k.status, created_at: k.created_at, expires_at: k.expires_at, last_rotated_at: k.last_rotated_at, sealed: k.sealed });
+    // Key holders nobody can name are listed too, so their keys can be rotated or revoked; only named people get new keys.
+    return [...byId.values()].sort((a, b) => (!a.email - !b.email) || String(a.email || a.userId).localeCompare(String(b.email || b.userId)));
+  }
+  const deliveryState = () => {
+    if (!cfg.portal.deliveryKey) return 'off';
+    const last = cfg.deploy.lastCheck;
+    return last?.delivery === deliveryFingerprint(cfg.portal.deliveryKey) ? 'deployed' : 'not_deployed';
+  };
+  async function keysInfo(q) {
+    const workspaces = await listWorkspaces(keyAdmin(), 'Superuser');
+    const w = workspaces.find(x => x.id === q.get('workspace')) || workspaces[0] || null;
+    return { workspaces, workspace: w, people: w ? await keyPeople(w) : [], delivery: deliveryState() };
+  }
+
+  // A person may get a new key only when the console can name them in that workspace.
+  async function createKey(w, userId, name, expiresAt) {
+    const g = keyAdmin();
+    const who = (await keyPeople(w)).find(p => p.userId === userId && p.source !== 'unknown');
+    if (!who) fail('Choose someone synced into this workspace or added in setup\'s People step.');
+    const body = { name, user_id: userId, scopes: ['completions.write'], description: 'Made in AI User Portal',
+      defaults: { metadata: { aiup: '1', ...(who.email && { _user: who.email }) } }, ...(expiresAt && { expires_at: expiresAt }) };
+    const made = await g.userKeys.create(w.id, body);
+    try {
+      await g.userKeys.update(w.id, made.id, { description: sealForDescription(made.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId }) });
+    } catch (err) {
+      // A key nobody can ever see is no use; take it back rather than leave it.
+      await g.userKeys.remove(w.id, made.id).catch(() => {});
+      throw err;
+    }
+    audit('key.create', { outcome: 'ok', ws: w.id, key_id: made.id, user_id: userId, email: who.email, name });
+    return { id: made.id, email: who.email };
+  }
+  const futureDate = (v, label) => {
+    if (v == null || v === '') return null;
+    const t = new Date(String(v));
+    if (Number.isNaN(t.getTime())) fail(`${label} is not a date.`);
+    if (t.getTime() < Date.now() + 3_600_000) fail('Choose an end date at least an hour from now.');
+    if (t.getTime() > Date.now() + 366 * 86_400_000) fail('Choose an end date within a year.');
+    return t.toISOString();
+  };
+  const keyAction = (event, doing, fn) => async b => {
+    if (!cfg.portal.deliveryKey) fail('Add a key admin account in Settings first.');
+    const w = await keysWorkspace(b.workspaceId);
+    try { return { ok: true, ...(await fn(w, b)) }; } catch (err) {
+      audit(event, { outcome: 'error', ws: w.id, key_id: b.keyId ?? null, user_id: b.userId ?? null, reason: err.detail || err.message });
+      fail(keyError(err, doing));
+    }
+  };
+  // The key, checked to be a user key in this workspace before anything changes.
+  const ownedKey = async (w, keyId) => {
+    if (typeof keyId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(keyId)) fail('Choose a key.');
+    const k = await keyAdmin().userKeys.get(w.id, keyId);
+    if (!k?.user_id || k.workspace_id && k.workspace_id !== w.id) fail('This is not a personal key in this workspace.');
+    return k;
+  };
+  const keysApi = {
+    create: keyAction('key.create', 'make the key', async (w, b) => {
+      const name = text(b.name, 'Key name', { max: 60 });
+      if (!KEY_NAME.test(name)) fail('Name the key with up to 60 letters, numbers, spaces, dots, dashes or underscores.');
+      return createKey(w, String(b.userId || ''), name, futureDate(b.expiresAt, 'End date'));
+    }),
+    // A key for everyone the console can name in the workspace who has none yet, one at a time so a failure stops nothing else.
+    createMissing: keyAction('key.create', 'make the keys', async w => {
+      const missing = (await keyPeople(w)).filter(p => p.source !== 'unknown' && !p.keys.length);
+      if (missing.length > 500) fail('More than 500 people have no key. Make keys for them in smaller groups.');
+      const failed = [];
+      let made = 0;
+      for (const p of missing) {
+        try { await createKey(w, p.userId, 'Personal key'); made++; } catch (err) { failed.push({ email: p.email, error: keyError(err, 'make the key') }); }
+      }
+      return { made, failed };
+    }),
+    rotate: keyAction('key.rotate', 'rotate the key', async (w, b) => {
+      const k = await ownedKey(w, b.keyId);
+      const g = keyAdmin();
+      const r = await g.userKeys.rotate(w.id, k.id);
+      try {
+        await g.userKeys.update(w.id, k.id, { description: sealForDescription(r.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId: k.user_id }) });
+      } catch (err) {
+        audit('key.rotate', { outcome: 'partial', ws: w.id, key_id: k.id, user_id: k.user_id, reason: 'not_delivered' });
+        const until = r.key_transition_expires_at ? new Date(r.key_transition_expires_at).toISOString().slice(11, 16) + ' UTC' : 'in 30 minutes';
+        fail(`The key was rotated, but its new value could not be delivered. The old value works until ${until}. Rotate again after that, or revoke the key.`);
+      }
+      audit('key.rotate', { outcome: 'ok', ws: w.id, key_id: k.id, user_id: k.user_id });
+      return { oldWorksUntil: r.key_transition_expires_at || null };
+    }),
+    expire: keyAction('key.expire', 'set the end date', async (w, b) => {
+      const k = await ownedKey(w, b.keyId);
+      const at = futureDate(b.expiresAt, 'End date');
+      if (!at) fail('Choose an end date.');
+      await keyAdmin().userKeys.update(w.id, k.id, { expires_at: at });
+      audit('key.expire', { outcome: 'ok', ws: w.id, key_id: k.id, user_id: k.user_id, expires_at: at });
+      return { expiresAt: at };
+    }),
+    revoke: keyAction('key.revoke', 'revoke the key', async (w, b) => {
+      const k = await ownedKey(w, b.keyId);
+      await keyAdmin().userKeys.remove(w.id, k.id);
+      audit('key.revoke', { outcome: 'ok', ws: w.id, key_id: k.id, user_id: k.user_id });
+      return {};
+    }),
+  };
+
   function finishSetup() {
     const missing = REQUIRED_STEPS.filter(s => !cfg.steps[s]);
     if (missing.length) fail(`Finish these steps first: ${missing.map(s => STEP_NAMES[s]).join(', ')}.`, { missing });
@@ -315,6 +502,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, groupsClaim: cfg.sso.groupsClaim, emailClaim: cfg.sso.emailClaim },
       access: { mode: cfg.access.mode, workspaceGroups: cfg.access.workspaceGroups },
       directory: cfg.directory,
+      keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
     },
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
@@ -326,7 +514,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let workspaces = [], workspacesError = null;
     try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
     return {
-      workspaces, workspacesError, signIn: !!cfg.steps.sso, publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      workspaces, workspacesError, signIn: !!cfg.steps.sso, keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
@@ -344,7 +532,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       const r = await timed(`${base}/healthz`, { redirect: 'manual' }, 10);
       const j = await r.json().catch(() => null);
       // developer-portal: what releases before the rename answer.
-      if (r.status === 200 && ['user-portal', 'developer-portal'].includes(j?.app)) return { name, ok: true, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+      if (r.status === 200 && ['user-portal', 'developer-portal'].includes(j?.app)) return { name, ok: true, delivery: j.delivery ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
       if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
       if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
       return { name, ok: false, detail: `Something answered at ${base}/healthz, but it is not the user portal.` };
@@ -392,10 +580,19 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!['http:', 'https:'].includes(u.protocol)) fail('The portal address must start with https:// or http://.');
     if (u.pathname.replace(/\/+$/, '') || u.search || u.hash) fail('Enter the portal address without a path, for example https://portal.example.com.');
     const base = u.origin;
-    const checks = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
+    const [up, ...rest] = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
+    const checks = [up, ...rest];
+    // With a key admin, the portal must hold the delivery key, or people cannot see the keys made for them.
+    if (cfg.portal.deliveryKey && up.ok) {
+      const want = deliveryFingerprint(cfg.portal.deliveryKey);
+      checks.push(up.delivery === want
+        ? { name: 'Keys reach people', ok: true, detail: 'The portal can open the keys you make for people.' }
+        : { name: 'Keys reach people', ok: false, detail: 'The portal cannot open the keys you make for people yet. Deploy the latest files, which carry KEY_DELIVERY_KEY.' });
+    }
     const ok = checks.every(c => c.ok);
-    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now() } } });
-    return { ok, checks };
+    const { delivery, ...upShown } = up;
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null } } });
+    return { ok, checks: [upShown, ...checks.slice(1)] };
   }
 
   /* ── The user portal on this machine, to try before deploying ── */
@@ -506,6 +703,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/setup/access': () => setupAccess(body),
       'GET /api/setup/people': () => people(),
       'POST /api/setup/people': () => setupPeople(body),
+      'POST /api/setup/keyadmin': () => setupKeyAdmin(body),
       'POST /api/setup/done': () => finishSetup(),
     }[route];
     if (setup) return json(res, 200, await setup());
@@ -520,6 +718,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         fail('Choose start or stop.');
       },
       'GET /api/admin/me': () => adminMe(),
+      'GET /api/keys': () => keysInfo(url.searchParams),
+      'POST /api/keys/create': () => keysApi.create(body),
+      'POST /api/keys/create-missing': () => keysApi.createMissing(body),
+      'POST /api/keys/rotate': () => keysApi.rotate(body),
+      'POST /api/keys/expire': () => keysApi.expire(body),
+      'POST /api/keys/revoke': () => keysApi.revoke(body),
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first' });

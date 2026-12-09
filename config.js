@@ -34,10 +34,14 @@ export const emptyConfig = () => ({
   version: 1,
   scm: { clientId: '', clientSecret: '', tsgId: '' },
   gateway: { url: '', portalName: DEFAULT_NAME },
-  portal: { publicUrl: '', sessionSecret: '' },
+  // deliveryKey: the private half the user portal opens sealed key values with (seal.js). Made with the key admin.
+  portal: { publicUrl: '', sessionSecret: '', deliveryKey: '' },
   sso: { issuer: '', clientId: '', clientSecret: '', groupsClaim: 'groups', emailClaim: 'email' },
   access: { mode: 'everyone', workspaceGroups: {} },
   directory: {},
+  // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
+  // deletes people's user keys. It never reaches the user portal's settings.
+  keyAdmin: { clientId: '', clientSecret: '', tsgId: '' },
   endpoints: {},
   steps: {},
   setupDone: false,
@@ -149,6 +153,7 @@ export function configToEnv(cfg) {
   add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
   if (cfg.sso.groupsClaim && cfg.sso.groupsClaim !== 'groups') add('OIDC_GROUPS_CLAIM', cfg.sso.groupsClaim);
   if (cfg.sso.emailClaim && cfg.sso.emailClaim !== 'email') add('OIDC_EMAIL_CLAIM', cfg.sso.emailClaim);
+  if (cfg.portal.deliveryKey) add('KEY_DELIVERY_KEY', cfg.portal.deliveryKey, true);
   if (cfg.access.mode === 'groups') add('WORKSPACE_GROUPS', compact(cfg.access.workspaceGroups || {}));
   if (Object.keys(cfg.directory || {}).length) add('USER_DIRECTORY', compact(cfg.directory));
   const ep = cfg.endpoints || {};

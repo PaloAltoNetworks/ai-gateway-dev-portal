@@ -81,7 +81,7 @@ test('before setup, / is setup with the shared code inlined', async () => {
   assert.equal(s.setupDone, false);
   assert.equal(s.docsBase, 'https://docs.example.com/');
   assert.equal(s.configPath, configPath);
-  assert.deepEqual(s.steps, { scm: false, gateway: false, sso: false, access: false, people: false });
+  assert.deepEqual(s.steps, { scm: false, gateway: false, sso: false, access: false, people: false, keyadmin: false });
   assert.equal((await get('/api/admin/me')).status, 409);
 });
 
@@ -125,7 +125,7 @@ test('step 6, people: key holders listed, an email mapped to the one nobody can 
 
 test('step 7, review and finish: / becomes Deploy and Settings, with the shared code inlined', async () => {
   const s = (await get('/api/setup')).body;
-  assert.deepEqual(s.steps, { scm: true, gateway: true, sso: true, access: true, people: true });
+  assert.deepEqual(s.steps, { scm: true, gateway: true, sso: true, access: true, people: true, keyadmin: false });
   assert.equal(s.values.scm.hasSecret, true);
   assert.ok(!JSON.stringify(s).includes(mock.env.SCM_CLIENT_SECRET) && !JSON.stringify(s).includes(idp.clientSecret), 'a secret came back');
   assert.deepEqual((await post('/api/setup/done')).body, { ok: true });

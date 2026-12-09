@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
+import { checkDeliveryKey, deliveryFingerprint, openSealed } from './seal.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
@@ -90,6 +91,9 @@ export function createApp(env = process.env) {
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
   }
+  // Opens the key values the admin console seals for each person (seal.js). Unset: new keys wait for it.
+  const deliveryKey = env.KEY_DELIVERY_KEY ? checkDeliveryKey(env.KEY_DELIVERY_KEY) : null;
+  const delivery = deliveryKey ? deliveryFingerprint(deliveryKey) : null;
   const secureCookie = /^https:\/\//i.test(cfg.publicUrl);
   const redirectUri = `${cfg.publicUrl}/auth/callback`;
 
@@ -217,7 +221,8 @@ export function createApp(env = process.env) {
 
     if (req.method === 'GET' && p === '/') return page(req, res);
     // The admin console's deploy check reads app to tell this portal apart from anything else at the address.
-    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version });
+    // delivery: which key it opens sealed key values with, so the console can tell the latest settings are deployed.
+    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, delivery });
     if (p === '/auth/login') return login(res);
     if (p === '/auth/callback') return callback(req, res, url);
     if (p === '/auth/logout') { setCookie(res, 'sid', '', 0); return redirect(res, '/'); }
@@ -227,13 +232,20 @@ export function createApp(env = process.env) {
     if (req.method !== 'GET') return json(res, 405, { error: 'The portal is read-only' });
     const session = sessionOf(req);
     if (!session) return json(res, 401, { error: 'Sign in to continue' });
+    // A key value is shown only to the page itself, never to a request another site starts.
+    const site = req.headers['sec-fetch-site'];
+    if (p.endsWith('/secret') && site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: 'Open this from the portal' });
     return userApi(res, p, session);
   }
+
+  // One line per attempt to show a key value, so an operator can see who saw which key. Never the value.
+  const audit = (event, fields) => console.log(JSON.stringify({ audit: event, t: new Date().toISOString(), ...fields }));
 
   /* The person's own workspaces, usage and keys. No admin data or flags. */
   async function userApi(res, p, session) {
     const m = p === '/api/me' ? null : match(p, /^\/api\/w\/([^/]+)\/(overview|keys|catalog)$/);
-    if (p !== '/api/me' && !m) return json(res, 404, { error: 'Not found' });   // before any management call
+    const reveal = match(p, /^\/api\/w\/([^/]+)\/keys\/([A-Za-z0-9_-]{1,128})\/secret$/);
+    if (p !== '/api/me' && !m && !reveal) return json(res, 404, { error: 'Not found' });   // before any management call
     const user = await loadUser(session);
     if (p === '/api/me') {
       return json(res, 200, {
@@ -242,11 +254,37 @@ export function createApp(env = process.env) {
         config: cfg.userUi,
       });
     }
-    const ws = user.workspaces.find(w => w.id === m[0]);
+    const ws = user.workspaces.find(w => w.id === (m || reveal)[0]);
     if (!ws) return json(res, 404, { error: 'Not found' });
+    if (reveal) return revealKey(res, user, ws, reveal[1]);
     if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user)));
     if (m[1] === 'keys') return json(res, 200, await gw.listKeys(ws, 'mine'));
     return json(res, 200, await gw.catalog(ws));
+  }
+
+  /* A key the admin console made or rotated for this person: its value, sealed in the key's description. */
+  // Each reveal reads the workspace's keys fresh. A person opens a key now and then; 20 a minute is plenty.
+  const reveals = new Map();
+  const tooManyReveals = who => {
+    const t = Date.now(), recent = (reveals.get(who) || []).filter(x => t - x < 60_000);
+    if (reveals.size > 10_000) reveals.clear();
+    reveals.set(who, [...recent, t]);
+    return recent.length >= 20;
+  };
+  async function revealKey(res, user, ws, keyId) {
+    const log = outcome => audit('key.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId });
+    if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.' }); }
+    const description = await gw.ownKeyDescription(ws, keyId);
+    if (description == null) { log('not_found'); return json(res, 404, { error: 'Not found' }); }
+    if (!deliveryKey) {
+      log('delivery_off');
+      return json(res, 409, { error: 'This portal cannot open new keys yet. Ask your admin to deploy its latest settings.', code: 'delivery_off' });
+    }
+    const secret = openSealed(description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
+    if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'not_sealed' }); }
+    log('ok');
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ secret }));
   }
 
   const server = http.createServer((req, res) => handle(req, res).catch(err => {
