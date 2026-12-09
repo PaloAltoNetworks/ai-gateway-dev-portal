@@ -9,6 +9,7 @@
 !config.js
 !admin.js
 !seal.js
+!reveals.js
 !public/*.html
 !public/*.jsx
 !public/*.css
