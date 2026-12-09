@@ -8,11 +8,8 @@
 !gateway.js
 !config.js
 !admin.js
-!public/index.html
-!public/admin.html
-!public/setup.html
-!public/shared.jsx
-!public/console.jsx
+!public/*.html
+!public/*.jsx
 
 # Never send local secrets or OS clutter, even if they land inside public/.
 **/.env*

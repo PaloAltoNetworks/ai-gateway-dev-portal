@@ -1,5 +1,5 @@
 // Everything that talks to Strata Cloud Manager and the Prisma AIRS AI Gateway management APIs.
-// The developer portal (server.js) and the admin console (admin.js) both use it.
+// The user portal (server.js) and the admin console (admin.js) both use it.
 //
 // It calls the management APIs with one SCM service-account token (client_credentials, scope
 // tsg_id:<TSG>), minted and refreshed here. Nothing here writes to AI Gateway: every management call
@@ -21,12 +21,12 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-// The gateway settings from the developer portal's environment variables. The admin console uses
+// The gateway settings from the user portal's environment variables. The admin console uses
 // this too (on the variables it generates), so both apps read the same settings the same way.
 export function gatewayConfigFromEnv(env) {
   let workspaceGroups = null;
   if (env.WORKSPACE_GROUPS) {
-    try { workspaceGroups = JSON.parse(env.WORKSPACE_GROUPS); } catch { throw new Error('WORKSPACE_GROUPS must be JSON, for example {"DevPortal":["ml-team"]}'); }
+    try { workspaceGroups = JSON.parse(env.WORKSPACE_GROUPS); } catch { throw new Error('WORKSPACE_GROUPS must be JSON, for example {"<workspace id>":["data-team"]}'); }
   }
   // A user key belongs to an SCM identity (its user_id). To show a person their own keys, the portal
   // needs their SCM user ID: from the workspace's member list, else from this email -> ID map.
@@ -68,6 +68,27 @@ export function createGateway(cfg) {
     return value;
   };
 
+  // Stale-while-revalidate: within ttl, the last good value; after it, still the last good value (for up
+  // to maxStale) while one background request refreshes it. Nothing good yet, or too old: wait for SCM.
+  const lastGood = new Map(), inflight = new Map();
+  const refresh = (key, fn) => {
+    if (!inflight.has(key)) {
+      inflight.set(key, (async () => fn())()
+        .then(value => { lastGood.set(key, { value, at: Date.now() }); return value; })
+        .finally(() => inflight.delete(key)));
+    }
+    return inflight.get(key);
+  };
+  const swr = (key, ttlMs, maxStaleMs, fn) => {
+    const hit = lastGood.get(key), age = hit ? Date.now() - hit.at : Infinity;
+    if (age < ttlMs) return Promise.resolve(hit.value);
+    if (age < maxStaleMs) {
+      refresh(key, fn).catch(err => console.error(`Refreshing ${key} failed, still serving the copy from ${Math.round(age / 1000)} s ago: ${err.message}`));
+      return Promise.resolve(hit.value);
+    }
+    return refresh(key, fn);
+  };
+
   /* ── SCM access token: client_credentials for the service account, scoped to one TSG ── */
   // Tokens last 15 minutes (expires_in 900). Keep one in memory and refresh it a minute early.
   let token = null;
@@ -86,7 +107,7 @@ export function createGateway(cfg) {
       if (!r.ok) {
         console.error(`SCM token request -> ${r.status} ${(await r.text()).slice(0, 300)}`);
         // authStatus lets the admin console's setup check say what was wrong; the browser gets the message.
-        throw Object.assign(new HttpError(502, 'The management plane is unavailable. Try again later.'), { authStatus: r.status });
+        throw Object.assign(new HttpError(502, 'Could not load your data. Try again later.'), { authStatus: r.status });
       }
       const t = await r.json();
       entry.exp = Date.now() + (num(t.expires_in) || 900) * 1000 - 60_000;
@@ -120,11 +141,11 @@ export function createGateway(cfg) {
     console.error(`management API ${method} ${url.pathname} -> ${r.status} ${text.slice(0, 300)}`);
     // Backend errors look like {success:false,data:{message,errorCode}}; SCM's own like {error:{code}}.
     let msg, code; try { const j = JSON.parse(text); msg = j.message || j.data?.message; code = j.data?.errorCode; } catch {}
-    if ([400, 404, 409, 422].includes(r.status)) throw new HttpError(r.status, msg || 'The management plane rejected the request');
+    if ([400, 404, 409, 422].includes(r.status)) throw new HttpError(r.status, msg || 'Strata Cloud Manager rejected the request');
     // A backend 403 with an AB code is AI Gateway's answer about the request, not an outage.
     if (r.status === 403 && /^AB\d+$/.test(code || '')) throw new HttpError(409, msg || 'AI Gateway refused the request');
     // 401/403 here mean the service account lacks a role on this workspace; not the user's fault.
-    throw new HttpError(502, 'The management plane is unavailable. Try again later.');
+    throw new HttpError(502, 'Could not load your data. Try again later.');
   }
 
   async function all(path, query = {}, pageSize = 100) {
@@ -139,16 +160,22 @@ export function createGateway(cfg) {
 
   /* ── Workspaces ── */
   // Workspace Service lists what the service account can reach; the control plane's workspace
-  // detail adds the slug and the gateway members.
-  const allWorkspaces = () => cached('workspaces', 60_000, async () => {
+  // detail adds the slug and the gateway members. Both rarely change and every sign-in needs them,
+  // so a slow or failing SCM never holds a request up while a copy under an hour old exists.
+  // The trade-off: someone removed from a workspace's members keeps matching until the next refresh.
+  const fetchWorkspaces = async () => {
     const rows = [];
     for (let offset = 0; ; offset += 100) {
       const r = await mgmt('GET', '/workspaces', { plane: 'workspace', query: { limit: 100, offset } });
       rows.push(...(r.workspaces || []));
       if ((r.workspaces || []).length < 100 || rows.length >= (r.total_count ?? Infinity)) return rows;
     }
-  });
-  const wsDetail = id => cached(`ws:${id}`, 60_000, () => mgmt('GET', `/workspaces/${encodeURIComponent(id)}`, { query: { workspace_id: id } }));
+  };
+  const allWorkspaces = () => swr('workspaces', 60_000, 3_600_000, fetchWorkspaces);
+  // The admin console asks after the admin changed a role in SCM, so it always waits for a new list
+  // (which also refreshes the copy the user portal serves).
+  const freshWorkspaces = () => refresh('workspaces', fetchWorkspaces);
+  const wsDetail = id => swr(`ws:${id}`, 60_000, 3_600_000, () => mgmt('GET', `/workspaces/${encodeURIComponent(id)}`, { query: { workspace_id: id } }));
 
   const allowed = (w, groups) => {
     if (!cfg.workspaceGroups) return true;
@@ -204,14 +231,12 @@ export function createGateway(cfg) {
   const recUser = r => r.metadata?._user ?? r.metadata?.['_user'];
   const recTime = r => r.created_at ?? r.createdAt ?? r.time_of_generation ?? r.timeOfGeneration;
 
-  async function overview(ws, user, workspaceWide) {
+  // The person's own usage: records from their keys or tagged with their email.
+  async function overview(ws, user) {
     const now = Date.now();
-    const [cur, prev, mine] = await Promise.all([
-      logs(ws, now - 30 * DAY, now), logs(ws, now - 60 * DAY, now - 30 * DAY),
-      workspaceWide ? null : listKeys(ws, 'mine'),
-    ]);
-    const ids = new Set((mine || []).map(k => k.id));
-    const pick = rs => workspaceWide ? rs : rs.filter(r => ids.has(recKey(r)) || recUser(r) === user.email);
+    const [cur, prev, mine] = await Promise.all([logs(ws, now - 30 * DAY, now), logs(ws, now - 60 * DAY, now - 30 * DAY), listKeys(ws, 'mine')]);
+    const ids = new Set(mine.map(k => k.id));
+    const pick = rs => rs.filter(r => ids.has(recKey(r)) || recUser(r) === user.email);
     const c = pick(cur.records), p = pick(prev.records);
     const days = new Map();
     for (const r of c) {
@@ -219,38 +244,15 @@ export function createGateway(cfg) {
       const e = days.get(d) || days.set(d, { timestamp: d, requests: 0, cost: 0 }).get(d);
       e.requests++; e.cost += recCost(r);
     }
-    // The logs list returns one page. The workspace-wide request count can use its total; spend and
-    // per-person numbers cover only that page, so hide trends that would compare two partial pages.
+    // The logs list returns one page, so the numbers cover only that page: hide trends that would
+    // compare two partial pages.
     const partial = cur.total > cur.records.length || prev.total > prev.records.length;
     return {
       spend: c.reduce((s, r) => s + recCost(r), 0), spendPrev: partial ? null : p.reduce((s, r) => s + recCost(r), 0),
-      requests: workspaceWide ? Math.max(cur.total, c.length) : c.length,
-      requestsPrev: workspaceWide ? Math.max(prev.total, p.length) : partial ? null : p.length,
+      requests: c.length, requestsPrev: partial ? null : p.length,
       series: [...days.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
-      // The workspace's total request count is admin-only information.
-      partial, ...(workspaceWide && { totalInWorkspace: cur.total }),
+      partial,
     };
-  }
-
-  /* ── Members (admin): gateway members, the admin's directory, and anyone else holding a user key ── */
-  async function members(ws) {
-    const [d, users] = await Promise.all([wsDetail(ws.id), listType(ws, 'user')]);
-    const count = id => users.filter(k => k.user_id === id).length;
-    const out = (d.users || []).map(u => {
-      const id = u.user_id || u.id;
-      return { id, email: u.email, role: u.role || null, source: 'gateway',
-        name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email, keys: count(id) };
-    });
-    const seen = new Set(out.map(m => m.id));
-    for (const [email, id] of Object.entries(cfg.userDirectory)) {
-      // The directory is tenant-wide; list a person here only if they hold a key in this workspace.
-      if (!seen.has(id) && count(id)) { seen.add(id); out.push({ id, email, name: email, role: null, source: 'directory', keys: count(id) }); }
-    }
-    // Keys made in the admin console for people the portal can't name yet: shows their SCM user ID to map.
-    for (const id of new Set(users.map(k => k.user_id).filter(Boolean))) {
-      if (!seen.has(id)) out.push({ id, email: null, name: id, role: null, source: 'unmapped', keys: count(id) });
-    }
-    return out;
   }
 
   /* ── Catalog ── */
@@ -284,7 +286,7 @@ export function createGateway(cfg) {
   });
 
   return {
-    accessToken, mgmt, all, cached, allWorkspaces, wsDetail, listKeys, toKey, logs, overview, members, catalog,
+    accessToken, mgmt, all, cached, allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     memberFor, allowed, workspaceGroups: cfg.workspaceGroups, userDirectory: cfg.userDirectory,
   };
 }

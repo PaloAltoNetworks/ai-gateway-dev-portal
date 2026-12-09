@@ -2,7 +2,7 @@ name: Release
 
 # Every push to main that changes the app publishes a release:
 # - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
-# - the container image ghcr.io/paloaltonetworks/ai-gateway-dev-portal, tagged latest and with the version.
+# - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version.
 # The version is v<major.minor from package.json>.<run number>. To move to a new major or minor version,
 # change package.json; the patch number comes from the run.
 on:
@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/paloaltonetworks/ai-gateway-dev-portal
+  IMAGE: ghcr.io/paloaltonetworks/ai-user-portal
   BUN_VERSION: 1.4.5
 
 jobs:
@@ -67,7 +67,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.test.outputs.version }}
-      OUT: dist/ai-developer-portal-${{ matrix.target }}
+      OUT: dist/ai-user-portal-${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -109,7 +109,7 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum ai-developer-portal-* > SHA256SUMS
+          sha256sum ai-user-portal-* > SHA256SUMS
           cat SHA256SUMS
       - name: Publish the release
         env:
@@ -117,8 +117,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$VERSION" --latest --title "$VERSION" --generate-notes --target "$GITHUB_SHA" \
-            dist/ai-developer-portal-linux-x64 dist/ai-developer-portal-linux-arm64 \
-            dist/ai-developer-portal-darwin-arm64 dist/ai-developer-portal-darwin-x64 \
+            dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
+            dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/SHA256SUMS
 
   image:
@@ -160,6 +160,6 @@ jobs:
         run: |
           docker logout ghcr.io
           if ! docker manifest inspect "$IMAGE:$VERSION" > /dev/null; then
-            echo "::error::$IMAGE:$VERSION cannot be pulled without signing in. In the package settings on GitHub, set the visibility of ai-gateway-dev-portal to Public."
+            echo "::error::$IMAGE:$VERSION cannot be pulled without signing in. In the package settings on GitHub, set the visibility of ai-user-portal to Public."
             exit 1
           fi

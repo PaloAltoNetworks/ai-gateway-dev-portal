@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="AI User Portal">
+  <style>.a{stroke:#3451E0}.p{fill:#3451E0}@media (prefers-color-scheme:dark){.a{stroke:#7C94FF}.p{fill:#7C94FF}}</style>
+  <path class="a" d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke-width="3" stroke-linecap="round"/>
+  <path class="p" d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z"/>
+</svg>

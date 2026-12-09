@@ -2,59 +2,64 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Admin · AI Developer Portal</title>
+<meta name="color-scheme" content="light dark">
+<title>Admin console · AI User Portal</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233451E0'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M8 15.5a8 8 0 0 1 16 0V27h-3.2a4.8 4.8 0 0 0-9.6 0H8ZM16 13a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4Z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- The loading screen: plain HTML and CSS in #root, painted before any script loads. React replaces it. -->
+<style>
+  html, body { margin: 0; background: #FAFAFA; }
+  @media (prefers-color-scheme: dark) { html, body { background: #0B0B0D; } }
+  .sk { --sk-bg:#FAFAFA; --sk-panel:#FFFFFF; --sk-line:#E7E7EA; --sk-block:#F0F0F2; --sk-mark:#3451E0; --sk-ink:#0B0B0D;
+        position: fixed; inset: 0; display: grid; grid-template-rows: 56px 1fr; background: var(--sk-bg); }
+  @media (prefers-color-scheme: dark) { .sk { --sk-bg:#0B0B0D; --sk-panel:#141417; --sk-line:#26262B; --sk-block:#1C1C20; --sk-mark:#7C94FF; --sk-ink:#EDEDF0; } }
+  .sk-head { background: var(--sk-panel); border-bottom: 1px solid var(--sk-line); display: flex; align-items: center; gap: 10px; padding: 0 24px; }
+  .sk-mark { width: 22px; height: 22px; color: var(--sk-mark); flex: none; }
+  .sk-name { font: 600 15px/1 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: -0.01em; color: var(--sk-ink); white-space: nowrap; }
+  .sk-main { width: 100%; max-width: 880px; margin: 0 auto; padding: 48px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
+  .sk b { display: block; border-radius: 6px; background: var(--sk-block); animation: sk 1.6s ease-in-out infinite alternate; }
+  @keyframes sk { to { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .sk b { animation: none; } }
+  @media (max-width: 767px) { .sk-main { padding: 24px 16px; } .sk-head { padding: 0 16px; } .sk-name { display: none; } }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="sk" aria-busy="true" aria-label="Loading">
+    <div class="sk-head"><svg class="sk-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk-name">AI User Portal</span></div>
+    <div class="sk-main">
+      <b style="height:28px;width:160px"></b><b style="height:12px;width:300px;max-width:80%"></b>
+      <b style="height:38px;width:300px;margin-top:18px"></b>
+      <b style="height:16px;width:220px;margin-top:22px"></b><b style="height:150px"></b>
+      <b style="height:16px;width:180px;margin-top:14px"></b><b style="height:90px"></b>
+    </div>
+  </div>
+</div>
 
 <!-- Every CDN file is pinned with Subresource Integrity: these pages run with the console's authority.
-     Recharts is loaded as Recharts.js, the file in the package; jsDelivr's .min.js is generated on request,
-     so its hash is not stable. To change a version, update the hash too (sha384 of the npm package file). -->
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+     To change a version, update the hash too (sha384 of the npm package file). The console draws no
+     charts, so it skips Recharts. They sit after #root so the loading screen paints while they download. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js" integrity="sha384-/AfDwVDXNopzPvhxMPQ11y1OCpR6mVkWx47qzSwIiquvxkcMkZddEzDNtIOtfCpk" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.js" integrity="sha384-c99CDh0hsiVYMPgUBEuSCRm4J9PJNhisjlG05RHF/TP4vpKK1cqnhaulDYdmZuha" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js" integrity="sha384-x/ilTFv/u/eu6YSmkFDZl5V5Mm/pkxxcVv2cVJOrr1J0rvILhMvRBCy6yA75wYBj" crossorigin="anonymous"></script>
-<style>
-  body { margin:0; background:#FAFAFA; }
-  ::-webkit-scrollbar { width:8px; height:8px; }
-  ::-webkit-scrollbar-thumb { background:#D9D9D9; border-radius:4px; }
-  ::-webkit-scrollbar-track { background:transparent; }
-  /* Card headers with an action button wrap instead of squeezing the title. */
-  .dp-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
-  .dp-card > .ant-card-head { min-height: 56px; }
-  .dp-card > .ant-card-head .ant-card-head-title { white-space: normal; flex: 1 1 auto; }
-  .dp-card > .ant-card-head .ant-card-extra { margin-inline-start: auto; }
-  @media (max-width: 767px) { .dp-card > .ant-card-head { padding: 0 16px; } }
-  .dp-copy p { margin: 0 0 10px; }
-  .dp-copy p:last-child { margin-bottom: 0; }
-  .dp-copy ul, .dp-copy ol { margin: 0 0 10px; padding-left: 20px; }
-  .dp-copy li { margin-bottom: 4px; }
-  .dp-ref td, .dp-ref th { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid #DEDEDE; font-size: 12.5px; }
-  .dp-ref th { background: #F5F5F5; color: #6A6A6A; font-weight: 600; border-top: none; }
-</style>
-</head>
-<body>
-<div id="root"></div>
 
-<!-- The admin portal, served by the admin console on this computer. No build step: admin.js inlines
-     public/shared.jsx and public/console.jsx at the markers below. -->
+<!-- The admin console after setup: Deploy and Settings. admin.js inlines public/shared.jsx and
+     public/console.jsx at the markers below and compiles the JSX once at startup. -->
 <script type="text/babel">
 /* @shared */
 /* @console */
 
-/* Admin portal. It runs locally in the admin console (127.0.0.1, session token from the terminal link), so there is no sign-in.
-   Deploy and Scale generate the developer portal's files from the saved setup; Overview, API Keys and
-   Members are read-only views of each workspace; Settings links back into the setup wizard. */
+/* The admin console runs on this computer (127.0.0.1, session token from the terminal link), so there is
+   no sign-in. Deploy generates the user portal's files from the saved setup; Settings shows that setup
+   and links back into it. Workspaces, keys and members stay in Strata Cloud Manager. */
 
-const { useMemo } = React;
-const { Input, InputNumber } = antd;
-
-const DOCS_FALLBACK = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
-const docUrl = (base, path) => (base || DOCS_FALLBACK).replace(/\/?$/, '/') + path;
+const { InputNumber, Input, Switch } = antd;
 
 // Downloads hold the real values; only the on-screen preview is masked.
 const download = (name, content) => {
@@ -79,205 +84,107 @@ const useDebounced = (value, ms) => {
   return v;
 };
 
-const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
-
-/* ── Building blocks ────────────────────────────────────────────────────── */
-const Code = ({ children }) => (
-  <code style={{ fontFamily: DP.fontMono, fontSize: 12, background: DP.headerBg, border: `1px solid ${DP.border}`,
-    borderRadius: 4, padding: '1px 5px', overflowWrap: 'anywhere' }}>{children}</code>
-);
-
-const TONES = {
-  success: [DP.successSoft, DP.success, icons.CheckCircleFilled],
-  error: [DP.errorSoft, DP.error, icons.CloseCircleFilled],
-  info: [DP.infoSoft, DP.info, icons.InfoCircleFilled],
-  warning: [DP.warningSoft, DP.warning, icons.ExclamationCircleFilled],
-};
-const Notice = ({ tone = 'info', title, children, action }) => {
-  const [bg, fg, Icon] = TONES[tone];
-  return (
-    <div role={tone === 'error' ? 'alert' : 'status'}
-      style={{ background: bg, border: `1px solid ${fg}33`, borderRadius: 10, padding: '14px 16px' }}>
-      <Flex gap={12} align="flex-start">
-        <Icon style={{ color: fg, fontSize: 16, marginTop: 3, flex: 'none' }} />
-        <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.6, color: DP.text, overflowWrap: 'anywhere' }}>
-          {title && <div style={{ fontWeight: 700, marginBottom: children ? 4 : 0 }}>{title}</div>}
-          {children}
-          {action && <div style={{ marginTop: 12 }}>{action}</div>}
-        </div>
-      </Flex>
-    </div>
-  );
-};
-
-const GuideLink = ({ href, children = 'Read the guide' }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer"
-    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: DP.primary, whiteSpace: 'nowrap' }}>
-    <icons.ReadOutlined /> {children} <icons.ExportOutlined style={{ fontSize: 10 }} />
-  </a>
-);
-
-/* A card of explanatory text with a guide link in its header. */
-const InfoCard = ({ title, guide, children, extra }) => (
-  <SectionCard title={title} bodyPad={20} extra={<Flex gap={12} align="center" wrap="wrap">{extra}{guide && <GuideLink href={guide} />}</Flex>}>
-    <div className="dp-copy" style={{ fontSize: 13, color: DP.text, lineHeight: 1.65 }}>{children}</div>
-  </SectionCard>
-);
-
-/* Numbered steps with a line between them, each with a title, text and its files or commands. */
-const GuideSteps = ({ items }) => {
-  const mobile = useIsMobile();
-  return (
-    <div>
-      {items.map((it, i) => (
-        <Flex key={i} gap={mobile ? 12 : 16} align="stretch">
-          <Flex vertical align="center" style={{ flex: 'none', width: 28 }}>
-            <div style={{ width: 28, height: 28, borderRadius: 14, flex: 'none', background: DP.primary, color: '#fff',
-              fontWeight: 700, fontSize: 12.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</div>
-            {i < items.length - 1 && <div style={{ flex: 1, width: 2, minHeight: 20, marginTop: 4, background: DP.border }} />}
-          </Flex>
-          <div style={{ flex: 1, minWidth: 0, paddingBottom: i < items.length - 1 ? 28 : 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 700, color: DP.text, paddingTop: 3 }}>{it.title}</div>
-            {it.text && <div className="dp-copy" style={{ fontSize: 13, color: DP.textMuted, lineHeight: 1.65, marginTop: 4, maxWidth: 720 }}>{it.text}</div>}
-            {it.body && <Flex vertical gap={12} style={{ marginTop: 12 }}>{it.body}</Flex>}
-          </div>
-        </Flex>
-      ))}
-    </div>
-  );
-};
-
-/* A generated file: Copy and Download use the real content; the preview masks secrets until Show secrets. */
+/* A generated file: Copy and Download use the real content; the preview masks secrets until shown. */
 const FileBlock = ({ file, secrets }) => {
   const [show, setShow] = useState(false);
   const masked = useMemo(() => maskSecrets(file.content, secrets), [file.content, secrets]);
   const hasMasked = masked !== file.content;
   return (
-    <div style={{ background: DP.headerBg, border: `1px solid ${DP.border}`, borderRadius: 8, overflow: 'hidden' }}>
-      <Flex justify="space-between" align="center" gap={8} wrap="wrap"
-        style={{ padding: '6px 8px 6px 12px', borderBottom: `1px solid ${DP.border}`, background: DP.surface }}>
-        <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-          <icons.FileTextOutlined style={{ color: DP.textMuted }} />
-          <Text strong style={{ fontFamily: DP.fontMono, fontSize: 12.5 }}>{file.name}</Text>
-          {file.secret && <Tag color="orange" style={{ marginInlineEnd: 0 }}>Contains secrets</Tag>}
-        </Flex>
-        <Space size={2} wrap>
-          {hasMasked && <Button size="small" type="text" icon={show ? <icons.EyeInvisibleOutlined /> : <icons.EyeOutlined />}
-            onClick={() => setShow(s => !s)}>{show ? 'Hide secrets' : 'Show secrets'}</Button>}
-          <Button size="small" type="text" icon={<icons.CopyOutlined />} onClick={() => copy(file.content)}>Copy</Button>
-          <Button size="small" type="text" icon={<icons.DownloadOutlined />} onClick={() => download(file.name, file.content)}>Download</Button>
-        </Space>
-      </Flex>
-      <pre style={{ margin: 0, padding: '14px 16px', overflow: 'auto', maxHeight: 440, whiteSpace: 'pre',
-        fontFamily: DP.fontMono, fontSize: 12, color: DP.text, lineHeight: 1.65 }}>{show ? file.content : masked}</pre>
-    </div>
+    <CodeBlock label={file.name} copyText={file.content} maxHeight={420} wrap={false} actions={<>
+      {hasMasked && <Tooltip title={show ? 'Hide secrets' : 'Show secrets'}><Button size="small" type="text" aria-label={show ? 'Hide secrets' : 'Show secrets'}
+        icon={show ? <icons.EyeInvisibleOutlined /> : <icons.EyeOutlined />} style={{ color: C.muted }} onClick={() => setShow(s => !s)} /></Tooltip>}
+      <Tooltip title="Download"><Button size="small" type="text" aria-label="Download" icon={<icons.DownloadOutlined />}
+        style={{ color: C.muted }} onClick={() => download(file.name, file.content)} /></Tooltip>
+    </>}>{show ? file.content : masked}</CodeBlock>
   );
 };
 
-const Commands = ({ commands }) => commands.map((c, i) => <CodeBlock key={i} label={c.label}>{c.command}</CodeBlock>);
-
-const KV = ({ rows }) => (
-  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 200px) minmax(0, 1fr)', columnGap: 16, rowGap: 10, fontSize: 13 }}>
-    {rows.filter(Boolean).map(([k, v]) => (
-      <React.Fragment key={k}>
-        <Text style={{ color: DP.textMuted, fontSize: 12.5 }}>{k}</Text>
-        <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v ?? <Text style={{ color: DP.textDim }}>Not set</Text>}</div>
-      </React.Fragment>
-    ))}
-  </div>
-);
+// One command: "Terminal" when it is the step's only one, else its own label.
+const Commands = ({ commands }) => commands.map((c, i) =>
+  <CodeBlock key={i} label={commands.length > 1 ? c.label : 'Terminal'} mono={commands.length === 1}>{c.command}</CodeBlock>);
 
 /* ── Deploy ─────────────────────────────────────────────────────────────── */
+const svgIcon = d => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"
+  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block' }}>{d}</svg>;
 const TARGETS = [
-  { key: 'docker', title: 'Docker on one host', sub: 'One container on one host. The quickest way to a running portal.', icon: <icons.ContainerOutlined /> },
-  { key: 'kubernetes', title: 'Kubernetes', sub: 'Several replicas behind a Service and an Ingress, with health checks.', icon: <icons.ClusterOutlined /> },
-  { key: 'linux', title: 'Linux server with systemd', sub: 'The portal binary as a systemd service, without containers.', icon: <icons.CodeOutlined /> },
+  { value: 'docker', label: 'Docker', icon: svgIcon(<><path d="M3 12h15.5c.7-1 1-2 1-3" /><path d="M3 12c0 4 3 7 8 7 5.5 0 8.5-3 9.5-7" />
+    <rect x="5" y="8.5" width="3" height="3" /><rect x="8.5" y="8.5" width="3" height="3" /><rect x="12" y="8.5" width="3" height="3" /><rect x="8.5" y="5" width="3" height="3" /></>) },
+  { value: 'kubernetes', label: 'Kubernetes', icon: svgIcon(<><path d="M12 2.8 19.8 6.6 21.7 15 16.3 21.7H7.7L2.3 15 4.2 6.6Z" /><circle cx="12" cy="12.5" r="2.6" /></>) },
+  { value: 'linux', label: 'Linux', icon: svgIcon(<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m7.5 10 3 2.5-3 2.5M12.5 15h4" /></>) },
 ];
-const TARGET_TITLES = { docker: 'Deploy with Docker', kubernetes: 'Deploy on Kubernetes', linux: 'Deploy on a Linux server' };
 
-const TargetPicker = ({ value, onChange }) => (
-  <Row gutter={[12, 12]}>
-    {TARGETS.map(t => {
-      const on = t.key === value;
-      return (
-        <Col xs={24} md={8} key={t.key}>
-          <div role="button" tabIndex={0} aria-pressed={on} onClick={() => onChange(t.key)}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange(t.key); } }}
-            style={{ cursor: 'pointer', height: '100%', padding: 16, borderRadius: 10, background: on ? DP.primarySoft : DP.surface,
-              border: `1px solid ${on ? DP.primary : DP.border}`, boxShadow: on ? `0 0 0 1px ${DP.primary}` : 'none' }}>
-            <Flex gap={12} align="flex-start">
-              <IconChip icon={t.icon} bg={on ? DP.primary : DP.primarySoft} color={on ? '#fff' : DP.primary} size={34} radius={9} fontSize={16} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>{t.title}</div>
-                <div style={{ fontSize: 12.5, color: DP.textMuted, lineHeight: 1.5, marginTop: 2 }}>{t.sub}</div>
+/* The last step on every target: the console checks the deployed portal from this computer. */
+const DeployCheck = ({ me }) => {
+  const last = me.deploy?.lastCheck;
+  const [url, setUrl] = useState(last?.url || me.publicUrl || '');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const run = async () => {
+    if (!url.trim()) return setRes({ ok: false, error: 'Enter the address of your user portal.' });
+    setBusy(true);
+    const r = await post('/api/deploy/check', { url: url.trim().replace(/\/+$/, '') });
+    setBusy(false);
+    setRes(r);
+  };
+  return (
+    <>
+      <Space.Compact style={{ width: '100%' }}>
+        <Input value={url} onChange={e => { setUrl(e.target.value); setRes(null); }} onPressEnter={run}
+          placeholder="https://portal.example.com" spellCheck={false} aria-label="User portal address" />
+        <Button onClick={run} loading={busy}>Check</Button>
+      </Space.Compact>
+      {!res && last && (
+        <Text style={{ fontSize: 12, color: C.muted }}>
+          {last.ok ? 'Passed' : 'Failed'} on {dayjs(last.at).format('MMM D [at] HH:mm')}.
+        </Text>
+      )}
+      {res && !res.checks && <Notice tone="error">{res.error}</Notice>}
+      {res?.checks && (
+        <Flex vertical gap={8}>
+          {res.checks.map((c, i) => (
+            <Flex key={i} gap={8} align="flex-start">
+              {c.ok ? <icons.CheckCircleOutlined style={{ color: C.success, fontSize: 16, marginTop: 2, flex: 'none' }} />
+                : <icons.CloseCircleOutlined style={{ color: C.danger, fontSize: 16, marginTop: 2, flex: 'none' }} />}
+              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <span style={{ color: C.ink, fontWeight: 500 }}>{c.name}</span>
+                {!c.ok && c.detail && <div style={{ fontSize: 13, color: C.ink2, marginTop: 2 }}>{c.detail}</div>}
               </div>
             </Flex>
-          </div>
-        </Col>
-      );
-    })}
-  </Row>
-);
+          ))}
+        </Flex>
+      )}
+    </>
+  );
+};
 
 const deploySteps = (target, g, ctx) => {
   const host = hostOf(g.publicUrl);
   const files = g.files.map(f => <FileBlock key={f.name} file={f} secrets={ctx.secrets} />);
   const commands = <Commands commands={g.commands} />;
-  const check = { title: 'Check the deployment',
-    text: <p>When {g.publicUrl} loads in a browser, run the checks in Check your deployment below. They confirm the
-      portal is up and that sign-in is wired to your identity provider.</p> };
-  const https = text => ({ title: `Serve it over HTTPS at ${g.publicUrl}`,
-    text: <>{text}<p>The portal marks its sign-in cookies Secure when its address is https, so sign-in only works over
-      HTTPS. <a href={ctx.doc('deploy.html#tls')} target="_blank" rel="noopener noreferrer">TLS options in the guide</a></p></> });
+  const redirect = g.redirectUri && <><Text style={{ color: C.ink2 }}>Your SSO app must allow this redirect URI:</Text><KeyPill value={g.redirectUri} /></>;
+  const check = { title: 'Check the deployment', body: <DeployCheck me={ctx.me} /> };
   if (target === 'docker') return [
-    { title: 'Save portal.env on the host', body: files,
-      text: <p>Copy or download this file to the Docker host, into the directory you will run the next command from.
-        Docker reads each line as NAME=value and passes the value to the container exactly as written, so do not add
-        quotes. Limit who can read it with <Code>chmod 600 portal.env</Code>.</p> },
-    { title: 'Start the container', body: commands,
-      text: <p>Run this on the host. Docker pulls <Code>{g.image}</Code>, starts the portal on port 3000, and restarts
-        it after a crash or a reboot. If the container keeps restarting, <Code>docker logs ai-developer-portal</Code>{' '}
-        names the setting it could not use.</p> },
-    https(<p>Point {host} at this host. Put a reverse proxy or load balancer in front of the container that terminates
-      TLS for {host} and forwards requests to port 3000.</p>),
+    { title: 'Save portal.env on the host', text: 'It holds secrets. Keep it readable only by you.', body: files },
+    { title: 'Start the container', body: commands },
+    { title: 'Serve it over HTTPS', text: `Point ${host} at the host and terminate TLS in front of the container.`, body: redirect },
     check,
   ];
   if (target === 'kubernetes') return [
-    { title: 'Review portal.yaml',
-      text: <><p>The file creates the <Code>ai-developer-portal</Code> namespace, a Secret with every setting, a Deployment,
-        a Service on port 80 and an Ingress for {host}. Pods run as a non-root user with a read-only root filesystem
-        and the default seccomp profile, and Kubernetes restarts a pod that stops answering on <Code>/healthz</Code>.
-        The replica count comes from Replicas above.</p>
-        <p>Your ingress controller handles the Ingress only if the Ingress names its class or the cluster has a default
-        IngressClass. Run <Code>kubectl get ingressclass -o yaml</Code>. If no class has the annotation{' '}
-        <Code>ingressclass.kubernetes.io/is-default-class: "true"</Code>, uncomment <Code>ingressClassName</Code> in
-        the file and set it to your controller's class.</p></>,
-      body: files },
-    { title: 'Apply it', body: commands,
-      text: <p>Run these with kubectl pointed at the right cluster. The second command waits until every replica is
-        ready. If it times out, <Code>kubectl -n ai-developer-portal logs deploy/ai-developer-portal</Code> shows why.</p> },
-    https(<p>The Ingress serves {host} with the certificate in the Secret <Code>ai-developer-portal-tls</Code> in the
-      same namespace. Create that Secret with the tool you already use for certificates, such as cert-manager, or change
-      the Ingress's tls section to match how your cluster handles certificates.</p>),
+    { title: 'Save portal.yaml', text: 'If your cluster has no default IngressClass, set ingressClassName.', body: files },
+    { title: 'Apply it', body: commands },
+    { title: 'Serve it over HTTPS', text: `The Ingress serves ${host} with the TLS Secret named in the file.`, body: redirect },
     check,
   ];
   return [
-    { title: 'Save the two files on the server', body: files,
-      text: <p><Code>portal.env</Code> holds the settings, with each value in single quotes as systemd expects.{' '}
-        <Code>ai-developer-portal.service</Code> runs the portal under its own unprivileged user that cannot write to
-        the rest of the system.</p> },
-    { title: 'Install and start the service', body: commands,
-      text: <p>Run these on the server from the directory where you saved the files. They use sudo where they need
-        root. Use the download command that matches the server's processor: x64 for Intel and AMD, arm64 for ARM. It
-        checks the download against the release's SHA256SUMS and installs nothing if the checksum does not match.
-        If the service does not start, <Code>journalctl -u ai-developer-portal</Code> shows why.</p> },
-    https(<p>The portal listens on port 3000. Put a reverse proxy such as nginx or Caddy in front of it that terminates
-      TLS for {host} and forwards requests to port 3000.</p>),
+    { title: 'Save both files on the server', body: files },
+    { title: 'Install and start the service', text: 'Use the download that matches the server: x64 or arm64.', body: commands },
+    { title: 'Serve it over HTTPS', text: `Put a reverse proxy in front of the service that terminates TLS for ${host}.`, body: redirect },
     check,
   ];
 };
 
-const LocalPortal = ({ doc }) => {
+/* Runs the user portal inside this console, to see it before deploying. */
+const useLocalPortal = () => {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -289,497 +196,158 @@ const LocalPortal = ({ doc }) => {
     if (!r.ok) return setError(r.error);
     setError(null); setState(r);
   };
-  const running = state?.running;
-  return (
-    <InfoCard title="Try it on this machine" guide={doc('deploy.html#try-locally')}>
-      <p>Start the developer portal on this computer with your saved settings, to see what developers will see before
-        you deploy anything. It runs inside this console, answers only on this computer, and stops when you select Stop
-        or close the console.</p>
-      {state === null && !error ? <Skeleton active paragraph={{ rows: 1 }} /> : (
-        <Flex vertical gap={12} style={{ marginTop: 12 }}>
-          <Flex align="center" gap={10} wrap="wrap">
-            {running ? (
-              <>
-                <Button type="primary" href={state.url} target="_blank" icon={<icons.ExportOutlined />}>Open the developer portal</Button>
-                <Button onClick={() => act('stop')} loading={busy} icon={<icons.PauseCircleOutlined />}>Stop</Button>
-                <StatusTag status="active" /><Text style={{ fontSize: 12.5, color: DP.textMuted }}>Running at {state.url}</Text>
-              </>
-            ) : <Button type="primary" onClick={() => act('start')} loading={busy} icon={<icons.PlayCircleOutlined />}>Start the developer portal</Button>}
-          </Flex>
-          {running && state.stale && (
-            <Notice tone="warning" title="Settings changed since this started">
-              It still runs with the settings it started with. Select Stop, then Start the developer portal, to use the new ones.
-            </Notice>
-          )}
-          <Notice tone="info" title="Allow the local redirect URI in your SSO app">
-            Signing in sends your browser back to {state?.redirectUri ? <Code>{state.redirectUri}</Code>
-              : <>a local address such as <Code>http://localhost:3000/auth/callback</Code> (the console uses the first free port from 3000 to 3010)</>}.
-            Your identity provider accepts that only if the address is in the SSO app's allowed redirect URIs. Add it
-            while you test, and remove it when you are done.
-          </Notice>
-          {error && <Notice tone="error">{error}</Notice>}
-        </Flex>
-      )}
-    </InfoCard>
-  );
+  return { state, busy, error, start: () => act('start'), stop: () => act('stop') };
 };
 
-const DeployCheck = ({ me, doc }) => {
-  const last = me.deploy?.lastCheck;
-  const [url, setUrl] = useState(last?.url || me.publicUrl || '');
-  const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState(null);
-  const run = async () => {
-    if (!url.trim()) return setRes({ ok: false, error: 'Enter the address of your deployed developer portal.' });
-    setBusy(true);
-    const r = await post('/api/deploy/check', { url: url.trim().replace(/\/+$/, '') });
-    setBusy(false);
-    setRes(r);
-  };
-  const failed = res?.checks ? res.checks.filter(c => !c.ok).length : 0;
+const LocalPanel = ({ local, doc }) => {
+  const { state, busy, error, stop } = local;
+  if (error) return <Notice tone="error">{error}</Notice>;
+  if (!state?.running) return null;
   return (
-    <InfoCard title="Check your deployment" guide={doc('deploy.html#check')}>
-      <p>Enter the address where you deployed the developer portal. The console runs these checks from this computer:</p>
-      <ol>
-        <li>The portal answers on <Code>/healthz</Code>.</li>
-        <li>Its sign-in sends people to your identity provider with your SSO client ID and the right redirect URI.</li>
-        <li>The address matches the developer portal address you entered during setup.</li>
-      </ol>
-      <p>If the portal is only reachable on a network this computer is not on, the first check fails even when the
-        portal works. Run the checks from a computer on that network instead.</p>
-      <Flex gap={8} wrap="wrap" style={{ marginTop: 4 }}>
-        <Input value={url} onChange={e => { setUrl(e.target.value); setRes(null); }} onPressEnter={run}
-          placeholder="https://portal.example.com" spellCheck={false} style={{ flex: '1 1 280px', maxWidth: 480 }} />
-        <Button type="primary" onClick={run} loading={busy} icon={<icons.SafetyCertificateOutlined />}>Run checks</Button>
+    <div style={{ border: `1px solid ${C.line}`, background: C.surface, borderRadius: 14, padding: '16px 20px' }}>
+      <Flex justify="space-between" align="center" gap={12} wrap="wrap">
+        <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+          <StatusTag status="active" />
+          <Text style={{ color: C.ink2 }}>Running at <a href={state.url} target="_blank" rel="noopener noreferrer">{state.url}</a></Text>
+        </Flex>
+        <Flex gap={8}>
+          <Button type="primary" href={state.url} target="_blank">Open</Button>
+          <Button onClick={stop} loading={busy}>Stop</Button>
+        </Flex>
       </Flex>
-      {!res && last && (
-        <div style={{ marginTop: 10, fontSize: 12.5, color: DP.textMuted }}>
-          Last checked {last.url} on {dayjs(last.at).format('MMM D, YYYY [at] HH:mm')}: {last.ok ? 'all checks passed.' : 'some checks failed.'}
-        </div>
-      )}
-      {res && (res.checks ? (
-        <Flex vertical gap={10} style={{ marginTop: 16 }}>
-          <Notice tone={res.ok ? 'success' : 'error'}
-            title={res.ok ? 'All checks passed' : `${failed} of ${res.checks.length} checks failed`}>
-            {res.ok ? `The portal is up and sends people to your identity provider. Open ${url.trim()} and sign in once to confirm the client secret and groups.`
-              : 'Fix them in order. A later check often fails because of an earlier one.'}
-          </Notice>
-          <div style={{ border: `1px solid ${DP.border}`, borderRadius: 10, overflow: 'hidden' }}>
-            {res.checks.map((c, i) => (
-              <Flex key={i} gap={12} align="flex-start" style={{ padding: '12px 16px', borderTop: i ? `1px solid ${DP.border}` : 'none', background: DP.surface }}>
-                {c.ok ? <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16, marginTop: 2 }} />
-                  : <icons.CloseCircleFilled style={{ color: DP.error, fontSize: 16, marginTop: 2 }} />}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>{c.name}</div>
-                  {c.detail && <div style={{ fontSize: 12.5, color: DP.textMuted, lineHeight: 1.55, marginTop: 2, overflowWrap: 'anywhere' }}>{c.detail}</div>}
-                </div>
-              </Flex>
-            ))}
-          </div>
-        </Flex>
-      ) : <div style={{ marginTop: 16 }}><Notice tone="error" title="The checks did not run">{res.error}</Notice></div>)}
-    </InfoCard>
+      <Flex vertical gap={8} style={{ marginTop: 12 }}>
+        <Text style={{ color: C.ink2 }}>To sign in, add this redirect URI to your SSO app while you test:</Text>
+        <KeyPill value={state.redirectUri} />
+        {state.stale && <Notice tone="warning">Settings changed since it started. Stop and start it again.</Notice>}
+        <div><GuideLink href={doc('deploy.html#try-locally')} /></div>
+      </Flex>
+    </div>
   );
 };
 
-const EnvReference = ({ env, doc }) => {
-  const [show, setShow] = useState(false);
-  return (
-    <InfoCard title="Environment variables" guide={doc('deploy.html#reference')}
-      extra={<Button size="small" type="text" icon={show ? <icons.EyeInvisibleOutlined /> : <icons.EyeOutlined />}
-        onClick={() => setShow(s => !s)}>{show ? 'Hide secrets' : 'Show secrets'}</Button>}>
-      <p>Every target above sets these variables. To run the portal on another platform that runs container images,
-        set the same variables and send traffic to port 3000.</p>
-      <div style={{ border: `1px solid ${DP.border}`, borderRadius: 8, overflow: 'auto', marginTop: 8 }}>
-        <table className="dp-ref" style={{ borderCollapse: 'collapse', width: '100%' }}>
-          <thead><tr><th>Variable</th><th>Value</th></tr></thead>
-          <tbody>{env.map(e => (
-            <tr key={e.name}>
-              <td style={{ whiteSpace: 'nowrap' }}><Text style={{ fontFamily: DP.fontMono, fontSize: 12 }}>{e.name}</Text>
-                {e.secret && <Tag color="orange" style={{ marginInlineStart: 8 }}>Secret</Tag>}</td>
-              <td style={{ fontFamily: DP.fontMono, fontSize: 12, wordBreak: 'break-all' }}>{e.secret && !show ? MASK : e.value}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </InfoCard>
-  );
-};
-
-const DeployPage = ({ me, doc }) => {
-  const [target, setTargetState] = useState(() => {
-    try { const t = localStorage.getItem('deploy-target'); return TARGETS.some(x => x.key === t) ? t : 'docker'; } catch { return 'docker'; }
-  });
-  const setTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} setTargetState(t); };
-  const [replicas, setReplicas] = useState(2);
-  const r = useDebounced(replicas, 400);
-  const gen = useApi(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`);
-  const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
-
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.RocketOutlined />} title="Deploy"
-        description={`Run the developer portal on your own infrastructure, at ${me.publicUrl || 'your portal address'}.`} />
-      <InfoCard title="How deployment works" guide={doc('deploy.html')}>
-        <p>The developer portal is a separate app from this console. It runs on your infrastructure, reads all of its
-          settings from environment variables, and serves developers at {me.publicUrl || 'the address you set up'}.
-          This page builds those settings from your setup, so the files below are ready to use as they are.</p>
-        <p>The files contain the service account secret, the SSO client secret and the session secret. Store them as you
-          would any other credential, and do not commit them to a repository.</p>
-      </InfoCard>
-      <div>
-        <div style={{ fontSize: 13, fontWeight: 600, color: DP.text, marginBottom: 10 }}>Choose where the developer portal runs</div>
-        <TargetPicker value={target} onChange={setTarget} />
-      </div>
-      <SectionCard title={TARGET_TITLES[target]} bodyPad={20} extra={<GuideLink href={doc(`deploy.html#${target}`)} />}>
-        {/* Outside Loaded: the files reload when the count changes, and the input must stay put while they do. */}
-        {target === 'kubernetes' && (
-          <Flex align="center" gap={10} wrap="wrap" style={{ marginBottom: 20 }}>
-            <Text style={{ fontSize: 13 }}>Replicas</Text>
-            <InputNumber min={1} max={50} precision={0} step={1} value={replicas} onChange={v => v && setReplicas(v)} style={{ width: 90 }} />
-            <Text style={{ fontSize: 12.5, color: DP.textMuted }}>Two keep the portal up while a node restarts. To scale with load, see Scale.</Text>
-          </Flex>
-        )}
-        <Loaded state={gen}>{g => <GuideSteps items={deploySteps(target, g, { secrets, doc })} />}</Loaded>
-      </SectionCard>
-      {gen.data?.redirectUri && (
-        <Notice tone="info" title="Register the redirect URI">
-          Your SSO app must list <Code>{gen.data.redirectUri}</Code> as an allowed redirect URI. To deploy the portal at
-          a different address, change the developer portal address in Settings first, update the SSO app, then come back
-          here for new files.
-        </Notice>
-      )}
-      <LocalPortal doc={doc} />
-      <DeployCheck me={me} doc={doc} />
-      {gen.data && <EnvReference env={gen.data.env} doc={doc} />}
-      <Text style={{ fontSize: 12.5, color: DP.textMuted }}>
-        To move to a new version of the portal later, follow <a href={doc('deploy.html#update')} target="_blank" rel="noopener noreferrer">Update the developer portal</a> in the guide.
-      </Text>
-    </Flex>
-  );
-};
-
-/* ── Scale ──────────────────────────────────────────────────────────────── */
-const ScalePage = ({ doc }) => {
+/* Scale: replicas and autoscaling on Kubernetes; more hosts behind a load balancer elsewhere. */
+const ScaleSection = ({ target, replicas, setReplicas, doc }) => {
+  const mobile = useIsMobile();
+  const [auto, setAuto] = useState(false);
   const [opts, setOpts] = useState({ min: 2, max: 6, cpu: 70 });
   const d = useDebounced(opts, 400);
-  const gen = useApi(`/api/deploy?target=scale&min=${d.min}&max=${d.max}&cpu=${d.cpu}`);
   const set = k => v => { if (v == null) return; setOpts(o => {
     const n = { ...o, [k]: v };
     if (k === 'min' && n.max < v) n.max = v;
     if (k === 'max' && n.min > v) n.min = v;
     return n;
   }); };
-  const num = (label, k, min, max, suffix) => (
-    <Flex vertical gap={4}>
-      <Text style={{ fontSize: 12.5, color: DP.textMuted }}>{label}</Text>
-      <InputNumber min={min} max={max} precision={0} step={1} value={opts[k]} onChange={set(k)} addonAfter={suffix} style={{ width: 150 }} />
-    </Flex>
-  );
+  const k8s = target === 'kubernetes';
   return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.ExpandOutlined />} title="Scale"
-        description="Run the developer portal as several replicas and autoscale it on Kubernetes." />
-
-      <InfoCard title="How the portal scales" guide={doc('scale.html#how')}>
-        <p>The portal keeps no state between requests. A person's session lives in a signed cookie in their browser, so
-          any replica can serve any request, and you add capacity by running more replicas behind a load balancer. No
-          sticky sessions are needed.</p>
-        <ul>
-          <li>Every replica must have the same <Code>SESSION_SECRET</Code>. A replica with a different secret rejects
-            the cookies the others signed and sends people back to sign in. The generated files already share one value.</li>
-          <li>Each replica gets its own Strata Cloud Manager token and keeps its own caches. More replicas mean more calls
-            to the management APIs, so add replicas when you need more availability or capacity.</li>
-        </ul>
-      </InfoCard>
-
-      <InfoCard title="Replicas" guide={doc('scale.html#replicas')}>
-        <p>Start with two replicas, so one can restart while the other serves. On Kubernetes, set the starting count on
-          the Deploy page before you apply portal.yaml. A replica needs little: the Deployment requests 100m CPU and 128Mi
-          memory and caps each pod at 500m and 256Mi.</p>
-      </InfoCard>
-
-      <SectionCard title="Autoscale on Kubernetes" bodyPad={20} extra={<GuideLink href={doc('scale.html#autoscale')} />}>
-        <Flex vertical gap={16}>
-          <div className="dp-copy" style={{ fontSize: 13, color: DP.text, lineHeight: 1.65 }}>
-            <p>A HorizontalPodAutoscaler adds replicas when average CPU use across the pods passes your target, and removes
-              them when it falls. The target is a share of each pod's CPU request (100m), so 70% means the cluster adds a
-              pod when pods average 70m. The autoscaler needs the Kubernetes metrics server in the cluster.</p>
-            <p>Once the autoscaler runs, it owns the replica count. If you apply portal.yaml again, Kubernetes sets the
-              count back to the file's value until the autoscaler adjusts it.</p>
-          </div>
-          <Flex gap={16} wrap="wrap">
-            {num('Minimum replicas', 'min', 1, 50)}
-            {num('Maximum replicas', 'max', 1, 50)}
-            {num('CPU target', 'cpu', 10, 95, '%')}
-          </Flex>
-          <Loaded state={gen}>{g => (
+    <section>
+      <h2 style={{ margin: 0, fontSize: 20, lineHeight: '28px', fontWeight: 600, color: C.ink, letterSpacing: '-0.02em' }}>Scale</h2>
+      {!k8s && <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: '24px', color: C.ink2 }}>
+        Run the same files on more hosts behind a load balancer that checks /healthz.
+      </p>}
+      {k8s && (
+        <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 16, marginTop: 20 }}>
+          <Card bordered styles={{ body: { padding: '18px 20px' } }}>
             <Flex vertical gap={12}>
-              {g.files.map(f => <FileBlock key={f.name} file={f} secrets={[]} />)}
-              <Commands commands={g.commands} />
+              <h3 style={{ margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, color: C.ink }}>Replicas</h3>
+              <InputNumber min={1} max={50} precision={0} value={replicas} onChange={v => v && setReplicas(v)} style={{ width: 100 }} aria-label="Replicas" />
+              <Text style={{ fontSize: 12, color: C.muted }}>Updates portal.yaml. Two keep it up while a node restarts.</Text>
             </Flex>
-          )}</Loaded>
-        </Flex>
-      </SectionCard>
-
-      <InfoCard title="Availability" guide={doc('scale.html#availability')}>
-        <p><b>Kubernetes.</b> pdb.yaml above is a PodDisruptionBudget. It keeps at least one replica running while
-          Kubernetes drains nodes for upgrades or maintenance. It needs two or more replicas to let a drain go ahead.</p>
-        <p><b>Docker hosts.</b> Run the same container on two or more hosts with the same portal.env, and put a load
-          balancer in front of them that health-checks <Code>GET /healthz</Code> on port 3000. Use the commands from the
-          Deploy page on each host.</p>
-        <p><b>Linux servers.</b> The same applies: install the service on each server with the same portal.env and
-          balance between them.</p>
-      </InfoCard>
-
-      <InfoCard title="Limits" guide={doc('scale.html#limits')}>
-        <p>Strata Cloud Manager applies rate limits to API calls. Each replica caches what it reads, and each cache is
-          separate, so ten replicas can make up to ten times the calls of one. If the logs show 429 answers from the
-          management APIs, lower the maximum replicas. Fewer replicas have fewer separate caches, so they make fewer
-          calls.</p>
-        <div style={{ border: `1px solid ${DP.border}`, borderRadius: 8, overflow: 'auto', margin: '8px 0 10px' }}>
-          <table className="dp-ref" style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr><th>Data</th><th>Kept for</th><th>What it means</th></tr></thead>
-            <tbody>
-              <tr><td>Strata Cloud Manager token</td><td>15 minutes</td><td>Renewed a minute before it expires, once per replica.</td></tr>
-              <tr><td>Workspace list and details</td><td>60 seconds</td><td>A workspace you add or a role you grant can take a minute to show.</td></tr>
-              <tr><td>A developer's workspaces</td><td>60 seconds</td><td>A change to a person's groups also needs them to sign in again.</td></tr>
-              <tr><td>Usage overview</td><td>30 seconds</td><td>New requests show up in Overview within half a minute.</td></tr>
-              <tr><td>Model catalog</td><td>5 minutes</td><td>A model you enable can take five minutes to appear.</td></tr>
-            </tbody>
-          </table>
+          </Card>
+          <Card bordered styles={{ body: { padding: '18px 20px' } }}>
+            <Flex vertical gap={12}>
+              <h3 style={{ margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, color: C.ink }}>Autoscaling</h3>
+              <Flex align="center" gap={10}>
+                <Switch checked={auto} onChange={setAuto} aria-label="Autoscaling" />
+                <Text style={{ color: C.ink }}>{auto ? `${opts.min} to ${opts.max} replicas at ${opts.cpu}% CPU` : 'Off'}</Text>
+              </Flex>
+              {auto && <Flex gap={8} wrap="wrap">
+                <InputNumber min={1} max={50} precision={0} value={opts.min} onChange={set('min')} addonBefore="Min" style={{ width: 120 }} />
+                <InputNumber min={1} max={50} precision={0} value={opts.max} onChange={set('max')} addonBefore="Max" style={{ width: 120 }} />
+                <InputNumber min={10} max={95} precision={0} value={opts.cpu} onChange={set('cpu')} addonBefore="CPU" addonAfter="%" style={{ width: 150 }} />
+              </Flex>}
+              <Text style={{ fontSize: 12, color: C.muted }}>Needs the Kubernetes metrics server.</Text>
+            </Flex>
+          </Card>
         </div>
-        <p>Because caches are per replica, two developers on different replicas can see slightly different data for up to
-          a minute.</p>
-      </InfoCard>
+      )}
+      {k8s && auto && <AutoscaleFiles opts={d} />}
+      <div style={{ marginTop: 16 }}><GuideLink href={doc('deploy.html#scale')} /></div>
+    </section>
+  );
+};
 
-      <InfoCard title="Rotating secrets" guide={doc('scale.html#secrets')}>
-        <p>The portal reads its settings once, when it starts. After you change a secret, generate the files on the Deploy
-          page again, deploy them, and restart every replica.</p>
-        <ul>
-          <li><b>Service account secret.</b> Create a new secret in Strata Cloud Manager, enter it on the Service account
-            step in Settings (the console checks it before saving), then redeploy.</li>
-          <li><b>SSO client secret.</b> Create a new secret in your identity provider, enter it on the Sign-in step in
-            Settings, then redeploy.</li>
-          <li><b>Session secret.</b> Changing it signs everyone out, because existing cookies no longer verify. Stop this
-            console, put a new value of at least 32 characters in <Code>portal.sessionSecret</Code> in the config file,
-            start the console again, then redeploy all replicas at the same time. The console reads the file only when it
-            starts, and a save while it runs would put the old value back. During a
-            rolling restart, replicas with the old and the new secret run side by side and people may be asked to sign
-            in again.</li>
-        </ul>
-        <p>On Kubernetes, <Code>kubectl apply -f portal.yaml</Code> updates the Secret but running pods keep their old
-          environment. Restart them with <Code>kubectl -n ai-developer-portal rollout restart deploy/ai-developer-portal</Code>.</p>
-      </InfoCard>
-
-      <InfoCard title="Monitoring" guide={doc('scale.html#monitoring')}>
-        <ul>
-          <li><b>Health.</b> <Code>GET /healthz</Code> returns HTTP 200 with <Code>{'{"ok":true,"app":"developer-portal","version":"…"}'}</Code>.
-            The Kubernetes file uses it for readiness and liveness probes; point your load balancer and uptime checks at it.</li>
-          <li><b>Logs.</b> The portal writes to standard output, including every failed management API call with its status
-            and path, and failed SSO sign-ins. Read them with <Code>docker logs</Code>, <Code>kubectl logs</Code>{' '}
-            or <Code>journalctl -u ai-developer-portal</Code>.</li>
-          <li><b>Version.</b> The version field in <Code>/healthz</Code> tells you which release a replica runs.</li>
-        </ul>
-      </InfoCard>
+const AutoscaleFiles = ({ opts }) => {
+  const gen = useApi(`/api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`);
+  return (
+    <Flex vertical gap={10} style={{ marginTop: 16 }}>
+      <Loaded state={gen} rows={4}>{g => <>
+        {g.files.map(f => <FileBlock key={f.name} file={f} secrets={[]} />)}
+        <Commands commands={g.commands} />
+      </>}</Loaded>
     </Flex>
   );
 };
 
-/* ── Workspace pages ────────────────────────────────────────────────────── */
-const NoWorkspaces = ({ error }) => (
-  <Card bordered style={{ borderColor: DP.border }}>{error
-    ? <Result status="warning" title="Could not list your workspaces"
-        subTitle={<>{error} Deploy, Scale and Settings still work. Reload this page to try again.</>}
-        extra={<Button onClick={() => window.location.reload()}>Reload</Button>} />
-    : <Result status="404" title="No workspaces"
-        subTitle="The service account cannot reach any workspace. Give it a role on each workspace in Strata Cloud Manager, then reload this page." />}</Card>
-);
-
-/* Overview (workspace-wide) */
-const OverviewPage = ({ ws }) => {
-  const overview = useApi(`/api/admin/w/${ws.id}/overview`);
-  const keys = useApi(`/api/admin/w/${ws.id}/keys`);
-  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '…';
+const DeployPage = ({ me, doc }) => {
   const mobile = useIsMobile();
+  const [target, setTargetState] = useState(() => {
+    try { const t = localStorage.getItem('deploy-target'); return TARGETS.some(x => x.value === t) ? t : 'docker'; } catch { return 'docker'; }
+  });
+  const setTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} setTargetState(t); };
+  const [replicas, setReplicas] = useState(2);
+  const r = useDebounced(replicas, 400);
+  const gen = useApi(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`);
+  const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
+  const local = useLocalPortal();
+
   return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.DashboardOutlined />} title="Overview" description={`Requests and cost across everyone in ${ws.name}, last 30 days.`} />
-      <Loaded state={overview}>{o => (
-        <Flex vertical gap={16}>
-          {o.partial && <Alert type="info" showIcon message={`Spend is from the most recent requests in the workspace's logs (${fmtNum(o.totalInWorkspace)} requests in the last 30 days).`} />}
-          <Row gutter={[16, 16]}>
-            <Col xs={24} md={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
-              icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success} /></Col>
-            <Col xs={24} md={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
-              icon={<icons.SwapOutlined />} iconBg={DP.infoSoft} iconColor={DP.info} /></Col>
-            <Col xs={24} md={8}><StatTile label="Active keys" value={activeKeys} sub="user and service"
-              icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary} /></Col>
-          </Row>
-          <SectionCard title="Requests & cost, last 30 days">
-            <div style={{ padding: mobile ? '16px 12px' : 20 }}>
-              {o.series.length ? <CostChart data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
-                : <Empty description="No requests in the last 30 days" />}
-            </div>
-          </SectionCard>
+    <Flex vertical gap={28}>
+      <PageHeader title="Deploy" description="Run the user portal on your infrastructure."
+        extra={!local.state?.running && local.state && <Button onClick={local.start} loading={local.busy}>Try it on this machine</Button>} />
+      <LocalPanel local={local} doc={doc} />
+      <Segmented value={target} onChange={setTarget} style={{ alignSelf: 'flex-start', maxWidth: '100%' }} block={mobile}
+        options={TARGETS.map(t => ({ value: t.value, label: <Flex align="center" gap={8} style={{ padding: mobile ? 0 : '0 6px' }}>{t.icon}{t.label}</Flex> }))} />
+      <Loaded state={gen} rows={6}>{g => (
+        <Flex vertical gap={20}>
+          <StepList items={deploySteps(target, g, { secrets, me })} />
+          <div style={{ paddingLeft: mobile ? 40 : 44 }}><GuideLink href={doc(`deploy.html#${target}`)} /></div>
         </Flex>
       )}</Loaded>
-    </Flex>
-  );
-};
-
-/* API Keys (every key in the workspace) */
-const ApiKeysPage = ({ ws }) => {
-  const keys = useApi(`/api/admin/w/${ws.id}/keys`);
-  const dim = t => <Text style={{ color: DP.textDim }}>{t}</Text>;
-  const columns = [
-    { title: 'Name', dataIndex: 'name', render: (v, r) => (
-        <Flex vertical gap={4}><Text strong>{v}</Text>
-          <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textDim }}>{r.key}</Text></Flex>) },
-    { title: 'Owner', dataIndex: 'owner', render: (v, r) =>
-        r.type === 'service' ? <Tag color="purple">Service</Tag> : <Text>{v || r.user_id}</Text> },
-    { title: 'Environment', dataIndex: 'env', render: v => v || dim('None') },
-    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Workspace default') },
-    { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
-        !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
-    { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
-    { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Unknown') },
-    { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
-  ];
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.KeyOutlined />} title="API Keys" description={`Every key in ${ws.name}, user and service. Create and change keys in Strata Cloud Manager.`} />
-      <SectionCard title="All keys">
-        <Loaded state={keys}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
-          emptyText={<Empty description="No keys in this workspace" />} />}</Loaded>
-      </SectionCard>
-    </Flex>
-  );
-};
-
-/* Members */
-const MembersPage = ({ ws }) => {
-  const members = useApi(`/api/admin/w/${ws.id}/members`);
-  const columns = [
-    { title: 'Member', dataIndex: 'name', render: (v, r) => {
-        const a = avatarFor(v || '?');
-        return <Flex align="center" gap={8}>
-          <Avatar size={26} style={{ background: r.email ? a.bg : DP.headerBg, color: r.email ? a.color : DP.textDim, fontWeight: 700, fontSize: 12 }}>
-            {r.email ? initials(v) : <icons.ApiOutlined />}</Avatar>
-          <Flex vertical><Text strong>{v}</Text>
-            {r.email && r.email !== v && <Text style={{ fontSize: 11.5, color: DP.textDim }}>{r.email}</Text>}</Flex></Flex>;
-      } },
-    { title: 'Gateway role', dataIndex: 'role', render: v => v ? <Tag>{v[0].toUpperCase() + v.slice(1)}</Tag> : null },
-    { title: 'Known from', dataIndex: 'source', render: v => v === 'unmapped'
-        ? <Tooltip title="Holds a user key, but the portal has no email for this SCM user ID. Add their email on the People step in Settings."><Tag color="orange">Not mapped</Tag></Tooltip>
-        : <Tag>{v === 'directory' ? 'Portal directory' : 'AI Gateway'}</Tag> },
-    { title: 'API keys', dataIndex: 'keys', render: fmtNum, sorter: (a, b) => a.keys - b.keys, defaultSortOrder: 'descend' },
-  ];
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.TeamOutlined />} title="Members"
-        description={`The AI Gateway members of ${ws.name}, and anyone else who holds a user key here.`}
-        extra={<Button href="/setup#people" icon={<icons.EditOutlined />}>Map emails to user IDs</Button>} />
-      <SectionCard title={`Members of ${ws.name}`}>
-        <Loaded state={members}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
-          emptyText={<Empty description="No members or key holders in this workspace yet" />} />}</Loaded>
-      </SectionCard>
+      <div style={{ height: 1, background: C.line, margin: '4px 0' }} />
+      <ScaleSection target={target} replicas={replicas} setReplicas={setReplicas} doc={doc} />
     </Flex>
   );
 };
 
 /* ── Settings ───────────────────────────────────────────────────────────── */
-const Saved = ({ on }) => on ? <Text>Saved</Text> : <Text style={{ color: DP.textDim }}>Not saved</Text>;
-
-const SettingsPage = ({ me, setupInfo, doc }) => {
-  const wsName = id => me.workspaces.find(w => w.id === id)?.name || id;
-  const edit = step => <Button href={`/setup#${step}`} icon={<icons.EditOutlined />}>Edit</Button>;
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.SettingOutlined />} title="Settings"
-        description="What you entered during setup. Edit a step to change it; the console checks the new values again before it saves them." />
-      <Notice tone="info" title="Changes here do not reach a running developer portal">
-        The developer portal reads its settings when it starts. After you change something, generate the files on the
-        Deploy page again and redeploy.
-      </Notice>
-      <Loaded state={setupInfo}>{s => {
-        const v = s.values, st = s.steps;
-        const groups = Object.entries(v.access?.workspaceGroups || {}).filter(([, l]) => l.length);
-        const dir = Object.entries(v.directory || {});
-        return (
-          <Flex vertical gap={16}>
-            <SectionCard title="Service account" bodyPad={20} extra={edit('scm')}>
-              <KV rows={[['Client ID', v.scm?.clientId], ['TSG ID', v.scm?.tsgId], ['Client secret', <Saved on={v.scm?.hasSecret} />],
-                ['Status', st.scm ? 'Checked' : 'Not checked']]} />
-            </SectionCard>
-            <SectionCard title="Gateway" bodyPad={20} extra={edit('gateway')}>
-              <KV rows={[['Gateway URL', v.gateway?.url], ['Portal name', v.gateway?.portalName]]} />
-            </SectionCard>
-            <SectionCard title="Sign-in" bodyPad={20} extra={edit('sso')}>
-              <KV rows={[['Developer portal address', v.portal?.publicUrl], ['Redirect URI', s.redirectUri && <Code>{s.redirectUri}</Code>],
-                ['Issuer', v.sso?.issuer], ['Client ID', v.sso?.clientId], ['Client secret', <Saved on={v.sso?.hasSecret} />],
-                ['Groups claim', v.sso?.groupsClaim]]} />
-            </SectionCard>
-            <SectionCard title="Workspace access" bodyPad={20} extra={edit('access')}>
-              {v.access?.mode === 'groups' ? (
-                <Flex vertical gap={10}>
-                  <Text style={{ fontSize: 13 }}>Groups per workspace. Workspaces not listed here are hidden from developers.</Text>
-                  <KV rows={groups.map(([id, l]) => [wsName(id), l.includes('*') ? 'Everyone who signs in'
-                    : <Flex gap={4} wrap="wrap">{l.map(g => <Tag key={g} style={{ marginInlineEnd: 0 }}>{g}</Tag>)}</Flex>])} />
-                </Flex>
-              ) : <Text style={{ fontSize: 13 }}>{st.access ? 'Everyone who signs in sees every workspace.' : 'Not saved yet.'}</Text>}
-            </SectionCard>
-            <SectionCard title="People" bodyPad={20} extra={edit('people')}>
-              {dir.length ? (
-                <Flex vertical gap={10}>
-                  <Text style={{ fontSize: 13 }}>{dir.length} email{dir.length === 1 ? '' : 's'} mapped to SCM user IDs, so these developers see their own keys.</Text>
-                  <KV rows={dir.map(([email, id]) => [email, <Text style={{ fontFamily: DP.fontMono, fontSize: 12 }}>{id}</Text>])} />
-                </Flex>
-              ) : <Text style={{ fontSize: 13, color: DP.textMuted }}>No emails mapped yet. Developers will not see their own keys until you add them.</Text>}
-            </SectionCard>
-            <InfoCard title="Config file" guide={doc('install.html#config')}>
-              <p>Your answers are saved in <Code>{s.configPath || '~/.ai-developer-portal/config.json'}</Code>. To use another
-                file, start the console with <Code>--config PATH</Code> or set <Code>AIDP_CONFIG</Code>. Only your user account
-                can read it. It holds secrets, so keep it out of repositories and backups that others can read.</p>
-              <p>To update the console, see <a href={doc('install.html#update')} target="_blank" rel="noopener noreferrer">Update</a>.
-                To remove it and its config file, see <a href={doc('install.html#uninstall')} target="_blank" rel="noopener noreferrer">Uninstall</a>.</p>
-            </InfoCard>
-          </Flex>
-        );
-      }}</Loaded>
-    </Flex>
-  );
-};
-
-/* ── App ────────────────────────────────────────────────────────────────── */
-const NAV = [
-  { key: 'deploy', label: 'Deploy', icon: <icons.RocketOutlined /> },
-  { key: 'scale', label: 'Scale', icon: <icons.ExpandOutlined /> },
-  { key: 'overview', label: 'Overview', icon: <icons.DashboardOutlined /> },
-  { key: 'keys', label: 'API Keys', icon: <icons.KeyOutlined /> },
-  { key: 'members', label: 'Members', icon: <icons.TeamOutlined /> },
-  { key: 'settings', label: 'Settings', icon: <icons.SettingOutlined /> },
-];
-const PAGES = { deploy: DeployPage, scale: ScalePage, overview: OverviewPage, keys: ApiKeysPage, members: MembersPage, settings: SettingsPage };
-const WORKSPACE_PAGES = ['overview', 'keys', 'members'];
-const pageFromHash = () => { const h = window.location.hash.slice(1); return PAGES[h] ? h : null; };
-
-const AdminBadge = () => <Tag color="purple" style={{ marginInlineEnd: 0, flex: 'none' }}>Admin</Tag>;
-
-const SidebarFooter = ({ config, startCommand }) => (
-  <Flex vertical gap={10}>
-    {config.adminConsoleUrl && <Button block href={config.adminConsoleUrl} target="_blank" icon={<icons.ExportOutlined />}>{config.adminConsoleName}</Button>}
-    <Text style={{ fontSize: 11.5, color: DP.textDim, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-      Running on this computer. Press Ctrl+C in its terminal to stop it. Start it again
-      with <span style={{ fontFamily: DP.fontMono }}>{startCommand}</span>.
-    </Text>
+const SettingsPage = ({ me, setupInfo }) => (
+  <Flex vertical gap={28}>
+    <PageHeader title="Settings" description="Your setup answers. Redeploy the user portal after a change." />
+    <Loaded state={setupInfo} rows={8}>{s => (
+      <Flex vertical gap={16}>
+        {me.workspacesError && <Notice tone="warning">Could not list workspaces: {me.workspacesError}</Notice>}
+        <SetupSummary setup={s} workspaces={me.workspaces} edit={step => ({ href: `/setup#${step}` })} />
+        <div style={{ fontSize: 12, lineHeight: '18px', color: C.muted }}>
+          Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>. To start the console again, run <Code>{me.startCommand}</Code>.
+        </div>
+      </Flex>
+    )}</Loaded>
   </Flex>
 );
+
+/* ── App ────────────────────────────────────────────────────────────────── */
+const NAV = [{ key: 'deploy', label: 'Deploy' }, { key: 'settings', label: 'Settings' }];
+const PAGES = { deploy: DeployPage, settings: SettingsPage };
+const pageFromHash = () => { const h = window.location.hash.slice(1); return PAGES[h] ? h : null; };
+
+const Column = ({ children }) => {
+  const mobile = useIsMobile();
+  return <main style={{ maxWidth: 880, margin: '0 auto', padding: mobile ? '24px 16px 56px' : '48px 32px 80px', boxSizing: 'border-box' }}>{children}</main>;
+};
 
 function App() {
   const { me, error, reload } = useMe('/api/admin/me');
   const setupInfo = useApi('/api/setup');
-  const [ws, chooseWorkspace] = useWorkspace('admin-workspace', me?.workspaces);
   const [active, setActive] = useState(() => pageFromHash() || 'deploy');
   useEffect(() => {
     const onHash = () => setActive(pageFromHash() || 'deploy');
@@ -787,27 +355,29 @@ function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const navigate = key => { window.location.hash = key; setActive(key); window.scrollTo(0, 0); };
-  useEffect(() => { if (me?.config) document.title = `Admin · ${me.config.portalName}`; }, [me]);
   // The page is served only after setup, but setup can be reopened in another tab; send the admin back to it.
   useEffect(() => { if (error === 'Finish setup first') window.location.href = '/setup'; }, [error]);
   const doc = path => docUrl(setupInfo.data?.docsBase, path);
 
+  const header = (
+    <ConsoleHeader>
+      <Menu className="aiup-nav" mode="horizontal" selectedKeys={[active]} onClick={({ key }) => navigate(key)} disabledOverflow
+        items={NAV.map(n => ({ key: n.key, label: n.label }))}
+        style={{ flex: 1, minWidth: 0, borderBottom: 'none', background: 'transparent', alignSelf: 'stretch', lineHeight: '54px' }} />
+    </ConsoleHeader>
+  );
   let body;
   if (me === null) body = <NoAccess />;
   else if (error) body = <LoadError message={error} onRetry={reload} />;
-  else if (me === undefined) body = <Centered><Spin size="large" /></Centered>;
+  else if (me === undefined) body = <>{header}<Column><Flex vertical gap={14} aria-busy="true" aria-label="Loading">
+    <Sk h={28} w={160} /><Sk w={300} style={{ maxWidth: '80%' }} /><Sk h={38} w={300} style={{ marginTop: 18 }} />
+    <Sk h={16} w={220} style={{ marginTop: 22 }} /><Sk h={150} /><Sk h={16} w={180} style={{ marginTop: 14 }} /><Sk h={90} />
+  </Flex></Column></>;
   else {
     const Page = PAGES[active] || DeployPage;
-    const needsWs = WORKSPACE_PAGES.includes(active);
-    body = (
-      <Shell me={me} ws={ws} nav={NAV} badge={<AdminBadge />} footer={<SidebarFooter config={me.config} startCommand={me.startCommand} />}
-        active={active} onNavSelect={navigate} onWorkspaceChange={id => chooseWorkspace(id)}>
-        {needsWs && !ws ? <NoWorkspaces error={me.workspacesError} />
-          : <Page key={`${needsWs ? ws.id : ''}:${active}`} ws={ws} me={me} doc={doc} setupInfo={setupInfo} onNavigate={navigate} />}
-      </Shell>
-    );
+    body = <>{header}<Column><Page key={active} me={me} doc={doc} setupInfo={setupInfo} /></Column></>;
   }
-  return <ConfigProvider theme={LIGHT_THEME}><AntApp>{body}</AntApp></ConfigProvider>;
+  return <AppRoot>{body}</AppRoot>;
 }
 
 sessionReady.then(() => ReactDOM.createRoot(document.getElementById('root')).render(<App />));

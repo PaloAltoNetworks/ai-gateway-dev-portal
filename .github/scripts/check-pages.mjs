@@ -1,9 +1,10 @@
 // Checks the GitHub Pages site in docs/ before it deploys:
-// every page is well formed, every local link and #anchor resolves, every anchor the apps link to
-// exists, the installer is in place, the docs cover the settings the developer portal reads, and the
-// text follows the writing rules (no em dashes, no filler words).
+// the pages are well formed, every local link and #anchor resolves, every anchor the apps link to exists,
+// the top bar holds only Docs and the GitHub mark, the homepage stays short, the redirect stubs for old
+// links work, the installer is in place, the docs cover every setting the user portal reads, and the text
+// follows the writing rules.
 // Run: node .github/scripts/check-pages.mjs
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,25 +15,37 @@ const fail = (file, msg) => errors.push(`${file}: ${msg}`);
 const read = f => (existsSync(join(root, f)) ? readFileSync(join(root, f), 'utf8') : '');
 
 const INSTALL_CMD = 'curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh';
+const REPO = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal';
 
-// The admin console and the setup wizard link to these anchors, so each page must define them.
+// The admin console links to these anchors, so each page must define them and list them in its sidebar.
 const ANCHORS = {
-  'install.html': ['run', 'what-it-does', 'config', 'update', 'uninstall', 'manual', 'troubleshooting'],
-  'setup.html': ['service-account', 'gateway', 'sso', 'access', 'people', 'finish'],
-  'deploy.html': ['docker', 'kubernetes', 'linux', 'try-locally', 'check', 'tls', 'reference', 'update'],
-  'scale.html': ['how', 'replicas', 'autoscale', 'availability', 'limits', 'secrets', 'monitoring'],
+  'install.html': ['install', 'service-account', 'gateway', 'sso', 'access', 'people', 'update', 'troubleshooting'],
+  'deploy.html': ['docker', 'kubernetes', 'linux', 'try-locally', 'check', 'scale', 'reference'],
 };
-const NAV = ['install.html', 'setup.html', 'deploy.html', 'scale.html', 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal'];
+const PAGES = ['index.html', ...Object.keys(ANCHORS)];
+// Earlier releases link to these pages; they redirect and stay out of every nav.
+const STUBS = { 'setup.html': 'install.html', 'scale.html': 'deploy.html' };
+const ALL = [...PAGES, ...Object.keys(STUBS)];
 
-const pages = readdirSync(docs).filter(f => f.endsWith('.html')).sort();
-const html = Object.fromEntries(pages.map(p => [p, readFileSync(join(docs, p), 'utf8')]));
-const ids = Object.fromEntries(pages.map(p => [p, new Set([...html[p].matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))]));
+const html = {};
+for (const p of ALL) {
+  if (!existsSync(join(docs, p))) { fail(p, 'page is missing'); continue; }
+  html[p] = readFileSync(join(docs, p), 'utf8');
+}
+for (const f of ['styles.css', 'site.js', '.nojekyll', 'install.sh', 'favicon.svg', 'icon.svg']) if (!existsSync(join(docs, f))) fail(f, 'file is missing');
+const ids = Object.fromEntries(Object.entries(html).map(([p, s]) => [p, new Set([...s.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))]));
+const resolves = (from, url) => {
+  const [path, hash] = url.split('#');
+  const target = path || from;
+  if (path && !existsSync(join(docs, path))) return 'points to a missing file';
+  if (hash && target.endsWith('.html') && !ids[target]?.has(hash)) return 'points to a missing anchor';
+  return '';
+};
+const visible = s => s.replace(/<(script|style|pre|code|svg)[\s\S]*?<\/\1>/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+  .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;|&#\d+;/g, ' ').replace(/\s+/g, ' ').trim();
+const words = s => visible(s).split(' ').filter(Boolean).length;
 
-for (const p of ['index.html', ...Object.keys(ANCHORS)]) if (!pages.includes(p)) fail(p, 'page is missing');
-for (const f of ['styles.css', 'site.js', '.nojekyll', 'install.sh']) if (!existsSync(join(docs, f))) fail(f, 'file is missing');
-
-for (const p of pages) {
-  const s = html[p];
+for (const [p, s] of Object.entries(html)) {
   if (!s.startsWith('<!DOCTYPE html>')) fail(p, 'does not start with <!DOCTYPE html>');
   if (!/<html lang="en">/.test(s)) fail(p, 'missing <html lang="en">');
   if (!/<meta name="viewport"/.test(s)) fail(p, 'missing viewport meta');
@@ -43,81 +56,146 @@ for (const p of pages) {
   if (!/<\/html>\s*$/.test(s)) fail(p, 'does not end with </html>');
   if (/<script\s[^>]*src="https?:/.test(s)) fail(p, 'loads an external script');
 
-  // Duplicate ids break anchors.
   const all = [...s.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
   for (const d of new Set(all.filter((x, i) => all.indexOf(x) !== i))) fail(p, `duplicate id "${d}"`);
 
-  // The top nav links every page and GitHub (the brand links home); a doc page marks itself as current.
-  const nav = s.match(/<nav class="topnav"[\s\S]*?<\/nav>/)?.[0] || '';
-  for (const href of NAV) if (!nav.includes(`href="${href}"`)) fail(p, `top nav does not link ${href}`);
-  if (ANCHORS[p] && !nav.includes(`href="${p}" aria-current="page"`)) fail(p, 'top nav does not mark this page as current');
-
-  // Doc pages have an in-page nav that lists every anchor the apps link to.
-  if (ANCHORS[p]) {
-    const toc = s.match(/<nav class="toc"[\s\S]*?<\/nav>/)?.[0];
-    if (!toc) fail(p, 'has no in-page nav (<nav class="toc">)');
-    for (const a of ANCHORS[p]) {
-      if (!ids[p].has(a)) fail(p, `missing anchor #${a}`);
-      if (toc && !toc.includes(`href="#${a}"`)) fail(p, `in-page nav does not link #${a}`);
-    }
-  }
-
   for (const [, attr, url] of s.matchAll(/\s(href|src)="([^"]+)"/g)) {
     if (/^(https?:|mailto:|data:)/.test(url)) continue;
-    const [path, hash] = url.split('#');
-    const target = path || p;
-    if (path && !existsSync(join(docs, path))) { fail(p, `${attr}="${url}" points to a missing file`); continue; }
-    if (hash && target.endsWith('.html') && !ids[target]?.has(hash)) fail(p, `${attr}="${url}" points to a missing anchor`);
+    const why = resolves(p, url);
+    if (why) fail(p, `${attr}="${url}" ${why}`);
   }
-  for (const [, url] of s.matchAll(/href="(http:\/\/[^"]+)"/g)) {
-    if (!url.startsWith('http://localhost')) fail(p, `insecure link ${url}`);
-  }
-  // The admin portal moved out of the developer portal; its settings must not come back into the docs.
-  if (s.includes('ADMIN_GROUPS')) fail(p, 'mentions ADMIN_GROUPS, which the developer portal no longer reads');
+  for (const [, url] of s.matchAll(/href="(http:\/\/[^"]+)"/g)) if (!url.startsWith('http://localhost')) fail(p, `insecure link ${url}`);
+
+  // Design rules: no eyebrow labels, the product's names, no em dashes.
+  if (/class="[^"]*(kicker|eyebrow)/i.test(s)) fail(p, 'has an eyebrow or kicker element');
+  if (/developer portal/i.test(s)) fail(p, 'says "developer portal"; the apps are the admin console and the user portal');
+  if (/wizard/i.test(s)) fail(p, 'says "wizard"; the console\'s first run is "Setup"');
+  if (s.includes('—')) fail(p, 'contains an em dash');
+  if (s.includes('ADMIN_GROUPS')) fail(p, 'mentions ADMIN_GROUPS, which the user portal does not read');
 }
 
-// The landing page and the install guide show the one install command, exactly.
-for (const p of ['index.html', 'install.html']) if (html[p] && !html[p].includes(INSTALL_CMD)) fail(p, 'does not show the install command');
+// The top bar on every page: the brand, then exactly "Docs" and an icon-only GitHub link.
+for (const p of PAGES) {
+  const s = html[p];
+  if (!s) continue;
+  if (!/<a class="brand" href="index.html">/.test(s)) fail(p, 'top bar brand does not link index.html');
+  const nav = s.match(/<nav class="nav" aria-label="Main">([\s\S]*?)<\/nav>/)?.[1];
+  if (!nav) { fail(p, 'has no top nav (<nav class="nav" aria-label="Main">)'); continue; }
+  const links = [...nav.matchAll(/<a\s([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, inner]) => ({ attrs, inner }));
+  if (links.length !== 2) fail(p, `top nav has ${links.length} links, want 2 (Docs and GitHub)`);
+  const [docsLink, gh] = links;
+  if (!docsLink || !/href="install.html"/.test(docsLink.attrs) || visible(docsLink.inner) !== 'Docs') fail(p, 'first top nav link must be "Docs" to install.html');
+  if (!gh || !gh.attrs.includes(`href="${REPO}"`) || !/aria-label="GitHub"/.test(gh.attrs)) fail(p, 'second top nav link must go to GitHub with aria-label="GitHub"');
+  else if (visible(gh.inner) || !/<svg/.test(gh.inner)) fail(p, 'the GitHub link must be the mark alone, with no visible text');
+  if (/href="(setup|scale)\.html/.test(s)) fail(p, 'links a redirect stub; link install.html or deploy.html');
+}
+
+// Doc pages: the sidebar lists both pages and every anchor.
+for (const [p, list] of Object.entries(ANCHORS)) {
+  const s = html[p];
+  if (!s) continue;
+  const side = s.match(/<nav class="side"[\s\S]*?<\/nav>/)?.[0];
+  if (!side) { fail(p, 'has no sidebar (<nav class="side">)'); continue; }
+  if (!side.includes(`href="${p}" aria-current="page"`)) fail(p, 'sidebar does not mark this page as current');
+  for (const [q, qa] of Object.entries(ANCHORS)) {
+    if (!side.includes(`href="${q}"`)) fail(p, `sidebar does not link ${q}`);
+    for (const a of qa) {
+      if (!side.includes(`href="${q === p ? '' : q}#${a}"`)) fail(p, `sidebar does not link ${q}#${a}`);
+    }
+  }
+  for (const a of list) if (!ids[p]?.has(a)) fail(p, `missing anchor #${a}`);
+}
+
+// The install command: the centre of the homepage and the first thing on install.html.
+for (const p of ['index.html', 'install.html']) {
+  const s = html[p] || '';
+  if (!s.includes(`data-copy="${INSTALL_CMD}"`)) fail(p, 'does not show the install command with a Copy button');
+}
+{
+  const s = html['install.html'] || '';
+  const main = s.split('<main')[1] || '';
+  if (main.indexOf('class="cmd"') < 0 || main.indexOf('class="cmd"') > main.indexOf('<h2')) fail('install.html', 'the install command must come before the first section');
+  if ((html['index.html'] || '').split('<section class="hero"')[1]?.split('</section>')[0]?.includes('class="cmd"') !== true) fail('index.html', 'the install command must be in the hero');
+}
+
+// The homepage stays short: one line under the name, at most four tiles of one short sentence, no implementation detail.
+{
+  const s = html['index.html'] || '';
+  const lede = s.match(/<p class="lede">([\s\S]*?)<\/p>/)?.[1];
+  if (!lede) fail('index.html', 'has no hero line (<p class="lede">)');
+  else if (words(lede) > 15) fail('index.html', `hero line has ${words(lede)} words, want at most 15`);
+  const tiles = [...s.matchAll(/<section class="tile[^"]*">([\s\S]*?)<\/section>/g)].map(m => m[1]);
+  if (tiles.length > 4) fail('index.html', `has ${tiles.length} tiles, want at most 4`);
+  for (const t of tiles) {
+    const ps = [...t.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => m[1]);
+    if (ps.length > 1) fail('index.html', 'a tile has more than one sentence');
+    if (ps[0] && words(ps[0]) > 14) fail('index.html', `tile text "${visible(ps[0])}" is over 14 words`);
+    if (/<a\s/.test(t)) fail('index.html', 'a tile has a link');
+  }
+  const text = visible(s);
+  for (const detail of ['SHA256SUMS', '127.0.0.1', 'localhost', ':4100', ':3000', '~/', '.json', '.yaml', 'AIUP_', 'checksum']) {
+    if (text.includes(detail)) fail('index.html', `shows implementation detail "${detail}"`);
+  }
+}
+
+// Redirect stubs: each maps old anchors to anchors that exist.
+for (const [p, to] of Object.entries(STUBS)) {
+  const s = html[p];
+  if (!s) continue;
+  if (!s.includes(`location.replace('${to}'`)) fail(p, `does not redirect to ${to}`);
+  if (!/<noscript>[\s\S]*<\/noscript>/.test(s) || !s.includes(`<a href="${to}`)) fail(p, `needs a noscript fallback and a link to ${to}`);
+  const map = s.match(/var map = \{([^}]*)\}/)?.[1];
+  if (!map) { fail(p, 'has no anchor map'); continue; }
+  for (const [, from, a] of map.matchAll(/'([\w-]+)':\s*'([\w-]+)'/g)) if (!ids[to]?.has(a)) fail(p, `maps #${from} to ${to}#${a}, which does not exist`);
+}
+// Old anchors on pages that kept their name are mapped in site.js.
+{
+  const js = read('docs/site.js');
+  const legacy = js.match(/const LEGACY = \{([\s\S]*?)\n {2}\};/)?.[1];
+  if (!legacy) fail('site.js', 'has no LEGACY map of old anchors');
+  else for (const [, page, body] of legacy.matchAll(/'([\w-]+\.html)':\s*\{([^}]*)\}/g)) {
+    for (const [, from, to] of body.matchAll(/'?([\w-]+)'?:\s*'([\w.#-]+)'/g)) {
+      const why = resolves(page, to.includes('.html') ? to : `#${to}`);
+      if (why) fail('site.js', `maps ${page}#${from} to ${to}, which ${why}`);
+    }
+  }
+}
 
 // The installer: POSIX sh, strict mode, verified download, then the admin console.
 const sh = read('docs/install.sh');
 if (sh) {
   if (!sh.startsWith('#!/bin/sh\n')) fail('install.sh', 'does not start with #!/bin/sh');
   if (!/^set -eu$/m.test(sh)) fail('install.sh', 'does not run with set -eu');
-  if (!sh.includes('https://github.com/PaloAltoNetworks/ai-gateway-dev-portal')) fail('install.sh', 'does not download from the GitHub releases');
+  if (!sh.includes(REPO)) fail('install.sh', 'does not download from the GitHub releases');
   if (!sh.includes('SHA256SUMS')) fail('install.sh', 'does not verify SHA256SUMS');
   if (!/exec "\$bin" admin "\$@"/.test(sh)) fail('install.sh', 'does not exec the admin console with the arguments');
   if (/[^\x00-\x7F]/.test(sh.replace(/^#.*$/gm, ''))) fail('install.sh', 'prints non-ASCII characters');
 }
 
-// The docs must cover every setting the developer portal refuses to start without, plus the ones the
-// admin console writes. deploy.html#reference is the full table; setup.html names what each step writes.
+// The docs cover every setting the user portal refuses to start without, plus the ones the admin console
+// writes, in deploy.html#reference.
 const source = ['server.js', 'gateway.js', 'config.js'].map(read).join('\n');
 const startup = source.match(/for \(const v of \[([^\]]+)\]\) if \(!env\[v\]\)/)?.[1].match(/[A-Z_]+/g) || [];
 if (startup.length < 4) fail('server.js', 'could not find the required settings check; update this check');
 const written = ['SESSION_SECRET', 'PUBLIC_URL', 'PORTAL_NAME', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'OIDC_GROUPS_CLAIM', 'WORKSPACE_GROUPS', 'USER_DIRECTORY'];
 const mustDocument = [...new Set([...startup, ...written])];
-const reference = (html['deploy.html'] || '').split('id="reference"')[1]?.split('<h2 ')[0] || '';
+const reference = (html['deploy.html'] || '').split('id="reference"')[1]?.split('</main>')[0] || '';
 for (const v of mustDocument) {
   if (!source.includes(v)) fail('server.js', `${v} is no longer read; update this check`);
   if (!reference.includes(v)) fail('deploy.html', `#reference does not document ${v}`);
-  if (!html['setup.html']?.includes(v)) fail('setup.html', `does not name ${v}`);
 }
-// Every variable the portal reads appears in the reference table.
 for (const [, v] of read('server.js').matchAll(/env\.([A-Z][A-Z0-9_]+)/g)) {
   if (!['ADMIN_GROUPS', 'ADMIN_CONSOLE_NAME', 'ADMIN_CONSOLE_URL'].includes(v) && !reference.includes(v)) fail('deploy.html', `#reference does not document ${v}, which server.js reads`);
 }
 
-// Writing rules for every word a reader sees: no em dashes, exclamation marks or filler words.
+// Writing rules for every word a reader sees: no exclamation marks or filler words.
 const BANNED = ['seamless', 'seamlessly', 'effortless', 'effortlessly', 'powerful', 'robust', 'unlock', 'empower', 'leverage',
   'delve', 'streamline', 'simply', 'just', 'easily', 'comprehensive', 'cutting-edge', 'game-changer', 'in just a few clicks',
-  'under the hood', 'out of the box', 'best-in-class', 'single pane of glass'];
-const visible = s => s.replace(/<(script|style|pre|code)[\s\S]*?<\/\1>/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
-  .replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;|&#\d+;/g, ' ');
+  'in a few clicks', 'under the hood', 'out of the box', 'best-in-class', 'single pane of glass'];
 for (const [p, s] of [...Object.entries(html), ['install.sh', sh.replace(/^#.*$/gm, '')]]) {
-  if (s.includes('—')) fail(p, 'contains an em dash');
   const text = p.endsWith('.html') ? visible(s) : s;
   if (p.endsWith('.html') && text.includes('!')) fail(p, 'contains an exclamation mark');
+  if (p === 'install.sh' && text.includes('—')) fail(p, 'contains an em dash');
   for (const w of BANNED) if (new RegExp(`\\b${w}\\b`, 'i').test(text)) fail(p, `uses "${w}"`);
 }
 
@@ -125,4 +203,4 @@ if (errors.length) {
   console.error(`Pages check failed (${errors.length}):\n` + errors.map(e => `  - ${e}`).join('\n'));
   process.exit(1);
 }
-console.log(`Pages check passed: ${pages.length} pages, ${Object.values(ANCHORS).flat().length} anchors, ${mustDocument.length} settings.`);
+console.log(`Pages check passed: ${PAGES.length} pages, ${Object.keys(STUBS).length} redirects, ${Object.values(ANCHORS).flat().length} anchors, ${mustDocument.length} settings.`);

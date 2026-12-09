@@ -1,4 +1,4 @@
-// Live probe of the Prisma AIRS management APIs for the developer portal design (GATEWA-13, GATEWA-25).
+// Live probe of the Prisma AIRS management APIs for the user portal design (GATEWA-13, GATEWA-25).
 //
 // Answers, with real responses: can user API keys be created, listed, fetched, filtered and rotated
 // per user through the SCM API; what identity endpoints exist; how analytics and policy filters

@@ -1,7 +1,7 @@
 // The whole admin journey in one run, over HTTP, the way the browser drives it: open the launch link,
-// complete every setup step against the mock management plane and a stub SSO provider, finish, use
-// the admin portal, generate the files for every target, try the developer portal on this machine
-// (and sign in to it), check it as a deployment, stop it. Tests run in order and share state.
+// complete every setup step against the mock management plane and a stub SSO provider, finish, read
+// what Deploy and Settings need, generate the files for every target, try the user portal on this
+// machine (and sign in to it), check it as a deployment, stop it. Tests run in order and share state.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ let mock, idp, dir, configPath, server, base, auth, local;
 before(async () => {
   mock = await startMockMgmtPlane();
   idp = await startStubIdp();
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidp-flow-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-flow-'));
   configPath = path.join(dir, 'config.json');
   // The endpoints have no UI (tests and dev only): point the console at the mock, as dev/admin-dev.js does.
   saveConfig(configPath, { ...emptyConfig(), endpoints: {
@@ -36,7 +36,7 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// What the setup and admin pages send: JSON, same origin, with the session token.
+// What the console pages send: JSON, same origin, with the session token.
 const call = async (method, p, body) => {
   const r = await fetch(base + p, {
     method,
@@ -50,10 +50,13 @@ const get = p => call('GET', p);
 const post = (p, body = {}) => call('POST', p, body);
 const page = async p => { const r = await fetch(base + p); return { status: r.status, text: await r.text() }; };
 const exchange = (at, code) => fetch(`${at}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json', origin: at }, body: JSON.stringify({ code }) });
-// Both console pages are served with public/shared.jsx inlined in place of the marker.
+// Both console pages are served with public/shared.jsx inlined in place of the marker, compiled.
+const sharedName = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8').match(/^const (\w+) =/m)[1];
+const withoutNonce = html => html.replace(/ nonce="[^"]+"/g, '');
 const assertInlined = text => {
   assert.ok(!text.includes('/* @shared */'), 'the /* @shared */ marker is still in the page');
-  assert.ok(text.includes('const LIGHT_THEME') && text.includes('const Shell = '), 'the shared code is not in the page');
+  assert.ok(text.includes(`const ${sharedName} =`), 'the shared code is not in the page');
+  assert.ok(!/text\/babel/.test(text) && text.includes('React.createElement'), 'the page was not compiled');
 };
 
 test('the page from the launch link trades its one-time code for a session token', async () => {
@@ -68,11 +71,11 @@ test('the page from the launch link trades its one-time code for a session token
   assert.equal((await exchange(base, TOKEN)).status, 401, 'the code works once');
 });
 
-test('before setup, / is the setup wizard with the shared code inlined', async () => {
+test('before setup, / is setup with the shared code inlined', async () => {
   const r = await page('/');
   assert.equal(r.status, 200);
-  assert.match(r.text, /<title>Setup · AI Developer Portal<\/title>/);
-  assert.ok(r.text.includes('function SetupApp()'));
+  assert.match(r.text, /<title>[^<]+<\/title>/);
+  assert.equal(withoutNonce(r.text), withoutNonce((await page('/setup')).text));
   assertInlined(r.text);
   const s = (await get('/api/setup')).body;
   assert.equal(s.setupDone, false);
@@ -119,7 +122,7 @@ test('step 6, people: key holders listed, an email mapped to the one nobody can 
   assert.deepEqual(r.body, { ok: true, directory: { 'tom.baker@example.com': 'u-tom' } });
 });
 
-test('step 7, review and finish: / becomes the admin portal with the shared code inlined', async () => {
+test('step 7, review and finish: / becomes Deploy and Settings, with the shared code inlined', async () => {
   const s = (await get('/api/setup')).body;
   assert.deepEqual(s.steps, { scm: true, gateway: true, sso: true, access: true, people: true });
   assert.equal(s.values.scm.hasSecret, true);
@@ -127,26 +130,24 @@ test('step 7, review and finish: / becomes the admin portal with the shared code
   assert.deepEqual((await post('/api/setup/done')).body, { ok: true });
   const r = await page('/');
   assert.equal(r.status, 200);
-  assert.match(r.text, /<title>Admin · AI Developer Portal<\/title>/);
-  assert.ok(r.text.includes('const DeployPage = '));
+  const setupPage = (await page('/setup')).text;
+  assert.notEqual(withoutNonce(r.text), withoutNonce(setupPage));
   assertInlined(r.text);
-  assertInlined((await page('/setup')).text);
+  assertInlined(setupPage);
   // The saved file is private to this user.
   assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
 });
 
-test('admin portal: every workspace, its keys, members and overview', async () => {
+test('Deploy and Settings: the saved setup, and no overview, keys or members (SCM has those)', async () => {
   const me = (await get('/api/admin/me')).body;
   assert.equal(me.config.portalName, 'Example AI Portal');
   assert.equal(me.publicUrl, PUBLIC_URL);
+  assert.equal(me.redirectUri, `${PUBLIC_URL}/auth/callback`);
   assert.deepEqual(me.workspaces.map(w => w.id), ['ws-quant', 'ws-data']);
   assert.equal(me.deploy.lastCheck, null);
-  const keys = (await get('/api/admin/w/ws-quant/keys')).body;
-  assert.ok(keys.some(k => k.name === 'tom-console-key'));
-  const members = (await get('/api/admin/w/ws-quant/members')).body;
-  assert.equal(members.find(m => m.id === 'u-tom').source, 'directory', 'the People step names u-tom');
-  const o = (await get('/api/admin/w/ws-data/overview')).body;
-  assert.ok(o.requests > 0 && Array.isArray(o.series));
+  const s = (await get('/api/setup')).body;
+  assert.deepEqual(s.values.directory, { 'tom.baker@example.com': 'u-tom' }, 'Settings shows People');
+  for (const p of ['/api/admin/w/ws-quant/keys', '/api/admin/w/ws-quant/members', '/api/admin/w/ws-data/overview']) assert.equal((await get(p)).status, 404, p);
 });
 
 test('deploy files for every target carry the saved setup', async () => {
@@ -157,7 +158,7 @@ test('deploy files for every target carry the saved setup', async () => {
   const d = (await get('/api/deploy?target=docker')).body;
   assert.equal(d.publicUrl, PUBLIC_URL);
   assert.equal(d.redirectUri, `${PUBLIC_URL}/auth/callback`);
-  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest');
+  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-user-portal:latest');
   const env = Object.fromEntries(d.env.map(e => [e.name, e.value]));
   assert.equal(env.PUBLIC_URL, PUBLIC_URL);
   assert.equal(env.PORTAL_NAME, 'Example AI Portal');
@@ -166,20 +167,20 @@ test('deploy files for every target carry the saved setup', async () => {
   assert.deepEqual(d.env.filter(e => e.secret).map(e => e.name), ['SCM_CLIENT_SECRET', 'SESSION_SECRET', 'OIDC_CLIENT_SECRET']);
   assert.equal(d.files[0].name, 'portal.env');
   assert.ok(d.files[0].content.includes(`SESSION_SECRET=${secret}\n`));
-  assert.match(d.commands[0].command, /--env-file portal\.env ghcr\.io\/paloaltonetworks\/ai-gateway-dev-portal:latest$/);
+  assert.match(d.commands[0].command, /--env-file portal\.env ghcr\.io\/paloaltonetworks\/ai-user-portal:latest$/);
 
   const k = (await get('/api/deploy?target=kubernetes&replicas=3')).body;
   assert.equal(k.files[0].name, 'portal.yaml');
   assert.ok(k.files[0].content.includes('replicas: 3'));
   assert.ok(k.files[0].content.includes(`SESSION_SECRET: "${secret}"`));
   assert.ok(k.files[0].content.includes('host: portal.example.com'));
-  assert.deepEqual(k.commands.map(c => c.command), ['kubectl apply -f portal.yaml', 'kubectl -n ai-developer-portal rollout status deploy/ai-developer-portal']);
+  assert.deepEqual(k.commands.map(c => c.command), ['kubectl apply -f portal.yaml', 'kubectl -n ai-user-portal rollout status deploy/ai-user-portal']);
 
   const l = (await get('/api/deploy?target=linux')).body;
-  assert.deepEqual(l.files.map(f => [f.name, f.secret]), [['portal.env', true], ['ai-developer-portal.service', false]]);
+  assert.deepEqual(l.files.map(f => [f.name, f.secret]), [['portal.env', true], ['ai-user-portal.service', false]]);
   assert.ok(l.files[0].content.includes(`SESSION_SECRET='${secret}'\n`));
-  assert.ok(l.commands.some(c => c.command.includes('releases/latest/download/ai-developer-portal-linux-arm64')));
-  assert.ok(l.commands.some(c => c.command.includes('systemctl enable --now ai-developer-portal')));
+  assert.ok(l.commands.some(c => c.command.includes('releases/latest/download/ai-user-portal-linux-arm64')));
+  assert.ok(l.commands.some(c => c.command.includes('systemctl enable --now ai-user-portal')));
 
   const s = (await get('/api/deploy?target=scale&min=3&max=9&cpu=60')).body;
   assert.deepEqual(s.files.map(f => f.name), ['hpa.yaml', 'pdb.yaml']);
@@ -187,7 +188,7 @@ test('deploy files for every target carry the saved setup', async () => {
   assert.equal(s.commands[0].command, 'kubectl apply -f hpa.yaml -f pdb.yaml');
 });
 
-test('try it on this machine: the developer portal starts from the saved setup and signs in through SSO', async () => {
+test('try it on this machine: the user portal starts from the saved setup and signs in through SSO', async () => {
   assert.deepEqual((await get('/api/deploy/local')).body, { running: false, url: null, redirectUri: null, stale: false });
   local = (await post('/api/deploy/local', { action: 'start' })).body;
   assert.equal(local.running, true);
@@ -197,7 +198,7 @@ test('try it on this machine: the developer portal starts from the saved setup a
 
   const at = local.url.replace('localhost', '127.0.0.1');
   const health = await (await fetch(`${at}/healthz`)).json();
-  assert.equal(health.app, 'developer-portal');
+  assert.equal(health.app, 'user-portal');
   assert.equal(health.version, JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version);
 
   // Sign in the way a browser would: portal -> SSO provider -> callback -> session cookie.
@@ -232,8 +233,8 @@ test('check your deployment against the local preview: up and wired, but not at 
   const [up, signIn, pub] = r.body.checks;
   assert.deepEqual([up.name, up.ok], ['Portal is up', true], up.detail);
   assert.deepEqual([signIn.name, signIn.ok], ['Sign-in is wired', true], signIn.detail);
-  assert.deepEqual([pub.name, pub.ok], ['PUBLIC_URL matches', false]);
-  assert.ok(pub.detail.includes(`setup saved ${PUBLIC_URL} as the developer portal address`), pub.detail);
+  assert.deepEqual([pub.name, pub.ok], ['Address matches', false]);
+  assert.ok(pub.detail.includes(`setup saved ${PUBLIC_URL} as the user portal address`), pub.detail);
   assert.match(pub.detail, /Sign-in will fail at http:\/\/localhost:\d+ until PUBLIC_URL and the redirect URI in your SSO app both use this address/);
   assert.equal(r.body.ok, false);
   const last = (await get('/api/admin/me')).body.deploy.lastCheck;
@@ -246,7 +247,7 @@ test('stop the local preview', async () => {
   assert.deepEqual((await get('/api/deploy/local')).body, { running: false, url: null, redirectUri: null, stale: false });
 });
 
-test('later, with Strata Cloud Manager unreachable, the admin portal still loads and Deploy still works', async () => {
+test('later, with Strata Cloud Manager unreachable, Deploy and Settings still load', async () => {
   // The same saved setup on a console whose management endpoints answer nothing.
   const file = path.join(dir, 'offline.json');
   const cfg = loadConfig(configPath);

@@ -1,5 +1,5 @@
 // The admin console, end to end against the mock management plane and a stub SSO provider.
-// Tests run in order: they walk through setup the way an admin would, then use the admin portal.
+// Tests run in order: they walk through setup the way an admin would, then use Deploy.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,6 +12,14 @@ import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
 import { createApp } from '../server.js';
 
+const sharedJsx = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8');
+const consoleJsx = fs.readFileSync(new URL('../public/console.jsx', import.meta.url), 'utf8');
+// A name each file declares at the top level, to find it in the compiled page whatever the UI calls things.
+const firstConst = src => src.match(/^const (\w+) =/m)?.[1];
+const inlineScripts = html => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+  .filter(m => !/\bsrc=/.test(m[1]) && !/\btype="(?!text\/javascript"|module")/.test(m[1]));
+const withoutNonce = html => html.replace(/ nonce="[^"]+"/g, '');
+
 const TOKEN = 'test-admin-token-0123456789abcdef0123456789';
 let mock, idp, dir, configPath, consoleServer, base, port, portalPort, auth;
 const servers = [];
@@ -22,7 +30,7 @@ const listen = async (server, p = 0, host) => { await new Promise(r => server.li
 
 // A console with its own config file, pointed at the mock (or wherever endpoints say).
 async function startConsole(endpoints) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aidp-admin-'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-admin-'));
   const file = path.join(d, 'config.json');
   saveConfig(file, { ...emptyConfig(), endpoints });
   const server = createAdminConsole({ configPath: file, token: TOKEN, docsBase: 'https://docs.example.com/' });
@@ -86,23 +94,35 @@ test('the API needs a session token in the Authorization header; a cookie or a w
     assert.equal(r.status, 401, p);
     assert.deepEqual(await r.json(), { ok: false, error: 'Open the link printed in the terminal to use the admin console.' });
   }
-  for (const headers of [{ cookie: `aidp_admin=${TOKEN}` }, { authorization: `Bearer ${TOKEN}` }, { authorization: 'Bearer wrong-token-wrong-token-wrong' }, { authorization: auth.slice(7) }]) {
+  for (const headers of [{ cookie: `aiup_admin=${TOKEN}` }, { authorization: `Bearer ${TOKEN}` }, { authorization: 'Bearer wrong-token-wrong-token-wrong' }, { authorization: auth.slice(7) }]) {
     assert.equal((await fetch(`${base}/api/setup`, { headers })).status, 401, JSON.stringify(headers));
   }
   assert.equal((await fetch(`${base}/api/setup`, { headers: { authorization: auth } })).status, 200);
 });
 
 test('the pages hold no data: served to anyone on this host, with a CSP, pinned CDN files and no cookie', async () => {
+  const nonces = new Set();
   for (const p of ['/', '/setup', `/?k=${TOKEN}`]) {
     const r = await fetch(base + p, { redirect: 'manual' });
     assert.equal(r.status, 200, p);
     assert.equal(r.headers.get('set-cookie'), null);
     const csp = r.headers.get('content-security-policy');
-    for (const d of ["connect-src 'self'", "frame-ancestors 'none'", "script-src 'self' https://cdn.jsdelivr.net"]) assert.ok(csp.includes(d), d);
+    const nonce = csp.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
+    assert.ok(nonce, csp);
+    nonces.add(nonce);
+    for (const d of ["connect-src 'self'", "frame-ancestors 'none'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net;`]) assert.ok(csp.includes(d), d);
+    assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
     const html = await r.text();
     const tags = html.match(/<script src="[^"]+"[^>]*>|<link rel="stylesheet" href="https:\/\/cdn[^"]+"[^>]*>/g);
-    assert.ok(tags.length >= 9 && tags.every(t => /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), tags.join('\n'));
+    assert.ok(tags.length >= 4 && tags.every(t => /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), tags.join('\n'));
+    // Compiled on the server: no Babel download, no text/babel, and only scripts carrying this response's nonce.
+    assert.ok(!/text\/babel/i.test(html) && !/@babel\/standalone|babel(\.min)?\.js/i.test(html), p);
+    const scripts = inlineScripts(html);
+    assert.ok(scripts.length >= 1 && scripts.every(([, attrs]) => attrs.includes(` nonce="${nonce}"`)), p);
+    assert.ok(scripts.every(([, , code]) => new Bun.Transpiler({ loader: 'js' }).scan(code).imports.length === 0), p);
+    assert.ok(scripts.some(([, , code]) => code.includes('React.createElement')), p);
   }
+  assert.equal(nonces.size, 3, 'a fresh nonce per response');
 });
 
 test('the launch code works once; newLaunchCode() replaces it, and every session keeps working', async () => {
@@ -158,10 +178,11 @@ test('writes need JSON from this origin, and a body under 64 KB', async () => {
 
 /* ── Setup ── */
 
-test('before setup, / is the setup wizard with the shared code inlined', async () => {
+test('before setup, / is setup, with the shared code inlined', async () => {
   const html = await (await fetch(`${base}/`)).text();
-  assert.ok(!html.includes('/* @shared */') && html.includes('const LIGHT_THEME'));
-  assert.ok(!html.includes('/* @console */') && html.includes('const sessionReady'));
+  assert.ok(!html.includes('/* @shared */') && html.includes(`const ${firstConst(sharedJsx)} =`));
+  assert.ok(!html.includes('/* @console */') && html.includes(`const ${firstConst(consoleJsx)} =`));
+  assert.equal(withoutNonce(html), withoutNonce(await (await fetch(`${base}/setup`)).text()), 'before setup, / is the setup page');
   const state = (await api('GET', '/api/setup')).body;
   assert.equal(state.setupDone, false);
   assert.equal(state.docsBase, 'https://docs.example.com/');
@@ -169,8 +190,8 @@ test('before setup, / is the setup wizard with the shared code inlined', async (
   assert.deepEqual(state.steps, { scm: false, gateway: false, sso: false, access: false, people: false });
 });
 
-test('the admin portal and deploy API wait for setup', async () => {
-  for (const [m, p, b] of [['GET', '/api/admin/me'], ['GET', '/api/admin/w/ws-data/keys'], ['GET', '/api/deploy?target=docker'],
+test('the Deploy and Settings API wait for setup', async () => {
+  for (const [m, p, b] of [['GET', '/api/admin/me'], ['GET', '/api/deploy?target=docker'],
     ['POST', '/api/deploy/check', { url: 'https://portal.example.com' }], ['GET', '/api/deploy/local'], ['POST', '/api/deploy/local', { action: 'start' }]]) {
     const r = await api(m, p, b);
     assert.equal(r.status, 409, p);
@@ -250,7 +271,7 @@ test('gateway: any HTTP answer counts as reachable', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.checked, true);
   assert.equal(typeof r.body.status, 'number');
-  assert.equal(loadConfig(configPath).gateway.portalName, 'AI Developer Portal');
+  assert.equal(loadConfig(configPath).gateway.portalName, 'AI User Portal');
   await api('POST', '/api/setup/gateway', { url: 'https://gateway.example.com/v1', portalName: 'Acme AI Portal', skipCheck: true });
 });
 
@@ -357,38 +378,39 @@ test('/api/setup never returns a saved secret', async () => {
   assert.ok(!('clientSecret' in values.scm) && !('clientSecret' in values.sso) && !('sessionSecret' in values.portal));
 });
 
-test('finishing setup switches / to the admin portal; /setup stays reachable', async () => {
+test('finishing setup switches / to Deploy and Settings; /setup stays reachable', async () => {
   const r = await api('POST', '/api/setup/done', {});
   assert.deepEqual(r.body, { ok: true });
   assert.equal(loadConfig(configPath).setupDone, true);
   const admin = await (await fetch(`${base}/`)).text();
   const setup = await (await fetch(`${base}/setup`)).text();
-  assert.notEqual(admin, setup);
-  assert.ok(!admin.includes('/* @shared */'));
+  assert.notEqual(withoutNonce(admin), withoutNonce(setup));
+  assert.ok(!admin.includes('/* @shared */') && admin.includes(`const ${firstConst(sharedJsx)} =`));
 });
 
-/* ── Admin portal ── */
+/* ── What Deploy and Settings read ── */
 
-test('admin API: every workspace, every key, members with the directory, workspace-wide overview', async () => {
+test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace, key or member data from SCM', async () => {
   const me = (await api('GET', '/api/admin/me')).body;
-  assert.deepEqual(me.workspaces.map(w => w.id), ['ws-quant', 'ws-data']);
+  assert.deepEqual(me.workspaces, [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }]);
+  assert.equal(me.workspacesError, null);
   assert.deepEqual(me.config, { portalName: 'Acme AI Portal', adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' });
   assert.equal(me.publicUrl, `http://localhost:${portalPort}`);
+  assert.equal(me.redirectUri, `http://localhost:${portalPort}/auth/callback`);
   assert.deepEqual(me.deploy, { lastCheck: null });
-  const keys = (await api('GET', '/api/admin/w/ws-data/keys')).body;
-  assert.ok(keys.some(k => k.type === 'service') && keys.some(k => k.user_id === 'u-diane'));
-  const members = (await api('GET', '/api/admin/w/ws-quant/members')).body;
-  assert.deepEqual(members.find(m => m.id === 'u-tom'), { id: 'u-tom', email: 'tom@example.com', name: 'tom@example.com', role: null, source: 'directory', keys: 1 });
-  const o = (await api('GET', '/api/admin/w/ws-data/overview')).body;
-  assert.ok(o.requests > 0 && 'totalInWorkspace' in o);
-  assert.equal((await api('GET', '/api/admin/w/ws-nope/keys')).status, 404);
-  assert.equal((await api('GET', '/api/admin/nope')).status, 404);
+  assert.equal(typeof me.startCommand, 'string');
+  // Overview, API keys and members live in Strata Cloud Manager, not here.
+  for (const p of ['/api/admin/w/ws-data/keys', '/api/admin/w/ws-quant/members', '/api/admin/w/ws-data/overview', '/api/admin/nope']) {
+    const before = mock.state.calls.length;
+    assert.equal((await api('GET', p)).status, 404, p);
+    assert.equal(mock.state.calls.length, before, `${p} reached the management API`);
+  }
   assert.deepEqual(mock.state.calls.filter(c => c.method !== 'GET'), [], 'nothing wrote to AI Gateway');
 });
 
 test('deploy: each target returns the env, real values in the files, and the commands', async () => {
   const d = (await api('GET', '/api/deploy?target=docker')).body;
-  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest');
+  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-user-portal:latest');
   assert.equal(d.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(d.redirectUri, `http://localhost:${portalPort}/auth/callback`);
   assert.ok(d.env.find(e => e.name === 'SCM_CLIENT_SECRET').secret);
@@ -400,19 +422,19 @@ test('deploy: each target returns the env, real values in the files, and the com
   assert.ok(k.files[0].content.includes('replicas: 4') && !k.files[0].content.includes('host: localhost'));
   assert.ok(k.files[0].content.includes('no host and no TLS section'));
   const l = (await api('GET', '/api/deploy?target=linux')).body;
-  assert.deepEqual(l.files.map(f => f.name), ['portal.env', 'ai-developer-portal.service']);
+  assert.deepEqual(l.files.map(f => f.name), ['portal.env', 'ai-user-portal.service']);
   const s = (await api('GET', '/api/deploy?target=scale&min=2&max=8&cpu=65')).body;
   assert.ok(s.files[0].content.includes('maxReplicas: 8') && s.files[0].content.includes('averageUtilization: 65'));
   assert.equal((await api('GET', '/api/deploy?target=scale&min=9&max=2')).status, 400);
   assert.equal((await api('GET', '/api/deploy?target=nomad')).status, 400);
 });
 
-test('deploy check: a developer portal started from the generated settings passes all three checks', async () => {
+test('deploy check: a user portal started from the generated settings passes all three checks', async () => {
   const cfg = loadConfig(configPath);
   await listen(createApp(envObject(cfg)), portalPort);
   const r = await api('POST', '/api/deploy/check', { url: `http://localhost:${portalPort}/` });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.checks.map(c => [c.name, c.ok]), [['Portal is up', true], ['Sign-in is wired', true], ['PUBLIC_URL matches', true]], JSON.stringify(r.body.checks));
+  assert.deepEqual(r.body.checks.map(c => [c.name, c.ok]), [['Portal is up', true], ['Sign-in is wired', true], ['Address matches', true]], JSON.stringify(r.body.checks));
   assert.equal(r.body.ok, true);
   const last = loadConfig(configPath).deploy.lastCheck;
   assert.deepEqual({ url: last.url, ok: last.ok }, { url: `http://localhost:${portalPort}`, ok: true });
@@ -443,7 +465,7 @@ test('deploy check: unreachable addresses, the admin console itself, and bad inp
   assert.equal((await api('POST', '/api/deploy/check', {})).status, 400);
 });
 
-test('try it locally: start runs the developer portal on this machine with SSO, stop closes it', async () => {
+test('try it locally: start runs the user portal on this machine with SSO, stop closes it', async () => {
   assert.deepEqual((await api('GET', '/api/deploy/local')).body, { running: false, url: null, redirectUri: null, stale: false });
   const r = await api('POST', '/api/deploy/local', { action: 'start' });
   assert.equal(r.status, 200);
@@ -451,7 +473,7 @@ test('try it locally: start runs the developer portal on this machine with SSO, 
   assert.match(r.body.url, /^http:\/\/localhost:30(0\d|10)$/);
   assert.equal(r.body.redirectUri, `${r.body.url}/auth/callback`);
   const at = r.body.url.replace('localhost', '127.0.0.1');
-  assert.equal((await (await fetch(`${at}/healthz`)).json()).app, 'developer-portal');
+  assert.equal((await (await fetch(`${at}/healthz`)).json()).app, 'user-portal');
   const login = await fetch(`${at}/auth/login`, { redirect: 'manual' });
   const to = new URL(login.headers.get('location'));
   assert.equal(to.origin + to.pathname, `${idp.issuer}/authorize`);
@@ -470,7 +492,7 @@ test('try it locally: start runs the developer portal on this machine with SSO, 
   assert.equal((await api('POST', '/api/deploy/local', { action: 'explode' })).status, 400);
 });
 
-test('the local developer portal stops when the console closes', async () => {
+test('the local user portal stops when the console closes', async () => {
   const r = await api('POST', '/api/deploy/local', { action: 'start' });
   const at = r.body.url.replace('localhost', '127.0.0.1');
   assert.equal((await fetch(`${at}/healthz`)).status, 200);

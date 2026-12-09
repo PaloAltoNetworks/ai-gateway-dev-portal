@@ -1,4 +1,4 @@
-// The developer portal: a backend-for-frontend over the Prisma AIRS AI Gateway management APIs, for
+// The user portal: a backend-for-frontend over the Prisma AIRS AI Gateway management APIs, for
 // everyone who signs in. Their IdP groups decide which workspaces they see. It is read-only: their
 // usage, their own API keys, the catalog. It runs on the customer's infrastructure, configured by
 // environment variables that the admin console (admin.js) generates.
@@ -7,6 +7,7 @@
 // that talks to SCM lives in gateway.js: one service-account token, GET-only management calls.
 import http from 'node:http';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
@@ -14,7 +15,41 @@ import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
 import userHtml from './public/index.html' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 
-const USER_PAGE = userHtml.replace('/* @shared */', () => sharedJsx);
+/* ── Pages: JSX compiled once at startup, a fresh CSP nonce per response ── */
+// The pages are written as <script type="text/babel"> for readability. Compiling them here with Bun's
+// transpiler (classic runtime: React.createElement, React.Fragment) means the browser needs no Babel
+// download and no eval. Every inline script gets the response's nonce, so the CSP allows no other.
+const jsx = new Bun.Transpiler({ loader: 'jsx', target: 'browser',
+  tsconfig: { compilerOptions: { jsx: 'react', jsxFactory: 'React.createElement', jsxFragmentFactory: 'React.Fragment' } } });
+const js = new Bun.Transpiler({ loader: 'js' });
+const NONCE = '\u0000nonce\u0000';   // cannot occur in a page; split on it once, joined with the nonce per response
+
+// Returns render(nonce) -> HTML. Throws at startup if a page script would need a module import.
+export function compilePage(html, name = 'page') {
+  const out = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>[ \t]*\n?/gi, (tag, attrs, body) => {
+    if (/\bsrc\s*=/i.test(attrs)) return /\bsrc\s*=\s*["'][^"']*babel[^"']*["']/i.test(attrs) ? '' : tag;
+    const type = attrs.match(/\btype\s*=\s*["']([^"']*)["']/i)?.[1].toLowerCase() || '';
+    if (type === 'text/babel' || type === 'text/jsx') {
+      // The transpiler turns '<\/script>' back into '</script>', which would end the script early.
+      let code;
+      try { code = jsx.transformSync(body).replace(/<\/(script)/gi, '<\\/$1'); } catch (err) {
+        throw new Error(`${name} does not compile: ${String(err.message || err).split('\n')[0]}`);
+      }
+      if (js.scan(code).imports.length) throw new Error(`${name} compiled to code with import statements`);
+      return `<script${NONCE}>\n${code}</script>\n`;
+    }
+    if (!type || type === 'text/javascript' || type === 'module') return `<script${attrs}${NONCE}>${body}</script>\n`;
+    return tag;   // data blocks (application/json and the like) are not run
+  });
+  const parts = out.split(NONCE);
+  return nonce => parts.join(` nonce="${nonce}"`);
+}
+export const newNonce = () => crypto.randomBytes(18).toString('base64');
+
+const USER_PAGE = compilePage(userHtml.replace('/* @shared */', () => sharedJsx), 'public/index.html');
+const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
+  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
+  "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
 const list = v => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 
 export function createApp(env = process.env) {
@@ -35,7 +70,7 @@ export function createApp(env = process.env) {
     devGroups: list(env.DEV_LOGIN_GROUPS),
     // What the browser code is told.
     userUi: {
-      portalName: env.PORTAL_NAME || 'AI Developer Portal',
+      portalName: env.PORTAL_NAME || 'AI User Portal',
       gatewayUrl: trim(env.GATEWAY_URL),
       docsUrl: env.DOCS_URL || null,
     },
@@ -81,7 +116,7 @@ export function createApp(env = process.env) {
   /* ── OIDC login ── */
   const discovery = () => cached('oidc', 3_600_000, async () => {
     const r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
-    if (!r.ok) throw new HttpError(502, 'SSO provider is unavailable');
+    if (!r.ok) throw new HttpError(502, 'Your sign-in provider did not answer. Try again later.');
     return r.json();
   });
   const startSession = (res, s) => setCookie(res, 'sid', sign('sid', { ...s, exp: Date.now() + cfg.sessionHours * 3_600_000 }), cfg.sessionHours * 3600);
@@ -106,7 +141,7 @@ export function createApp(env = process.env) {
   async function callback(req, res, url) {
     const t = unsign('oidc', cookies(req).oidc);
     setCookie(res, 'oidc', '', 0);
-    if (!t || url.searchParams.get('state') !== t.state) throw new HttpError(400, 'Login expired. Go back and try again.');
+    if (!t || url.searchParams.get('state') !== t.state) throw new HttpError(400, 'Sign-in expired. Try again.');
     const d = await discovery();
     const r = await fetch(d.token_endpoint, {
       method: 'POST',
@@ -116,13 +151,13 @@ export function createApp(env = process.env) {
       },
       body: new URLSearchParams({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: redirectUri, code_verifier: t.verifier }),
     });
-    if (!r.ok) { console.error('token exchange failed', r.status, await r.text()); throw new HttpError(502, 'SSO login failed'); }
+    if (!r.ok) { console.error('token exchange failed', r.status, await r.text()); throw new HttpError(502, 'Sign-in failed. Try again.'); }
     const { id_token } = await r.json();
     // OIDC Core 3.1.3.7: an ID token fetched directly from the token endpoint over TLS
     // may rely on TLS instead of a signature check, so no JWKS handling is needed.
     const c = JSON.parse(Buffer.from(String(id_token).split('.')[1] || '', 'base64url'));
     if (c.iss !== d.issuer || ![].concat(c.aud).includes(cfg.oidc.clientId) || c.exp * 1000 < Date.now() || c.nonce !== t.nonce) {
-      throw new HttpError(401, 'SSO login failed');
+      throw new HttpError(401, 'Sign-in failed. Try again.');
     }
     // The email decides whose keys and usage a person sees, so an address the IdP calls unverified is refused.
     // (=== false: Entra and other workforce IdPs leave email_verified out.)
@@ -138,7 +173,15 @@ export function createApp(env = process.env) {
 
   /* ── HTTP ── */
   const json = (res, status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-  const html = (res, status, body) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body); };
+  const page = (req, res) => {
+    const nonce = newNonce(), headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache',
+      'content-security-policy': userCsp(nonce), vary: 'accept-encoding' };
+    let body = USER_PAGE(nonce);
+    // The page carries the whole UI inline, so compress it for people far from the server.
+    if (/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) { body = zlib.gzipSync(body); headers['content-encoding'] = 'gzip'; }
+    res.writeHead(200, headers);
+    res.end(body);
+  };
   const sessionOf = req => {
     const s = unsign('sid', cookies(req).sid);
     return s && typeof s.email === 'string' && s.email.includes('@') ? s : null;
@@ -152,9 +195,9 @@ export function createApp(env = process.env) {
     const url = new URL(req.url, cfg.publicUrl);
     const p = url.pathname;
 
-    if (req.method === 'GET' && p === '/') return html(res, 200, USER_PAGE);
+    if (req.method === 'GET' && p === '/') return page(req, res);
     // The admin console's deploy check reads app to tell this portal apart from anything else at the address.
-    if (p === '/healthz') return json(res, 200, { ok: true, app: 'developer-portal', version: pkg.version });
+    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version });
     if (p === '/auth/login') return login(res);
     if (p === '/auth/callback') return callback(req, res, url);
     if (p === '/auth/logout') { setCookie(res, 'sid', '', 0); return redirect(res, '/'); }
@@ -181,18 +224,28 @@ export function createApp(env = process.env) {
     }
     const ws = user.workspaces.find(w => w.id === m[0]);
     if (!ws) return json(res, 404, { error: 'Not found' });
-    if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user, false)));
+    if (m[1] === 'overview') return json(res, 200, await cached(`overview:${ws.id}:${user.email}`, 30_000, () => gw.overview(ws, user)));
     if (m[1] === 'keys') return json(res, 200, await gw.listKeys(ws, 'mine'));
     return json(res, 200, await gw.catalog(ws));
   }
 
-  return http.createServer((req, res) => handle(req, res).catch(err => {
+  const server = http.createServer((req, res) => handle(req, res).catch(err => {
     if (!(err instanceof HttpError)) console.error(err);
     if (!res.headersSent) json(res, err.status || 500, { error: err instanceof HttpError ? err.message : 'Internal error' });
   }));
+  // Call after listen: mints the SCM token and loads every workspace, so the first person to sign in
+  // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
+  server.warm = async () => {
+    try {
+      await gw.accessToken();
+      await Promise.allSettled((await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)));
+    } catch (err) { console.error(`Warm-up skipped: ${err.message}`); }
+  };
+  return server;
 }
 
 if (import.meta.main) {
   const port = Number(process.env.PORT) || 3000;
-  createApp().listen(port, () => console.log(`Developer portal listening on :${port}`));
+  const server = createApp();
+  server.listen(port, () => { console.log(`AI User Portal listening on :${port}`); server.warm(); });
 }
