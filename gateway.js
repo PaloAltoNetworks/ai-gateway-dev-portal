@@ -29,8 +29,7 @@ export const READ_ROUTES = Object.freeze([
   route('GET', 'workspace', /^\/workspaces$/, ['limit', 'offset']),
   route('GET', 'control', new RegExp(`^/workspaces/${SEG}$`), ['workspace_id']),
   route('GET', 'control', /^\/api-keys\/(user|service)$/, PAGED),
-  route('GET', 'control', /^\/(providers|providers\/models|integrations|mcp-servers)$/, PAGED),
-  route('GET', 'control', new RegExp(`^/integrations/${SEG}/models$`), ['workspace_id']),
+  route('GET', 'control', /^\/(providers|providers\/models|mcp-servers)$/, PAGED),
   route('GET', 'control', /^\/logs$/, ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']),
 ]);
 
@@ -288,36 +287,16 @@ export function createGateway(cfg) {
   }
 
   /* ── Catalog ── */
-  const perMillion = c => (c == null ? null : c * 10_000);  // cents per token → USD per 1M tokens
-  // Models come from /providers/models, which a workspace role may read: each row names its provider by id,
-  // so its gateway name is @<provider slug>/<model slug>. Prices live on the integration's model list, which
-  // is organisation-level and refused (403) to a workspace role; they are added only when that list answers.
+  // Models come from /providers/models: each row names its provider by id, so its gateway name is
+  // @<provider slug>/<model slug>. The portal shows no prices, so it never reads the integrations.
   const catalog = ws => cached(`catalog:${ws.id}`, 300_000, async () => {
     const q = { workspace_id: ws.id };
-    const [providers, integrations, workspaceModels, mcp] = await Promise.all([
-      all('/providers', q), all('/integrations', q), all('/providers/models', q), all('/mcp-servers', q),
-    ]);
+    const [providers, workspaceModels, mcp] = await Promise.all([all('/providers', q), all('/providers/models', q), all('/mcp-servers', q)]);
     const providerById = new Map(providers.map(p => [p.id, p]));
-    const integrationById = new Map(integrations.flatMap(i => [[i.id, i], [i.slug, i]]));
-    const priced = new Map();   // provider id -> Map(model slug -> integration model), when the org-level list answers
-    await Promise.all(providers.map(async p => {
-      const integ = integrationById.get(p.integration_id) || integrationById.get(p.integration_slug);
-      if (!integ) return;
-      try {
-        const r = await mgmt('GET', `/integrations/${encodeURIComponent(integ.slug)}/models`, { query: q });
-        priced.set(p.id, new Map((r.models || r.data || []).map(m => [m.slug, m])));
-      } catch { /* a workspace role cannot read it: no prices */ }
-    }));
     const models = workspaceModels.flatMap(m => {
       const p = providerById.get(m.provider_details?.id);
-      if (!p) return [];
-      const info = priced.get(p.id)?.get(m.slug);
-      if (info?.enabled === false) return [];
-      return [{
-        id: `@${p.slug}/${m.slug}`, provider: p.name || p.slug,
-        input: perMillion(info?.pricing_config?.pay_as_you_go?.request_token?.price),
-        output: perMillion(info?.pricing_config?.pay_as_you_go?.response_token?.price),
-      }];
+      if (!p || m.enabled === false) return [];
+      return [{ id: `@${p.slug}/${m.slug}`, provider: p.name || p.slug }];
     }).sort((a, b) => a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
     return {
       models,

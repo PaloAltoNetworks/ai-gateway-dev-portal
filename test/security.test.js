@@ -36,8 +36,6 @@ test('the allowlist admits exactly the portal\'s reads', () => {
     ['GET', 'control', '/api-keys/service', ['workspace_id']],
     ['GET', 'control', '/providers', ['workspace_id']],
     ['GET', 'control', '/providers/models', ['workspace_id']],
-    ['GET', 'control', '/integrations', ['workspace_id']],
-    ['GET', 'control', '/integrations/anthropic/models', ['workspace_id']],
     ['GET', 'control', '/mcp-servers', ['workspace_id']],
     ['GET', 'control', '/logs', ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']],
   ];
@@ -46,6 +44,7 @@ test('the allowlist admits exactly the portal\'s reads', () => {
     ['POST', 'control', '/api-keys/service'], ['PUT', 'control', '/api-keys/user'], ['DELETE', 'control', '/api-keys/user'],
     ['POST', 'control', '/api-keys/user/k1/rotate'], ['GET', 'control', '/api-keys'], ['GET', 'control', '/api-keys/user/k1'],
     ['GET', 'control', '/iam/v1/access_policies'], ['GET', 'control', '/admin/users'], ['GET', 'control', '/configs'],
+    ['GET', 'control', '/integrations'], ['GET', 'control', '/integrations/anthropic/models'],
     ['GET', 'control', '/workspaces/../api-keys/user'], ['GET', 'control', '/workspaces/a%2Fb'], ['GET', 'control', '/workspaces/a/b'],
     ['GET', 'control', '/workspaces/a?x=1'], ['GET', 'control', '/workspaces/a#b'], ['GET', 'control', '/integrations/../../x/models'],
     ['GET', 'control', '/integrations/a%2E%2E/models'], ['GET', 'control', '/logs/'], ['GET', 'control', '//logs'],

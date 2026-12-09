@@ -325,26 +325,17 @@ test('overview counts the person\'s own usage from the logs list', async () => {
   assert.equal(tried.body.requests, mine.body.requests);
 });
 
-test('catalog lists the workspace\'s models as @provider/model from /providers/models, without prices for a workspace role', async () => {
-  const { body } = await diane.call('GET', '/api/w/ws-data/catalog');
+test('catalog lists the workspace\'s models as @provider/model from /providers/models, with no prices and no integration reads', async () => {
+  const from = mock.state.calls.length;
+  const app = await signIn('diane.kowalski@example.com');
+  const { body } = await app.call('GET', '/api/w/ws-data/catalog');
   const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
-  assert.equal(sonnet.provider, 'Anthropic');
-  assert.equal(sonnet.input, null);
-  assert.equal(sonnet.output, null);
+  assert.deepEqual(sonnet, { id: '@anthropic-prod/claude-sonnet-5', provider: 'Anthropic' });
   assert.ok(!body.models.some(m => m.id.endsWith('gpt-4o-mini')), 'disabled models are not listed');
   assert.ok(!body.models.some(m => m.id.includes('<model>')), 'no placeholder rows');
   assert.equal(body.models.length, 4);
   assert.equal(body.mcpServers.length, 2);
-});
-
-test('catalog adds USD per 1M tokens when the service account can read the integration\'s model list', async () => {
-  mock.state.orgRole = true;
-  try {
-    const app = await signIn('diane.kowalski@example.com');
-    const { body } = await app.call('GET', '/api/w/ws-data/catalog');
-    const sonnet = body.models.find(m => m.id === '@anthropic-prod/claude-sonnet-5');
-    assert.ok(Math.abs(sonnet.input - 3) < 1e-9 && Math.abs(sonnet.output - 15) < 1e-9);
-  } finally { mock.state.orgRole = false; }
+  assert.ok(!mock.state.calls.slice(from).some(c => c.path.startsWith('/integrations')), 'integrations are never read');
 });
 
 test('admin routes do not exist in the user portal API', async () => {
@@ -525,7 +516,7 @@ test('each call goes to its plane', async () => {
   await diane.call('GET', '/api/w/ws-data/catalog');
   const plane = path => mock.state.calls.findLast(c => c.path === path)?.plane;
   assert.equal(plane('/providers'), 'control');
-  assert.equal(plane('/integrations'), 'control');
+  assert.equal(plane('/providers/models'), 'control');
   assert.equal(plane('/workspaces'), 'workspace');
   assert.equal(plane('/workspaces/ws-data'), 'control');
 });
