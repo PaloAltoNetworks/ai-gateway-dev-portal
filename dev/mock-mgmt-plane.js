@@ -25,10 +25,13 @@ function seed(orgId) {
       { id: 'ws-quant', slug: 'ws-quant-1a2b', name: 'Quant Research', scope_name: 'ws_quant_research',
         users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen'), member('u-marco', 'marco.ruiz@example.com', 'Marco', 'Ruiz', 'manager')] },
       { id: 'ws-data', slug: 'ws-data-3c4d', name: 'Data Platform', scope_name: 'ws_data_platform',
-        users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen', 'manager'), member('u-diane', 'diane.kowalski@example.com', 'Diane', 'Kowalski')] },
+        users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen', 'manager'), member('u-diane', 'diane.kowalski@example.com', 'Diane', 'Kowalski')],
+        // People the gateway knows in the workspace who are not in the detail's users[] (live, the detail
+        // lists none) and may have no SCM identity at all. Found only through MCP user-access search.
+        people: [member('gu-ana', 'ana.lee@example.com', 'Ana', 'Lee')] },
     ],
     // SCM identities in the tenant. The gateway accepts any of these as a user key's user_id, member or not.
-    scmUsers: ['u-sarah', 'u-marco', 'u-diane', 'u-priya', 'u-tom'],
+    scmUsers: ['u-sarah', 'u-marco', 'u-diane', 'u-priya', 'u-tom', 'gu-ana', 'gu-diana'],
     settings: { user_api_key_count: 3, user_api_key_rotation_period: 30, user_api_key_ttl: 0, user_api_key_max_ttl: 90, user_key_metadata: 1 },
     keys: [
       key('k1a2', 'notebook-experiments', 'ws-quant', 'u-sarah', 'sarah.chen@example.com', { usage_limits: budget(30) }),
@@ -53,8 +56,8 @@ function seed(orgId) {
       openai: [['gpt-4o', 2.5, 10], ['gpt-4o-mini', 0.15, 0.6, false]],
     },
     mcpServers: [
-      { slug: 'internal-docs', name: 'Internal Docs Search', auth_type: 'oauth', status: 'active', description: 'Search the internal knowledge base.', url: 'https://gateway.example.com/internal-docs/mcp' },
-      { slug: 'market-data', name: 'Market Data', auth_type: 'headers', status: 'active', description: 'Real-time and historical market data tools.', url: 'https://gateway.example.com/market-data/mcp' },
+      { id: 'mcp-docs', slug: 'internal-docs', name: 'Internal Docs Search', auth_type: 'oauth', status: 'active', description: 'Search the internal knowledge base.', url: 'https://gateway.example.com/internal-docs/mcp' },
+      { id: 'mcp-market', slug: 'market-data', name: 'Market Data', auth_type: 'headers', status: 'active', description: 'Real-time and historical market data tools.', url: 'https://gateway.example.com/market-data/mcp' },
     ],
     // Integrations are organisation-level: a workspace role gets 403 on their model list (live, 2026-12-09).
     // Tests set this to true to act as an org-level role that can read prices.
@@ -83,6 +86,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   const s = seed(orgId);
   s.tokens = new Set();
   s.tokenRequests = 0;
+  s.raw = [];   // every request that arrives, before any check, for the security tests
   const page = (rows, q) => {
     const size = Number(q.get('page_size')) || rows.length || 1, cur = Number(q.get('current_page')) || 0;
     return { object: 'list', total: rows.length, data: rows.slice(cur * size, cur * size + size) };
@@ -164,9 +168,30 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       }));
     }), q)],
     ['control', 'GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
+    // Everyone the gateway knows in the workspace, with no email in the answer. search is SQL ILIKE
+    // '%term%' over email and names with no escaping, as live: '_' and '%' are wildcards, '\\' escapes.
+    ['control', 'GET', /^\/mcp-servers\/([^/]+)\/user-access$/, (q, [id]) => {
+      const w = ws(q.get('workspace_id'));
+      if (!w || !s.mcpServers.some(m => m.id === id)) return 404;
+      const term = q.get('search') || '';
+      let re = '';
+      for (let i = 0; i < term.length; i++) {
+        const c = term[i];
+        if (c === '\\' && i + 1 < term.length) re += term[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        else if (c === '_') re += '.';
+        else if (c === '%') re += '.*';
+        else re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+      // s.searchLiteral: a gateway that escapes '_' and '%', to test that the portal then matches no one.
+      if (s.searchLiteral) re = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const like = new RegExp(re, 'is');
+      const rows = [...w.users, ...(w.people || [])].filter(u => [u.email, u.first_name, u.last_name].some(v => like.test(v || '')));
+      return page(rows.map(u => ({ user_id: u.id, first_name: u.first_name, last_name: u.last_name, enabled: true, has_override: false, connection_status: 'not_connected', object: 'mcp-user-access' })), q);
+    }],
   ];
 
   const server = http.createServer((req, res) => {
+    s.raw.push({ method: req.method, url: req.url });
     let raw = '';
     req.on('data', c => { raw += c; });
     // s.hold: a promise that holds every answer until it settles, to test what waits on the management plane.

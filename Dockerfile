@@ -5,8 +5,10 @@ COPY public ./public
 RUN bun build main.js --compile --minify --outfile /portal
 
 FROM alpine:3.22
-# The compiled Bun runtime links against these on musl.
-RUN apk add --no-cache libstdc++ libgcc \
+# The compiled Bun runtime links against these on musl. apk upgrade takes the base image's security
+# fixes that are out but not yet in a new base image (CI's container scan fails without them).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libstdc++ libgcc \
  && addgroup -S -g 10001 portal \
  && adduser -S -D -H -u 10001 -G portal -s /sbin/nologin portal
 # Owned by root, so the portal user cannot modify its own binary.

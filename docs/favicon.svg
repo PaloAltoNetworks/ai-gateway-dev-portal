@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="AI User Portal">
-  <rect width="32" height="32" rx="7" fill="#3451E0"/>
-  <path fill="#FFFFFF" fill-rule="evenodd" d="M8 15.5a8 8 0 0 1 16 0V27h-3.2a4.8 4.8 0 0 0-9.6 0H8ZM16 13a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4Z"/>
+  <rect width="32" height="32" rx="8" fill="#FFFFFF"/>
+  <path d="M9 26.5V15a7 7 0 0 1 14 0v11.5" fill="none" stroke="#3451E0" stroke-width="3.4" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="2.9" fill="#3451E0"/>
+  <path d="M11.6 26.5a4.4 4.4 0 0 1 8.8 0Z" fill="#3451E0"/>
 </svg>

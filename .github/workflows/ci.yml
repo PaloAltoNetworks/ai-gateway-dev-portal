@@ -1,0 +1,99 @@
+name: CI
+
+# Checks for every pull request and every push to main: tests and a build, a secret scan of the
+# whole git history, and a vulnerability scan of the container image.
+# Actions are pinned by commit SHA and downloaded tools by SHA-256. To update one, change the
+# version and its pin together.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Same Bun as release.yml.
+  BUN_VERSION: 1.4.5
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+
+jobs:
+  test:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # CHANGELOG.md has a section for the version in package.json, and the site's page matches it.
+      - name: Changelog
+        run: node .github/scripts/changelog.mjs check
+      # A pull request that changes the app raises the version, so merging it publishes a release.
+      - name: Version raised for app changes
+        if: github.event_name == 'pull_request'
+        run: node .github/scripts/changelog.mjs bumped "origin/${{ github.base_ref }}"
+      - name: Test
+        run: bun test
+      - name: Build the binary
+        run: bun run build
+      - name: Smoke test
+        run: |
+          out=$(dist/ai-user-portal --version)
+          echo "$out"
+          version=$(bun -e 'console.log((await Bun.file("package.json").json()).version)')
+          case "$out" in *"$version"*) ;; *) echo "::error::--version printed '$out', expected $version"; exit 1 ;; esac
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history, not only the latest commit
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # --redact keeps any secret it finds out of the public log. Fake values for tests and dev tools
+      # are allowed in .gitleaks.toml.
+      - name: Scan every commit
+        run: gitleaks git --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1 .
+
+  image:
+    name: Container scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t ai-user-portal:ci .
+      - name: Install Trivy
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # Fails on HIGH or CRITICAL vulnerabilities that have a fix. Unfixed ones are left out of the report.
+      - name: Scan the image
+        run: trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress ai-user-portal:ci

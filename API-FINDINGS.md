@@ -20,7 +20,7 @@ The spec says `/api-keys`, `/api-keys/{id}` and `/api-keys/{id}/rotate`. With a 
 | Operation | Works | Refused (AUTHZ_DENIED) |
 |---|---|---|
 | List | `GET /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `GET /api-keys`, `/v1/api-keys`, `/admin/v2/api-keys`, `/workspaces/{id}/api-keys` |
-| Create | `POST /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `POST /api-keys/workspace/{type}` (Portkey path) |
+| Create | `POST /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `POST /api-keys/workspace/{type}` (legacy path) |
 | Get | `GET /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>` | `GET /api-keys/{id}` |
 | Update | `PUT /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>`, returns `{}` | `PUT /api-keys/{id}` |
 | Rotate | `POST /ai_gw/v2/api-keys/{type}/{id}/rotate?workspace_id=<uuid>`, body `{"key_transition_period_ms":1800000}`, returns `{id, key, key_transition_expires_at}` | `POST /api-keys/{id}/rotate` |
@@ -39,7 +39,6 @@ Other facts about keys:
 - **One rotation per transition window.** While the previous key version is still valid, a second rotate gives 400 "Cannot rotate: a previous key version is still active". So rotate cannot cut off a leaked key at once; deleting the key can.
 - Rotate returns the new full key (28 characters) and `key_transition_expires_at`; the old key keeps working until then.
 - **`?user_id=` on `GET /api-keys/user` is ignored**: it returns every user key in the workspace. Filtering to a person's own keys has to happen in the portal, which it does.
-- The organisation ID for this tenant is `<org-uuid>` (from a key's `organisation_id`).
 
 ## Policies
 
@@ -68,7 +67,7 @@ Other facts about keys:
 - These return 200 with `?workspace_id=`: `/ai_gw/v2/providers`, `/v2/providers/models`, `/v2/mcp-servers`, `/v2/mcp-integrations`, `/v2/configs`, `/v2/guardrails`, `/v2/policies/access`, and **`/ai_gw/v2/integrations`** (the control plane serves integrations as well).
 - `/ai_gw/admin/v2/integrations`, `/v2/models` and `/v2/feedback` return `AUTHZ_DENIED` with a workspace-scoped role.
 - The test workspace has no integrations, providers or MCP servers yet, so it cannot serve inference.
-- The test tenant's gateway host is internal (VPN only).
+- The test tenant's gateway is on a private network, not the public internet.
 - **With a provider in the workspace (2026-12-09):** `/providers` lists it (`slug`, `integration_id`, `integration_slug`, `status`), `/integrations` lists its integration, and `/mcp-servers` lists MCP servers with `url`, `auth_type`, `status`.
 - **`GET /ai_gw/v2/providers/models?workspace_id=` lists the workspace's models**: `{object, total, data:[{slug, base_model_slug, provider_count, supported_providers, provider_details:{id, ai_provider_id, integration_id}}]}`. `provider_details.id` is the provider's `id`, so a model's gateway name is `@<provider slug>/<model slug>`. It carries no pricing.
 - **`GET /integrations/{slug}/models` returns 403** ("You do not have enough permissions") for a workspace-scoped role: integrations are organisation-level. Pricing therefore needs an org-level role; the portal must list models from `/providers/models` and treat prices as optional.
@@ -81,7 +80,7 @@ Other facts about keys:
 - **There is no API this service account can call that turns an email into an SCM user ID.** Ways to get one:
   1. The workspace's `users[]`, when the gateway populates it. The portal reads it first.
   2. **`USER_DIRECTORY`** (portal config): an admin-maintained `{email: SCM user ID}` map. The portal's admin Members page lists any user key whose owner it can't name, with the SCM user ID to copy into the map. A key an admin makes for a person in SCM therefore reveals that person's ID.
-  3. Not tried: `GET /mcp-servers/{id}/user-access?search=` is documented to return `user_id, first_name, last_name` for users, which would make it a directory. It needs an MCP server in the workspace, and an MCP integration's URL must be on the organisation's allowed hosts (`AB01 … not in your organisation's allowed hosts` for example.com). Not pursued further.
+  3. `GET /mcp-servers/{id}/user-access?search=`: the portal now uses it; see Roles and identities below. It needs an MCP server in the workspace, and an MCP integration's URL must be on the organisation's allowed hosts (`AB01 … not in your organisation's allowed hosts` for example.com).
   4. IAM read access on the tenant root (`GET /iam/v1/access_policies` lists principals by email). It needs a tenant-level role for the portal's service account, which only an admin can grant.
 
 ## How to tell whether a route exists
@@ -92,3 +91,13 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 
 - 2026-12-09: the first probe ran with the role on the wrong workspace, so everything was refused. With the role on the test workspace: key create (service) worked, but list, get and delete were refused. Then the `{type}` path variants were found.
 - 2026-12-09 (later): user keys bind to SCM identity IDs. A key bound to the service account's own `sub` was created, rotated and deleted. `scopes` is required. `?user_id=` is ignored. The workspace's `users[]` stays empty. Added `USER_DIRECTORY` to the portal, and unmapped key holders now show on Members.
+
+## Roles and identities (verified 2026-12-09)
+
+- **View Only Administrator with no scopes** (the tenant root) is enough for every user portal read: Workspace Service list (all workspaces in the tenant), workspace detail, `/providers`, `/providers/models`, `/integrations`, `/mcp-servers`, `/api-keys/user`, `/api-keys/service`, `/logs`. `/integrations/{slug}/models` (prices) still answers 403. Creating a key answers 403 "Access denied".
+- A role scoped to workspaces never covers IAM: IAM reads are checked at the tenant root. With no scopes, `GET /iam/v1/access_policies` lists principals (users by email, service accounts by client ID), with no per-user ID field. `/iam/v1/users` answers 403 even for Superuser; `/iam/v1/sso_users` answers 404.
+- A user key's `user_id` must be an SCM identity ID; an email is refused ("Invalid user_id"). A service account's ID equals its token `sub`.
+- **`GET /mcp-servers/{id}/user-access?search=<email>`** returns `user_id, first_name, last_name` for people the gateway knows (workspace members), searchable by email. Its `user_id` makes a valid user key. It needs an MCP server in the workspace.
+- **People with no SCM identity at all** are listed there too: a person added to a workspace by an email that is not in SCM has a `user_id`, and a user key bound to it is created (200). The workspace detail's `users[]` was empty on the live tenant, so this search is how the portal finds a signed-in person.
+- The search is SQL `ILIKE '%term%'` over email and names, unescaped, case-insensitive: `_` matches one character, `%` any run, `\` escapes; regex characters are literal. It does not return the email, and has no exact-match parameter (`email=`, `user_email=`, `filter=` are ignored). So `ana@example.com` also finds `dana@example.com`. The portal (`lookupUser` in gateway.js) keeps a row only when it matches the escaped email and matches neither `_` + email nor email + `_`, requires exactly one, and checks with `_` + the email without its first letter that wildcards still work, so it finds no one if the gateway ever escapes them. Each search took about 0.2 s; a lookup about 0.8 s.
+- A key's `description` holds 200 characters (500 is refused), is returned by list, and can be changed with PUT.

@@ -7,12 +7,16 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'CHANGELOG.md'
       - '.github/scripts/check-pages.mjs'
+      - '.github/scripts/changelog.mjs'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
       - 'docs/**'
+      - 'CHANGELOG.md'
       - '.github/scripts/check-pages.mjs'
+      - '.github/scripts/changelog.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -33,6 +37,8 @@ jobs:
           node-version: 22
       - name: Check pages and links
         run: node .github/scripts/check-pages.mjs
+      - name: Check the changelog page matches CHANGELOG.md
+        run: node .github/scripts/changelog.mjs check
       - name: Check installer syntax
         run: sh -n docs/install.sh
 

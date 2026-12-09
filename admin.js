@@ -12,7 +12,7 @@ import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { createApp, compilePage, newNonce } from './server.js';
-import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES } from './gateway.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME,
   text, httpsUrl, origin, isEmail, isGroupName, isUserId,
@@ -83,7 +83,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   let gw = null, gwKey = '';
   const gatewayKey = c => JSON.stringify([c.scm, c.endpoints, c.directory]);
   const gateway = () => {
-    if (!gw || gwKey !== gatewayKey(cfg)) { gw = createGateway(gatewayConfigFromEnv(envObject(cfg))); gwKey = gatewayKey(cfg); }
+    if (!gw || gwKey !== gatewayKey(cfg)) { gw = createGateway(gatewayConfigFromEnv(envObject(cfg)), { routes: CONSOLE_ROUTES }); gwKey = gatewayKey(cfg); }
     return gw;
   };
   const draft = () => structuredClone(cfg);
@@ -114,7 +114,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!clientSecret) fail('Client secret is required.');
     const next = draft();
     next.scm = { clientId, clientSecret, tsgId };
-    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(envObject(next))));
+    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(envObject(next)), { routes: CONSOLE_ROUTES }));
     if (!workspaces.length) {
       fail('The service account signed in, but it has no role on any AI Gateway workspace. Give it a role on the workspaces the portal should show, then check again.');
     }
