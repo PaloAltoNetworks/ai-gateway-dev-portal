@@ -3,179 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Developer Portal: self-service keys, usage and catalog for your AI gateway</title>
-<meta name="description" content="A self-service portal for developers on the AI gateway. Sign in with SSO, create and rotate API keys, see usage, and browse approved models and MCP servers.">
+<title>AI Developer Portal</title>
+<meta name="description" content="A portal where developers see their AI Gateway workspaces, API keys, usage and models.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=DM+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
-<script src="site.js" defer></script>
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
-    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="topnav">Menu</button>
-    <nav class="topnav" id="topnav" aria-label="Main">
-      <a href="index.html" aria-current="page">Home</a>
-      <a href="quickstart.html">Quickstart</a>
-      <a href="architecture.html">Architecture</a>
-      <a href="admin.html">Admin setup</a>
-      <a href="developer.html">Developer guide</a>
-      <a href="api.html">API &amp; roles</a>
-      <a class="nav-gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    <nav class="topnav" aria-label="Main">
+      <a href="setup.html">Setup</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
     </nav>
   </div>
 </header>
 
-<main id="main">
-  <section class="hero">
-    <div class="container hero-grid">
-      <div>
-        <span class="eyebrow"><span class="eyebrow-dot"></span>One server file · one HTML file · no build step</span>
-        <h1>A self-service home for developers on your AI gateway</h1>
-        <p class="hero-lead">Developers sign in with SSO, create and rotate their own API keys, see their usage, and browse the approved models and MCP servers. Workspace managers also see every key and per-member usage, and create keys for members and services.</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="quickstart.html">Run it locally</a>
-          <a class="btn btn-secondary" href="admin.html">Deploy for your team</a>
-        </div>
-        <ul class="hero-facts">
-          <li><strong>No dependencies</strong> in the server</li>
-          <li><strong>No build step</strong> for the UI</li>
-          <li><strong>One binary</strong> to ship</li>
-          <li><strong>Stateless</strong> sessions</li>
-        </ul>
-      </div>
-
-      <figure style="margin:0">
-        <div class="preview-card" role="img" aria-label="Illustration of the Workspace Keys page for a workspace manager">
-          <div class="preview-chrome"><span class="preview-dots"><i></i><i></i><i></i></span>portal.example.com</div>
-          <div class="preview-body">
-            <div class="preview-sidebar">
-              <div class="preview-ws"><div class="preview-ws-name">Data Platform</div><span class="preview-ws-role">Workspace manager</span></div>
-              <div class="preview-group">Workspace</div>
-              <div class="preview-nav-item">Overview</div>
-              <div class="preview-nav-item">Members</div>
-              <div class="preview-nav-item active">Workspace Keys</div>
-              <div class="preview-nav-item">Catalog</div>
-              <div class="preview-group">My workspace</div>
-              <div class="preview-nav-item">Get Started</div>
-              <div class="preview-nav-item">My API Keys</div>
-            </div>
-            <div class="preview-main">
-              <div class="preview-title">Workspace Keys</div>
-              <div class="preview-stats">
-                <div class="preview-stat"><div class="preview-stat-label">Members</div><div class="preview-stat-val">2</div></div>
-                <div class="preview-stat"><div class="preview-stat-label">Active keys</div><div class="preview-stat-val">2</div></div>
-                <div class="preview-stat"><div class="preview-stat-label">Service keys</div><div class="preview-stat-val">1</div></div>
-              </div>
-              <div class="preview-table">
-                <div class="preview-table-hd"><span>Key · owner</span><span>Status</span></div>
-                <div class="preview-row"><div><div>pipeline-dev</div><div class="preview-row-key">Sarah Chen</div></div><span class="pill-tag">Active</span></div>
-                <div class="preview-row"><div><div>batch-backfill</div><div class="preview-row-key">Diane Kowalski</div></div><span class="pill-tag" style="background:var(--warning-soft);color:var(--warning)">Exhausted</span></div>
-                <div class="preview-row"><div><div>etl-service</div><div class="preview-row-key">Service key</div></div><span class="pill-tag svc">Service</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <figcaption class="preview-caption">Illustration built from the repo's mock data (<code>dev/mock-mgmt-plane.js</code>).</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div class="section-hd">
-        <h2>What developers get</h2>
-        <p>Every signed-in member of a workspace sees these pages. A member sees and changes only their own keys and usage.</p>
-      </div>
-      <div class="grid-4">
-        <div class="card"><div class="card-icon">1</div><h3>Get Started</h3><p>Generate a first API key, copy a ready-made <code>curl</code> call to the gateway, and confirm the first request shows up in usage.</p></div>
-        <div class="card"><div class="card-icon green">$</div><h3>My Overview</h3><p>Spend and requests for the last 30 days against the prior 30, with a daily chart and a count of active keys.</p></div>
-        <div class="card"><div class="card-icon amber">K</div><h3>My API Keys</h3><p>Create, rotate and delete keys. Each key can carry its own rate limit and a monthly budget with an alert threshold.</p></div>
-        <div class="card"><div class="card-icon blue">≡</div><h3>Catalog</h3><p>The models and MCP servers approved for the workspace, with model prices per million tokens.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-alt">
-    <div class="container">
-      <div class="section-hd">
-        <h2>What workspace managers get</h2>
-        <p>Users with the admin or manager role in a workspace get a workspace view on top of their own pages.</p>
-      </div>
-      <div class="grid-3">
-        <div class="card"><div class="card-icon blue">Σ</div><h3>Workspace overview</h3><p>Spend and requests across everyone in the workspace, not just their own.</p></div>
-        <div class="card"><div class="card-icon green">≡</div><h3>Members</h3><p>Requests and spend per member over 30 days. Traffic from service keys and other sources shows as one "Service and unattributed" row.</p></div>
-        <div class="card"><div class="card-icon">K</div><h3>Workspace Keys</h3><p>Every key in the workspace. Managers create keys for any member, create service keys for apps and pipelines, and rotate or delete any key.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div class="section-hd">
-        <h2>Built to be simple to run</h2>
-        <p>The portal is a thin layer over the gateway's management plane. It keeps very little of its own.</p>
-      </div>
-      <div class="grid-2">
-        <div class="card"><h3>One server file, one HTML file</h3><p><code>server.js</code> has no dependencies. <code>public/index.html</code> loads React and antd from a CDN, so the UI has no build step.</p></div>
-        <div class="card"><h3>One binary</h3><p><code>bun run build</code> compiles the server and the UI into one executable that needs no runtime on the host. A Docker image holds only that binary.</p></div>
-        <div class="card"><h3>The browser never holds the admin key</h3><p>The server holds one management-plane admin key and checks the user's role before each management-plane call.</p></div>
-        <div class="card"><h3>Stateless</h3><p>Sessions are signed cookies, so you can run more than one replica with no shared store.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-alt">
-    <div class="container">
-      <div class="section-hd">
-        <h2>Try it in a minute</h2>
-        <p>The dev server starts a mock management plane, so you need no gateway, IdP or keys to look around.</p>
-      </div>
-      <ol class="steps">
-        <li><h3 style="margin:0 0 6px;font-size:16px">Install Bun</h3><p style="margin:0;color:var(--text-muted);font-size:14px">Bun 1.4 or later, from <a href="https://bun.sh">bun.sh</a>.</p></li>
-        <li><h3 style="margin:0 0 6px;font-size:16px">Clone and run</h3><p style="margin:0;color:var(--text-muted);font-size:14px"><code>bun run dev</code> serves the portal at <code>http://localhost:3000</code>, signed in as a mock user.</p></li>
-        <li><h3 style="margin:0 0 6px;font-size:16px">Switch roles</h3><p style="margin:0;color:var(--text-muted);font-size:14px">The default mock user manages one workspace and is a member of another. Set <code>DEV_LOGIN_EMAIL</code> to sign in as a plain member.</p></li>
-      </ol>
-      <div class="codeblock" style="margin-top:28px">
-        <div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>git clone https://github.com/PaloAltoNetworks/ai-gateway-dev-portal.git
-cd ai-gateway-dev-portal
-bun run dev</code></pre>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div class="section-hd">
-        <h2>Documentation</h2>
-        <p>Everything here comes from the code and README in the repository.</p>
-      </div>
-      <div class="grid-3">
-        <a class="card card-link" href="quickstart.html"><div class="card-icon green">▶</div><h3>Quickstart</h3><p>Run the portal locally with mock data, sign in as a manager or a member, and run the tests.</p><span class="card-cta">Start here →</span></a>
-        <a class="card card-link" href="architecture.html"><div class="card-icon blue">◇</div><h3>Architecture</h3><p>How the browser, the portal server, your IdP and the management plane fit together.</p><span class="card-cta">How it works →</span></a>
-        <a class="card card-link" href="admin.html"><div class="card-icon">⚙</div><h3>Admin setup</h3><p>Deploy as a binary, a Docker image or from source. Configuration, SSO, admin key scopes.</p><span class="card-cta">Deploy it →</span></a>
-        <a class="card card-link" href="developer.html"><div class="card-icon amber">✎</div><h3>Developer guide</h3><p>For people using the portal: first key, first request, budgets, rotation and the catalog.</p><span class="card-cta">Use it →</span></a>
-        <a class="card card-link" href="api.html"><div class="card-icon blue">{ }</div><h3>API &amp; roles</h3><p>The portal's HTTP routes, who can call each one, and the rules the server enforces.</p><span class="card-cta">Reference →</span></a>
-        <a class="card card-link" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal"><div class="card-icon green">↗</div><h3>Source on GitHub</h3><p>Read <code>server.js</code> and <code>public/index.html</code>, open issues, and send changes.</p><span class="card-cta">Open the repo →</span></a>
-      </div>
-    </div>
-  </section>
+<main class="home">
+  <h1>AI Developer Portal</h1>
+  <p>Developers sign in with your SSO and see their AI Gateway workspaces, API keys, usage and models.</p>
+  <a class="btn btn-primary" href="setup.html">Set it up</a>
 </main>
-
-<footer class="footer">
-  <div class="footer-inner">
-    <span>AI Developer Portal · <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">PaloAltoNetworks/ai-gateway-dev-portal</a></span>
-    <nav class="footer-links" aria-label="Footer">
-      <a href="quickstart.html">Quickstart</a>
-      <a href="admin.html">Admin setup</a>
-      <a href="developer.html">Developer guide</a>
-      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
-    </nav>
-  </div>
-</footer>
 </body>
 </html>

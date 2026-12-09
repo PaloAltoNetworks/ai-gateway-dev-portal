@@ -5,6 +5,8 @@
 !package.json
 !server.js
 !public/index.html
+!public/admin.html
+!public/shared.jsx
 
 # Never send local secrets or OS clutter, even if they land inside public/.
 **/.env*

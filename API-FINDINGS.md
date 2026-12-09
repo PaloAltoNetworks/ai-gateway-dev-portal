@@ -1,0 +1,85 @@
+# Prisma AIRS management API: what works on a live tenant
+
+Tested live against one tenant and one test workspace, starting 2026-12-09. The caller is an SCM service account with `superuser` on that workspace's scope and `base` at the TSG root.
+
+Where this file and the published spec (PaloAltoNetworks/openapi) disagree, this file is what the API actually does.
+
+## Authentication
+
+- Token: `POST https://auth.apps.paloaltonetworks.com/oauth2/access_token` with basic auth `client_id:client_secret` and body `grant_type=client_credentials&scope=tsg_id:<TSG>`. Lasts 900 s.
+- The client ID is `<name>@<tsg>.iam.panserviceaccount.com`, so the TSG can be read from it.
+- The token's `access` claim maps each scope to roles, for example `{"prn:<tsg>::::<scope_name>": ["superuser"], "prn:<tsg>::::": ["base"]}`. **Roles are per workspace scope.** A service account with `superuser` only on another workspace gets `AUTHZ_DENIED` on everything here, and the Workspace Service lists 0 workspaces for it.
+- There are two kinds of 403, and they mean different things:
+  - `{"error":{"code":"AUTHZ_DENIED"}}` is **SCM's authorization layer**. The request never reached AI Gateway. It also comes back for routes that may not exist, so it hides whether a route exists.
+  - `{"success":false,"data":{"errorCode":"AB0x"}}` is **the AI Gateway backend** (AB01 = invalid request, AB03 = permission or validation, for example "Invalid user_id").
+
+## API keys: put the key type in the path
+
+The spec says `/api-keys`, `/api-keys/{id}` and `/api-keys/{id}/rotate`. With a workspace-scoped role, SCM refuses all of those (`AUTHZ_DENIED`). **The same operations work when the type (`service` or `user`) sits in the path:**
+
+| Operation | Works | Refused (AUTHZ_DENIED) |
+|---|---|---|
+| List | `GET /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `GET /api-keys`, `/v1/api-keys`, `/admin/v2/api-keys`, `/workspaces/{id}/api-keys` |
+| Create | `POST /ai_gw/v2/api-keys/{service\|user}?workspace_id=<uuid>` | `POST /api-keys/workspace/{type}` (Portkey path) |
+| Get | `GET /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>` | `GET /api-keys/{id}` |
+| Update | `PUT /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>`, returns `{}` | `PUT /api-keys/{id}` |
+| Rotate | `POST /ai_gw/v2/api-keys/{type}/{id}/rotate?workspace_id=<uuid>`, body `{"key_transition_period_ms":1800000}`, returns `{id, key, key_transition_expires_at}` | `POST /api-keys/{id}/rotate` |
+| Delete | `DELETE /ai_gw/v2/api-keys/{type}/{id}?workspace_id=<uuid>`, returns `{}` | `DELETE /api-keys/{id}` |
+
+Other facts about keys:
+
+- **Keys are masked on list and get** (`"key":"nI*****6RZ"`). The full key (28 characters) is returned only by create and rotate.
+- A key on list or get has these fields: `id, key (masked), name, description, type (workspace-service|workspace-user), organisation_id, workspace_id, user_id, status, created_at, last_updated_at, creation_mode (api), rate_limits, usage_limits, reset_usage, expires_at, last_reset_at, last_rotated_at, alert_emails, expiry_enforced, allow_config_override, api_key_defaults_id, created_by (the caller's SCM sub), last_updated_by, scopes, defaults {metadata, config_id}, object`.
+- **A user key's `user_id` is an SCM identity ID, not a gateway member ID.** `POST /api-keys/user` with `user_id` set to the service account's own token `sub` returned 200 and a real `workspace-user` key, even though the workspace's `users[]` is empty. A random UUID or an email gives AB03 ("Invalid user_id"); no `user_id` gives AB01. So the backend checks the ID against the tenant's SCM identities.
+- **`scopes` is required** on user keys: without it, AB01 "Validation failed … param: scopes". The portal sends `["completions.write"]`.
+- **The full user-key lifecycle works live**: create, get, rotate (`key_transition_expires_at` 30 minutes out) and delete on `/api-keys/user[/{id}[/rotate]]`. Verified on the test workspace on 2026-12-09; the probe key was deleted.
+- **`?user_id=` on `GET /api-keys/user` is ignored**: it returns every user key in the workspace. Filtering to a person's own keys has to happen in the portal, which it does.
+- The organisation ID for this tenant is `<org-uuid>` (from a key's `organisation_id`).
+
+## Policies
+
+- `POST/GET/DELETE /ai_gw/v2/policies/usage-limits[/{id}]?workspace_id=<uuid>` and `/policies/rate-limits` work.
+- `conditions: [{key: "metadata._user", value: "*"}]` with `group_by: [{key: "metadata._user"}]` is accepted.
+- `GET /policies/usage-limits/{id}?include_usage=true` and `/entities` work.
+
+## Analytics and logs
+
+- `/ai_gw/v2/analytics/*` returns **404 `Cannot GET`**: the route doesn't exist at that path. `/ai_gw/analytics`, `/ai_gw/v1/analytics` and `/ai_gw/admin/v2/analytics` return `AUTHZ_DENIED`.
+- **`GET /ai_gw/v2/logs?workspace_id=<uuid>&timeOfGenerationMin=<iso>&timeOfGenerationMax=<iso>` works.** It is not in the spec, and its parameters are **camelCase**. It returns `{"success":true,"data":{"records":[],"total":0,"isQuotaExceeded":false,"capturedTotal":0}}`. `GET /v2/logs/{generationId}` is the detail route: any segment after `/logs/` is read as a generation ID.
+- `GET /ai_gw/v2/logs/exports?workspace_id=` works (lists exports).
+
+## Workspaces
+
+- **`GET /ai_gw/v2/workspaces/{id}?workspace_id=<same id>` works and is the most useful call here.** It returns `slug`, `organisation_id`, `scope_name`, `users[]` (the gateway's workspace members), `security_settings`, `data_plane_security_settings`, and **`settings`**, the admin's user-key self-service controls:
+  `{"user_api_key_count":3,"user_api_key_rotation_period":30,"user_api_key_ttl":0,"user_api_key_max_ttl":0,"user_key_metadata":1,"user_key_metadata_override":1,"user_api_key_auto_create":false,"debug_log":0}`.
+- `GET /ai_gw/v2/workspaces?workspace_id=<id>` lists the workspace with its slug. Without `workspace_id` it returns AB03.
+- On the test workspace, `users` is `[]` even after users were added in SCM, and it stays empty after a user key exists. **SCM role assignments are not AI Gateway workspace members, and neither are key holders.**
+
+- The Workspace Service, `GET https://api.sase.paloaltonetworks.com/airs/workspace/v1/workspaces[/{id}]`, also works. Records have no slug: the fields are `id, name, scope_name, description, is_default, status, tsg_id, created_at, updated_at, created_by`.
+- `exact_name=` worked once the role was in place.
+
+## Catalog
+
+- These return 200 with `?workspace_id=`: `/ai_gw/v2/providers`, `/v2/providers/models`, `/v2/mcp-servers`, `/v2/mcp-integrations`, `/v2/configs`, `/v2/guardrails`, `/v2/policies/access`, and **`/ai_gw/v2/integrations`** (the control plane serves integrations as well).
+- `/ai_gw/admin/v2/integrations`, `/v2/models` and `/v2/feedback` return `AUTHZ_DENIED` with a workspace-scoped role.
+- The test workspace has no integrations, providers or MCP servers yet, so it cannot serve inference.
+- The test tenant's gateway host is internal (VPN only).
+
+## Identity
+
+- Every user and member path tried returns `AUTHZ_DENIED`: `/admin/users`, `/admin/workspaces/{id}/users`, `/users`, `/workspaces/{id}/users|members`, the same on the admin plane and the Workspace Service, and `/iam/v1/access_policies|service_accounts|sso_users`.
+- Retried 2026-12-09 with `?workspace_id=`, plus `/v2/users/me`, `/v2/me`, `/v2/groups`, `/v2/teams`, `/v2/invites`, `/v2/audit-logs` and `/v1/*` variants: all `AUTHZ_DENIED`. IAM on its current host `https://api.strata.paloaltonetworks.com/iam/v1/access_policies|sso_users|users`: also `AUTHZ_DENIED`, because the service account holds only `base` on the tenant root.
+- **There is no API this service account can call that turns an email into an SCM user ID.** Ways to get one:
+  1. The workspace's `users[]`, when the gateway populates it. The portal reads it first.
+  2. **`USER_DIRECTORY`** (portal config): an admin-maintained `{email: SCM user ID}` map. The portal's admin Members page lists any user key whose owner it can't name, with the SCM user ID to copy into the map. A key an admin makes for a person in SCM therefore reveals that person's ID.
+  3. Not tried: `GET /mcp-servers/{id}/user-access?search=` is documented to return `user_id, first_name, last_name` for users, which would make it a directory. It needs an MCP server in the workspace, and an MCP integration's URL must be on the organisation's allowed hosts (`AB01 … not in your organisation's allowed hosts` for example.com). Not pursued further.
+  4. IAM read access on the tenant root (`GET /iam/v1/access_policies` lists principals by email). It needs a tenant-level role for the portal's service account, which only an admin can grant.
+
+## How to tell whether a route exists
+
+SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` means not allowed, or not there. A backend `AB0x`, a 200, or Express's `Cannot GET` means the route reached AI Gateway. `dev/probe-live.js` and a GET sweep against this rule found the routes above.
+
+## Log
+
+- 2026-12-09: the first probe ran with the role on the wrong workspace, so everything was refused. With the role on the test workspace: key create (service) worked, but list, get and delete were refused. Then the `{type}` path variants were found.
+- 2026-12-09 (later): user keys bind to SCM identity IDs. A key bound to the service account's own `sub` was created, rotated and deleted. `scopes` is required. `?user_id=` is ignored. The workspace's `users[]` stays empty. Added `USER_DIRECTORY` to the portal, and unmapped key holders now show on Members.
