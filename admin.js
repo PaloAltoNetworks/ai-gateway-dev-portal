@@ -180,7 +180,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         }, 10);
         j = await r.json().catch(() => ({}));
       } catch { r = null; }
-      if (j.error === 'invalid_client') fail('Your SSO provider did not accept this client ID and secret.');
+      // RFC 6749 says invalid_client. Keycloak answers a wrong secret with unauthorized_client and the
+      // description "Invalid client or Invalid client credentials" (seen live with Keycloak 26), and a right
+      // one with unauthorized_client "Client not enabled to retrieve service account"; so read both fields.
+      const wrong = j.error === 'invalid_client'
+        || /invalid client|client credentials|client authentication failed|invalid_client|client secret/i.test(String(j.error_description || ''));
+      if (wrong) fail('Your SSO provider did not accept this client ID and secret.');
       if (r && (r.ok || ['unauthorized_client', 'invalid_scope'].includes(j.error))) credentials = 'accepted';
     }
     const next = draft();

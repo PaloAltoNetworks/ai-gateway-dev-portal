@@ -225,9 +225,10 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
 // A stand-in OIDC identity provider, for the admin console's setup check and for trying the developer
 // portal locally. Discovery, an authorize endpoint that signs everyone in as `email` at once, and a
 // token endpoint. A web app's client_credentials request is answered the way real IdPs do: invalid_client
-// for a wrong ID or secret, unauthorized_client for the right ones. ID tokens are unsigned, which the
+// for a wrong ID or secret, unauthorized_client for the right ones. `style: 'keycloak'` answers both with
+// unauthorized_client and tells them apart only in error_description, as Keycloak 26 does. ID tokens are unsigned, which the
 // portal accepts because it reads them straight from the token endpoint (OIDC Core 3.1.3.7).
-export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [] } = {}) {
+export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [], style = 'rfc' } = {}) {
   const state = { tokenRequests: 0, email, groups };
   let issuer;
   const server = http.createServer((req, res) => {
@@ -252,8 +253,13 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
         state.tokenRequests++;
         const form = new URLSearchParams(raw);
         const [id, secret] = Buffer.from((req.headers.authorization || '').replace(/^Basic /, ''), 'base64').toString().split(':').map(decodeURIComponent);
-        if (id !== clientId || secret !== clientSecret) return send(401, { error: 'invalid_client' });
-        if (form.get('grant_type') !== 'authorization_code') return send(400, { error: 'unauthorized_client' });
+        const kc = style === 'keycloak';
+        if (id !== clientId || secret !== clientSecret) {
+          return send(401, kc ? { error: 'unauthorized_client', error_description: 'Invalid client or Invalid client credentials' } : { error: 'invalid_client' });
+        }
+        if (form.get('grant_type') !== 'authorization_code') {
+          return send(400, kc ? { error: 'unauthorized_client', error_description: 'Client not enabled to retrieve service account' } : { error: 'unauthorized_client' });
+        }
         let nonce;
         try { ({ nonce } = JSON.parse(Buffer.from(form.get('code') || '', 'base64url'))); } catch { return send(400, { error: 'invalid_grant' }); }
         const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');

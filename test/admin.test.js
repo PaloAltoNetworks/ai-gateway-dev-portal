@@ -292,6 +292,18 @@ test('sign-in: the portal address must be an origin, the issuer must match disco
   assert.match(r.body.error, /HTTP 403/);
 });
 
+test('sign-in: a Keycloak-style provider, which says unauthorized_client for a wrong secret too, is read by its description', async () => {
+  const kc = await startStubIdp({ style: 'keycloak' });
+  try {
+    const c = await startConsole({});
+    const at = over => SSO({ issuer: kc.issuer, clientId: kc.clientId, clientSecret: kc.clientSecret, ...over });
+    let r = await api('POST', '/api/setup/sso', at({ clientSecret: 'wrong' }), {}, c.base);
+    assert.deepEqual([r.status, r.body.error], [400, 'Your SSO provider did not accept this client ID and secret.']);
+    r = await api('POST', '/api/setup/sso', at(), {}, c.base);
+    assert.deepEqual([r.status, r.body.credentials], [200, 'accepted']);
+  } finally { await kc.close(); }
+});
+
 test('sign-in: credentials the provider will not confirm are a note, not a failure', async () => {
   let iss;
   const odd = http.createServer((req, res) => {
