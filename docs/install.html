@@ -38,6 +38,7 @@
         <li><a href="#service-account">Service account</a></li>
         <li><a href="#gateway">Gateway</a></li>
         <li><a href="#sso">Sign-in</a></li>
+        <li><a href="#keycloak">Keycloak</a></li>
         <li><a href="#access">Workspace access</a></li>
         <li><a href="#people">People</a></li>
         <li><a href="#update">Update</a></li>
@@ -96,7 +97,7 @@
 <h3>Before you start</h3>
 <div class="table"><table>
   <tr><th>You need</th><th>For</th></tr>
-  <tr><td>A Strata Cloud Manager service account with a role on each AI Gateway workspace to show</td><td><a href="#service-account">Service account</a></td></tr>
+  <tr><td>A Strata Cloud Manager service account with the Superuser role, scoped to each AI Gateway workspace to show</td><td><a href="#service-account">Service account</a></td></tr>
   <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
   <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
   <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
@@ -107,19 +108,21 @@
 <h2 id="service-account">Service account</h2>
 <p>The user portal reads AI Gateway through one Strata Cloud Manager service account.</p>
 <ol>
-  <li>In Strata Cloud Manager, open <strong>System Settings &gt; Identity &amp; Access &gt; Add Identity</strong> and choose <strong>Service Account</strong>.</li>
+  <li>Open <a href="https://stratacloudmanager.paloaltonetworks.com/settings/iam/access" target="_blank" rel="noopener">Identity &amp; Access</a> in Strata Cloud Manager and click <strong>Add Identity</strong>.</li>
+  <li>Choose <strong>Service Account</strong> as the identity type and give it a name.</li>
   <li>Copy the client ID and secret. The TSG ID is the number in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</li>
-  <li>Give the account a role on each workspace the portal should show.</li>
-  <li>Enter the three values and click <strong>Check</strong>, then <strong>Continue</strong>. When you edit this step later, leave the secret empty to keep the saved one.</li>
+  <li>On the next screen, set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>Superuser</strong>. In <strong>Scopes</strong>, select every workspace the portal should show. Then save.</li>
+  <li>Enter the three values in the console and click <strong>Check</strong>, then <strong>Continue</strong>. When you edit this step later, leave the secret empty to keep the saved one.</li>
 </ol>
+<p>Strata Cloud Manager shows the client ID and secret before the role and scopes are saved. If you leave at that point, the account exists but can read nothing, and the check fails until you finish step 4.</p>
 <p>Check that every workspace you expect is listed.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
   <tr><td>"Strata Cloud Manager did not accept this client ID and secret."</td><td>Copy both again, without spaces at either end. If the secret was reset, use the new one.</td></tr>
   <tr><td>"Strata Cloud Manager refused the TSG ID. ..."</td><td>Use the digits between <code>@</code> and <code>.iam.panserviceaccount.com</code> in the client ID.</td></tr>
   <tr><td>"Could not reach Strata Cloud Manager: ..."</td><td>Check your network, VPN or proxy. The console must reach <code>auth.apps.paloaltonetworks.com</code> and <code>api.sase.paloaltonetworks.com</code>.</td></tr>
-  <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check the account's roles in Strata Cloud Manager.</td></tr>
-  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Give it a role on each workspace, then check again.</td></tr>
+  <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has the Superuser role on All Apps &amp; Services. See step 4.</td></tr>
+  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Add each workspace to the account's scopes, then check again. See step 4.</td></tr>
 </table></div>
 
 <h2 id="gateway">Gateway</h2>
@@ -157,6 +160,71 @@
   <tr><td>"Your SSO provider did not accept this client ID and secret."</td><td>Copy both again. Check that the secret has not expired.</td></tr>
 </table></div>
 <p>If you change the address later, update the redirect URI in your identity provider too.</p>
+
+<h2 id="keycloak">Sign-in with Keycloak</h2>
+<p><a href="https://www.keycloak.org" target="_blank" rel="noopener">Keycloak</a> is an open source identity provider. Use it to try sign-in end to end on your machine, or as your production provider. These steps were tested with Keycloak 26.</p>
+
+<h3>Start Keycloak</h3>
+<p>You need Docker. This runs Keycloak on your machine only, with an admin account for its console:</p>
+<pre><code>docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  quay.io/keycloak/keycloak:26.0.7 start-dev</code></pre>
+<p>Open <code>http://localhost:8080</code> and sign in as <code>admin</code> with password <code>admin</code>.</p>
+
+<h3>Create the realm and the app</h3>
+<ol>
+  <li>Open the realm menu at the top left, click <strong>Create realm</strong>, name it <code>aiup</code>, and click <strong>Create</strong>.</li>
+  <li>Open <strong>Clients</strong> and click <strong>Create client</strong>. Keep <strong>OpenID Connect</strong>, set <strong>Client ID</strong> to <code>ai-user-portal</code>, and click <strong>Next</strong>.</li>
+  <li>Turn on <strong>Client authentication</strong>. Under <strong>Authentication flow</strong>, keep only <strong>Standard flow</strong>. Click <strong>Next</strong>.</li>
+  <li>In <strong>Valid redirect URIs</strong>, enter <code>http://localhost:3000/auth/callback</code>, plus your portal address followed by <code>/auth/callback</code> if it has one. Click <strong>Save</strong>.</li>
+  <li>On the client's <strong>Advanced</strong> tab, set <strong>Proof Key for Code Exchange Code Challenge Method</strong> to <code>S256</code> and save.</li>
+  <li>On the <strong>Credentials</strong> tab, copy the <strong>Client secret</strong>.</li>
+</ol>
+
+<h3>Send groups in the ID token</h3>
+<ol>
+  <li>On the client's <strong>Client scopes</strong> tab, open <code>ai-user-portal-dedicated</code>.</li>
+  <li>Click <strong>Configure a new mapper</strong> and choose <strong>Group Membership</strong>.</li>
+  <li>Set <strong>Name</strong> and <strong>Token Claim Name</strong> to <code>groups</code>. Turn off <strong>Full group path</strong>, so the claim says <code>ml-team</code> and not <code>/ml-team</code>. Keep <strong>Add to ID token</strong> on. Click <strong>Save</strong>.</li>
+</ol>
+
+<h3>Add groups and people</h3>
+<ol>
+  <li>Open <strong>Groups</strong>, click <strong>Create group</strong>, and name it, for example <code>ml-team</code>.</li>
+  <li>Open <strong>Users</strong> and click <strong>Add user</strong>. Enter a username, email, first and last name. Turn on <strong>Email verified</strong>: the portal refuses unverified emails. Under <strong>Join groups</strong>, pick <code>ml-team</code>. Click <strong>Create</strong>.</li>
+  <li>On the user's <strong>Credentials</strong> tab, click <strong>Set password</strong>, turn off <strong>Temporary</strong>, and save.</li>
+</ol>
+
+<h3>Enter it in the console</h3>
+<div class="table"><table>
+  <tr><th>Field</th><th>Value</th></tr>
+  <tr><td>Portal address</td><td><code>http://localhost:3000</code> to try it on your machine</td></tr>
+  <tr><td>Issuer URL</td><td><code>http://localhost:8080/realms/aiup</code></td></tr>
+  <tr><td>Client ID</td><td><code>ai-user-portal</code></td></tr>
+  <tr><td>Client secret</td><td>The secret from the <strong>Credentials</strong> tab</td></tr>
+  <tr><td>Groups claim</td><td><code>groups</code></td></tr>
+</table></div>
+<p>The check should say the credentials were accepted. In <a href="#access">Workspace access</a>, choose <strong>Groups per workspace</strong> and type <code>ml-team</code> for a workspace. Finish setup, then in <strong>Deploy</strong> use <a href="deploy.html#try-locally">Try it on this machine</a> and sign in as the user you made.</p>
+
+<h3>Or import a ready realm</h3>
+<p>The repository has a ready realm for local testing, with the app, the mapper, two groups and four people. Its secret and passwords are public, so use it on your machine only.</p>
+<pre><code>curl -fsSLO https://raw.githubusercontent.com/PaloAltoNetworks/ai-gateway-dev-portal/main/dev/keycloak/aiup-realm.json
+docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  -v "$PWD/aiup-realm.json:/opt/keycloak/data/import/aiup-realm.json:ro" \
+  quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm</code></pre>
+<p>Use client ID <code>ai-user-portal</code> and secret <code>dev-only-keycloak-secret</code>. People: <code>ana</code> (in <code>ml-team</code>), <code>ben</code> (in <code>platform</code>), <code>cara</code> (no groups) and <code>dan</code> (unverified email, so refused). Each password is the name followed by <code>-password</code>, for example <code>ana-password</code>.</p>
+
+<h3>In production</h3>
+<p>Run Keycloak with <code>start</code> instead of <code>start-dev</code>, behind HTTPS on its own hostname, with a database. The issuer becomes <code>https://&lt;keycloak host&gt;/realms/&lt;realm&gt;</code>, and the portal address must be HTTPS. See <a href="https://www.keycloak.org/server/configuration-production" target="_blank" rel="noopener">Configuring Keycloak for production</a>.</p>
+
+<div class="table"><table>
+  <tr><th>You see</th><th>Fix</th></tr>
+  <tr><td>Keycloak says "Invalid parameter: redirect_uri"</td><td>Add the exact redirect URI to <strong>Valid redirect URIs</strong>, including the port.</td></tr>
+  <tr><td>"No workspace yet" after sign-in</td><td>Check the Group Membership mapper: claim name <code>groups</code>, <strong>Full group path</strong> off, <strong>Add to ID token</strong> on. Check the user is in the group.</td></tr>
+  <tr><td>"Your SSO email address is not verified"</td><td>Turn on <strong>Email verified</strong> for the user.</td></tr>
+  <tr><td>"Your SSO provider did not accept this client ID and secret."</td><td>Copy the secret again from the <strong>Credentials</strong> tab. <strong>Client authentication</strong> must be on.</td></tr>
+</table></div>
 
 <h2 id="access">Workspace access</h2>
 <p>Choose who sees which workspace.</p>
