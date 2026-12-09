@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup · AI Developer Portal</title>
+<meta name="description" content="Set up the AI Developer Portal: service account, SSO, configuration and deployment.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
+    <nav class="topnav" aria-label="Main">
+      <a href="setup.html" aria-current="page">Setup</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Setup</h1>
+  <p class="lead">Developers use the portal at <code>/</code>. Admins use <code>/admin</code>. Both are read-only for now.</p>
+
+  <h2 id="service-account">1. Create a service account</h2>
+  <p>In Strata Cloud Manager, go to <strong>System Settings &gt; Identity &amp; Access &gt; Add Identity</strong> and choose <strong>Service Account</strong>. Copy the client ID and secret. The TSG ID is in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</p>
+  <p>Give it a role on <strong>each workspace</strong> the portal should serve. A workspace it has no role on is invisible to the portal. <code>superuser</code> on the workspace works; a narrower role has not been tested.</p>
+  <div class="codeblock"><div class="codeblock-hd"><span>Check it</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>curl -s -u "$SCM_CLIENT_ID:$SCM_CLIENT_SECRET" \
+  -d "grant_type=client_credentials&amp;scope=tsg_id:$SCM_TSG_ID" \
+  https://auth.apps.paloaltonetworks.com/oauth2/access_token</code></pre></div>
+
+  <h2 id="sso">2. Create an SSO app</h2>
+  <p>In your IdP, create an OIDC app (authorization code flow) with the redirect URI <code>&lt;PUBLIC_URL&gt;/auth/callback</code>. The ID token must carry the user's email and their groups (claim <code>groups</code>, or set <code>OIDC_GROUPS_CLAIM</code>).</p>
+
+  <h2 id="configure">3. Configure</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Variable</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td><code>SCM_CLIENT_ID</code>, <code>SCM_CLIENT_SECRET</code>, <code>SCM_TSG_ID</code></td><td>From step 1</td></tr>
+      <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>From step 2</td></tr>
+      <tr><td><code>PUBLIC_URL</code></td><td>The portal's HTTPS address</td></tr>
+      <tr><td><code>GATEWAY_URL</code></td><td>The gateway URL developers call</td></tr>
+      <tr><td><code>SESSION_SECRET</code></td><td>32+ characters: <code>openssl rand -base64 48</code></td></tr>
+      <tr><td><code>WORKSPACE_GROUPS</code></td><td>Which IdP groups see which workspace: <code>{"Data Platform":["data-team"],"Sandbox":["*"]}</code>. Unset: everyone sees every workspace</td></tr>
+      <tr><td><code>ADMIN_GROUPS</code></td><td>IdP groups that may open <code>/admin</code>, comma-separated. Unset: nobody</td></tr>
+      <tr><td><code>USER_DIRECTORY</code></td><td>Optional. <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>, see <a href="#keys">Keys</a></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="run">4. Run</h2>
+  <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>docker build -t ai-developer-portal .
+docker run -p 3000:3000 --env-file .env ai-developer-portal</code></pre></div>
+  <p>Put it behind HTTPS at <code>PUBLIC_URL</code>. Health check: <code>GET /healthz</code>. Replicas need the same <code>SESSION_SECRET</code>.</p>
+
+  <h2 id="keys">Keys</h2>
+  <p>A person sees their own keys once the portal knows their SCM user ID. It looks for their email in the workspace's AI Gateway members, then in <code>USER_DIRECTORY</code>. In <code>/admin</code>, <strong>Members</strong> lists anyone holding a key the portal can't match, with the ID to add. Create keys in Strata Cloud Manager for now.</p>
+
+  <h2 id="troubleshooting">Troubleshooting</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>You see</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td>Container exits at start</td><td><code>docker logs</code> names the missing variable</td></tr>
+      <tr><td>"The management plane is unavailable"</td><td>Wrong client ID or secret, or no role on that workspace. The log has the failing call</td></tr>
+      <tr><td>"No workspace yet"</td><td>The person's groups match nothing in <code>WORKSPACE_GROUPS</code>, or the ID token has no groups</td></tr>
+      <tr><td>"You are not a portal admin"</td><td>Not in <code>ADMIN_GROUPS</code>. Groups update at next sign-in</td></tr>
+      <tr><td>"We can't show your keys in this workspace yet"</td><td>Add the person to <code>USER_DIRECTORY</code> and restart</td></tr>
+      <tr><td>"Login expired"</td><td><code>PUBLIC_URL</code> doesn't match the address in the browser</td></tr>
+    </tbody>
+  </table></div>
+</main>
+</body>
+</html>

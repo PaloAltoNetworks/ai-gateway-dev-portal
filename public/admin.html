@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin · AI Developer Portal</title>
+
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css">
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js"></script>
+<style>
+  body { margin:0; background:#FAFAFA; }
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb { background:#D9D9D9; border-radius:4px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  /* Card headers with an action button wrap instead of squeezing the title. */
+  .dp-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .dp-card > .ant-card-head { min-height: 56px; }
+  .dp-card > .ant-card-head .ant-card-head-title { white-space: normal; flex: 1 1 auto; }
+  .dp-card > .ant-card-head .ant-card-extra { margin-inline-start: auto; }
+  @media (max-width: 767px) { .dp-card > .ant-card-head { padding: 0 16px; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- The admin portal. No build step: server.js inlines public/shared.jsx at the marker below. -->
+<script type="text/babel">
+/* @shared */
+
+/* Admin portal: only people in ADMIN_GROUPS reach this page (server.js checks before serving it).
+   Read-only for now: workspace usage, every key, and who holds them. */
+
+const AdminBadge = () => <Tag color="purple" style={{ marginInlineEnd: 0, flex: 'none' }}>Admin</Tag>;
+
+/* ── Overview (workspace-wide) ──────────────────────────────────────────── */
+const OverviewPage = ({ ws }) => {
+  const overview = useApi(`/api/admin/w/${ws.id}/overview`);
+  const keys = useApi(`/api/admin/w/${ws.id}/keys`);
+  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '—';
+  const mobile = useIsMobile();
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader icon={<icons.DashboardOutlined />} title="Overview" description={`Requests and cost across everyone in ${ws.name}, last 30 days.`} />
+      <Loaded state={overview}>{o => (
+        <Flex vertical gap={16}>
+          {o.partial && <Alert type="info" showIcon message={`Spend is from the most recent requests in the workspace's logs (${fmtNum(o.totalInWorkspace)} requests in the last 30 days).`} />}
+          <Row gutter={[16, 16]}>
+            <Col xs={24} md={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
+              icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success} /></Col>
+            <Col xs={24} md={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
+              icon={<icons.SwapOutlined />} iconBg={DP.infoSoft} iconColor={DP.info} /></Col>
+            <Col xs={24} md={8}><StatTile label="Active keys" value={activeKeys} sub="user and service"
+              icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary} /></Col>
+          </Row>
+          <SectionCard title="Requests & cost, last 30 days">
+            <div style={{ padding: mobile ? '16px 12px' : 20 }}>
+              {o.series.length ? <CostChart data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
+                : <Empty description="No requests in the last 30 days" />}
+            </div>
+          </SectionCard>
+        </Flex>
+      )}</Loaded>
+    </Flex>
+  );
+};
+
+/* ── API Keys (every key in the workspace) ──────────────────────────────── */
+const ApiKeysPage = ({ ws }) => {
+  const keys = useApi(`/api/admin/w/${ws.id}/keys`);
+  const dim = t => <Text style={{ color: DP.textDim }}>{t}</Text>;
+  const columns = [
+    { title: 'Name', dataIndex: 'name', render: (v, r) => (
+        <Flex vertical gap={4}><Text strong>{v}</Text>
+          <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textDim }}>{r.key}</Text></Flex>) },
+    { title: 'Owner', dataIndex: 'owner', render: (v, r) =>
+        r.type === 'service' ? <Tag color="purple">Service</Tag> : <Text>{v || r.user_id}</Text> },
+    { title: 'Environment', dataIndex: 'env', render: v => v || dim('—') },
+    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Workspace default') },
+    { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
+        !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
+    { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
+    { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : '—' },
+    { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
+  ];
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader icon={<icons.KeyOutlined />} title="API Keys" description={`Every key in ${ws.name}, user and service.`} />
+      <SectionCard title="All keys">
+        <Loaded state={keys}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
+          emptyText={<Empty description="No keys in this workspace" />} />}</Loaded>
+      </SectionCard>
+    </Flex>
+  );
+};
+
+/* ── Members ────────────────────────────────────────────────────────────── */
+const MembersPage = ({ ws }) => {
+  const members = useApi(`/api/admin/w/${ws.id}/members`);
+  const columns = [
+    { title: 'Member', dataIndex: 'name', render: (v, r) => {
+        const a = avatarFor(v || '?');
+        return <Flex align="center" gap={8}>
+          <Avatar size={26} style={{ background: r.email ? a.bg : DP.headerBg, color: r.email ? a.color : DP.textDim, fontWeight: 700, fontSize: 12 }}>
+            {r.email ? initials(v) : <icons.ApiOutlined />}</Avatar>
+          <Flex vertical><Text strong>{v}</Text>
+            {r.email && r.email !== v && <Text style={{ fontSize: 11.5, color: DP.textDim }}>{r.email}</Text>}</Flex></Flex>;
+      } },
+    { title: 'Gateway role', dataIndex: 'role', render: v => v ? <Tag>{v[0].toUpperCase() + v.slice(1)}</Tag> : null },
+    { title: 'Known from', dataIndex: 'source', render: v => v === 'unmapped'
+        ? <Tooltip title="Holds a user key, but the portal has no email for this SCM user ID. Add it to USER_DIRECTORY."><Tag color="orange">Not mapped</Tag></Tooltip>
+        : <Tag>{v === 'directory' ? 'Portal directory' : 'AI Gateway'}</Tag> },
+    { title: 'API keys', dataIndex: 'keys', render: fmtNum, sorter: (a, b) => a.keys - b.keys, defaultSortOrder: 'descend' },
+  ];
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader icon={<icons.TeamOutlined />} title="Members"
+        description={`The AI Gateway members of ${ws.name}, and anyone else who holds a user key here.`} />
+      <SectionCard title={`Members of ${ws.name}`}>
+        <Loaded state={members}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
+          emptyText={<Empty description="No members or key holders in this workspace yet" />} />}</Loaded>
+      </SectionCard>
+    </Flex>
+  );
+};
+
+/* ── App ────────────────────────────────────────────────────────────────── */
+const NAV = [
+  { key: 'overview', label: 'Overview', icon: <icons.DashboardOutlined /> },
+  { key: 'keys', label: 'API Keys', icon: <icons.KeyOutlined /> },
+  { key: 'members', label: 'Members', icon: <icons.TeamOutlined /> },
+];
+const PAGES = { overview: OverviewPage, keys: ApiKeysPage, members: MembersPage };
+
+const ConsoleLink = ({ config }) => config.adminConsoleUrl ? (
+  <Button block href={config.adminConsoleUrl} target="_blank" icon={<icons.ExportOutlined />}>{config.adminConsoleName}</Button>
+) : null;
+
+function App() {
+  const { me, error, reload } = useMe('/api/admin/me');
+  const [ws, chooseWorkspace] = useWorkspace('admin-workspace', me?.workspaces);
+  const [active, setActive] = useState('overview');
+  useEffect(() => { if (me?.config) document.title = `Admin · ${me.config.portalName}`; }, [me]);
+
+  let body;
+  if (error) body = <LoadError message={error} onRetry={reload} />;
+  else if (me === undefined) body = <Centered><Spin size="large" /></Centered>;
+  else if (!me) body = <LoginScreen portalName="Admin portal" title="Sign in to the admin portal" loginHref="/auth/login?next=/admin" />;
+  else if (!ws) body = <Centered><Result status="404" title="No workspaces"
+    subTitle="The portal's service account cannot reach any workspace. Give it a role on each workspace in Strata Cloud Manager." /></Centered>;
+  else {
+    const Page = PAGES[active] || OverviewPage;
+    body = (
+      <Shell me={me} ws={ws} nav={NAV} badge={<AdminBadge />} footer={<ConsoleLink config={me.config} />}
+        active={active} onNavSelect={setActive} onWorkspaceChange={id => { chooseWorkspace(id); }}>
+        <Page key={`${ws.id}:${active}`} ws={ws} me={me} />
+      </Shell>
+    );
+  }
+  return <ConfigProvider theme={LIGHT_THEME}><AntApp>{body}</AntApp></ConfigProvider>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body></html>

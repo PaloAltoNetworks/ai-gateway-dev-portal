@@ -1,36 +1,44 @@
-// In-memory stand-in for the management plane, for local dev and tests.
-// It implements only the endpoints that server.js calls, with the spec's response shapes.
+// In-memory stand-in for the Prisma AIRS management APIs, for local dev and tests. It copies what
+// the live API does (see API-FINDINGS.md), including what it refuses:
+//   POST /oauth2/access_token      SCM auth service (client_credentials, scope tsg_id:<id>)
+//   /ai_gw/v2/...                  control plane; API keys only with the type in the path
+//   /airs/workspace/v1/...         Workspace Service
+// Every API call needs `Authorization: Bearer <token>` with a token this mock issued. Routes SCM's
+// authorization layer refuses on the live tenant answer 403 {"error":{"code":"AUTHZ_DENIED"}} here too.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
 const DAY = 86_400_000;
 
-function seed() {
+function seed(orgId) {
   const now = new Date().toISOString();
-  const key = (id, name, ws, user_id, extra = {}) => ({
+  const key = (id, name, ws, user_id, user, extra = {}) => ({
     id, name, key: `sk-${id.slice(0, 2)}*******${id.slice(-2)}`, type: user_id ? 'workspace-user' : 'workspace-service',
-    workspace_id: ws, user_id, status: 'active', created_at: now, rate_limits: [{ type: 'requests', unit: 'rpm', value: 60 }],
-    defaults: { metadata: { environment: 'Development' } }, ...extra,
+    organisation_id: orgId, workspace_id: ws, user_id, status: 'active', created_at: now, creation_mode: 'api',
+    rate_limits: [{ type: 'requests', unit: 'rpm', value: 60 }], expires_at: null, last_rotated_at: null,
+    defaults: { metadata: { environment: 'Development', ...(user && { _user: user }) }, config_id: null }, ...extra,
   });
-  const budget = (credit_limit, alert_threshold) => ({ type: 'cost', credit_limit, alert_threshold, periodic_reset: 'monthly' });
+  const budget = credit_limit => ({ type: 'cost', credit_limit, periodic_reset: 'monthly' });
+  const member = (id, email, first_name, last_name, role = 'member') => ({ object: 'workspace-user', id, email, first_name, last_name, role, status: 'active' });
   return {
-    users: [
-      { id: 'u-sarah', email: 'sarah.chen@example.com', first_name: 'Sarah', last_name: 'Chen', workspace_ids: ['ws-quant', 'ws-data'] },
-      { id: 'u-diane', email: 'diane.kowalski@example.com', first_name: 'Diane', last_name: 'Kowalski', workspace_ids: ['ws-data'] },
-      { id: 'u-marco', email: 'marco.ruiz@example.com', first_name: 'Marco', last_name: 'Ruiz', workspace_ids: ['ws-quant'] },
-    ],
     workspaces: [
-      { id: 'ws-quant', slug: 'quant-research', name: 'Quant Research' },
-      { id: 'ws-data', slug: 'data-platform', name: 'Data Platform' },
+      { id: 'ws-quant', slug: 'ws-quant-1a2b', name: 'Quant Research', scope_name: 'ws_quant_research',
+        users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen'), member('u-marco', 'marco.ruiz@example.com', 'Marco', 'Ruiz', 'manager')] },
+      { id: 'ws-data', slug: 'ws-data-3c4d', name: 'Data Platform', scope_name: 'ws_data_platform',
+        users: [member('u-sarah', 'sarah.chen@example.com', 'Sarah', 'Chen', 'manager'), member('u-diane', 'diane.kowalski@example.com', 'Diane', 'Kowalski')] },
     ],
-    roles: { 'ws-quant': { 'u-sarah': 'member', 'u-marco': 'manager' }, 'ws-data': { 'u-sarah': 'manager', 'u-diane': 'member' } },
+    // SCM identities in the tenant. The gateway accepts any of these as a user key's user_id, member or not.
+    scmUsers: ['u-sarah', 'u-marco', 'u-diane', 'u-priya', 'u-tom'],
+    settings: { user_api_key_count: 3, user_api_key_rotation_period: 30, user_api_key_ttl: 0, user_api_key_max_ttl: 90, user_key_metadata: 1 },
     keys: [
-      key('k1a2', 'notebook-experiments', 'ws-quant', 'u-sarah', { usage_limits: budget(300, 240) }),
-      key('k3b4', 'prod-ingestion-service', 'ws-quant', 'u-sarah', { usage_limits: budget(1500, 1200), rate_limits: [{ type: 'requests', unit: 'rpm', value: 600 }], defaults: { metadata: { environment: 'Production' } } }),
-      key('k5c6', 'marco-sandbox', 'ws-quant', 'u-marco'),
-      key('k7d8', 'pipeline-dev', 'ws-data', 'u-sarah'),
-      key('k9e0', 'batch-backfill', 'ws-data', 'u-diane', { status: 'exhausted', usage_limits: budget(20, 18) }),
-      key('kaf1', 'etl-service', 'ws-data', null, { usage_limits: budget(2000, 1600) }),
+      key('k1a2', 'notebook-experiments', 'ws-quant', 'u-sarah', 'sarah.chen@example.com', { usage_limits: budget(30) }),
+      key('k3b4', 'prod-ingestion', 'ws-quant', 'u-sarah', 'sarah.chen@example.com', { defaults: { metadata: { environment: 'Production', _user: 'sarah.chen@example.com' } } }),
+      key('k5c6', 'marco-sandbox', 'ws-quant', 'u-marco', 'marco.ruiz@example.com'),
+      key('k7d8', 'pipeline-dev', 'ws-data', 'u-sarah', 'sarah.chen@example.com'),
+      key('k9e0', 'batch-backfill', 'ws-data', 'u-diane', 'diane.kowalski@example.com', { status: 'exhausted', usage_limits: budget(20) }),
+      key('kaf1', 'etl-service', 'ws-data', null, null, { usage_limits: budget(200) }),
+      // Made in the admin console for an SCM user who is not in the gateway's member list.
+      key('kb02', 'tom-console-key', 'ws-quant', 'u-tom', null),
     ],
     providers: [
       { slug: 'anthropic-prod', name: 'Anthropic', integration_id: 'int-anthropic', status: 'active' },
@@ -52,57 +60,94 @@ function seed() {
   };
 }
 
-// Deterministic daily traffic so screenshots and tests are stable.
-const daily = (ts, scale) => Math.round((3200 + Math.sin(ts / DAY / 2) * 600) * scale);
-const scaleFor = q => (q.get('api_key_ids') ? 0.04 : q.get('metadata') ? 0.3 : 1);
+// Deterministic log records: one per key per day, a little cost each.
+function logRecords(s, wsId, from, to) {
+  const out = [];
+  for (let t = Math.floor(from / DAY) * DAY; t <= to; t += DAY) {
+    for (const k of s.keys.filter(k => k.workspace_id === wsId)) {
+      if (t < from) continue;
+      out.push({ id: `${k.id}-${t}`, created_at: new Date(t).toISOString(), api_key_id: k.id, cost: 0.25, metadata: k.defaults?.metadata || {} });
+    }
+  }
+  return out;
+}
 
-export function startMockMgmtPlane({ port = 0, apiKey = 'mock-key' } = {}) {
-  const s = seed();
+const PLANES = [['control', '/ai_gw/v2'], ['workspace', '/airs/workspace/v1']];
+const DENIED = { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } };
+const backend = (message, errorCode) => ({ success: false, data: { message, errorCode } });
+
+export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientSecret = 'mock-secret', tsgId = '1000000001', expiresIn = 900, orgId = 'org-mock' } = {}) {
+  const s = seed(orgId);
+  s.tokens = new Set();
+  s.tokenRequests = 0;
   const page = (rows, q) => {
     const size = Number(q.get('page_size')) || rows.length || 1, cur = Number(q.get('current_page')) || 0;
     return { object: 'list', total: rows.length, data: rows.slice(cur * size, cur * size + size) };
   };
-  const member = (wsId, u) => ({ object: 'workspace-user', id: u.id, email: u.email, first_name: u.first_name, last_name: u.last_name, role: s.roles[wsId][u.id], status: 'active', workspace_id: wsId });
+  const ws = id => s.workspaces.find(w => w.id === id);
+  const wsRecord = w => ({ id: w.id, name: w.name, description: null, scope_name: w.scope_name, is_default: false,
+    status: 'active', tsg_id: tsgId, created_at: '2026-01-01T00:00:00Z', updated_at: null, created_by: 'mock' });
+  const wsDetail = w => ({ id: w.id, name: w.name, slug: w.slug, scope_name: w.scope_name, organisation_id: orgId,
+    settings: s.settings, security_settings: {}, users: w.users, object: 'workspace' });
+  const findKey = (type, id, q) => s.keys.find(k => k.id === id && k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`);
+  const fresh = () => `sk-mock-${crypto.randomBytes(12).toString('hex')}`;
 
+  // [plane, method, path, handler(query, params, body)] → object | 404 | 403 | [status, body]
   const routes = [
-    ['GET', /^\/admin\/users$/, (q) => page(s.users.filter(u => !q.get('email') || u.email === q.get('email')), q)],
-    ['GET', /^\/admin\/workspaces\/([^/]+)$/, (q, [id]) => s.workspaces.find(w => w.id === id) || 404],
-    ['GET', /^\/admin\/workspaces\/([^/]+)\/users$/, (q, [id]) => page(s.users
-      .filter(u => s.roles[id]?.[u.id] && (!q.get('email') || u.email === q.get('email'))).map(u => member(id, u)), q)],
-    ['GET', /^\/api-keys$/, (q) => page(s.keys.filter(k => k.workspace_id === q.get('workspace_id')), q)],
-    ['GET', /^\/api-keys\/([^/]+)$/, (q, [id]) => s.keys.find(k => k.id === id) || 404],
-    ['DELETE', /^\/api-keys\/([^/]+)$/, (q, [id]) => { const n = s.keys.length; s.keys = s.keys.filter(k => k.id !== id); return n === s.keys.length ? 404 : {}; }],
-    ['POST', /^\/api-keys\/workspace\/(user|service)$/, (q, [sub], body) => {
-      const full = `sk-mock-${crypto.randomBytes(12).toString('hex')}`, id = crypto.randomUUID();
-      s.keys.push({ ...body, id, key: `${full.slice(0, 4)}*******${full.slice(-2)}`, type: `workspace-${sub}`, status: 'active', created_at: new Date().toISOString(), user_id: body.user_id ?? null });
-      return { id, key: full, object: 'api-key' };
+    ['workspace', 'GET', /^\/workspaces$/, (q) => {
+      const limit = Number(q.get('limit')) || 20, offset = Number(q.get('offset')) || 0;
+      return { workspaces: s.workspaces.slice(offset, offset + limit).map(wsRecord), total_count: s.workspaces.length, limit, offset };
     }],
-    ['POST', /^\/api-keys\/([^/]+)\/rotate$/, (q, [id]) => {
-      const k = s.keys.find(x => x.id === id); if (!k) return 404;
-      const full = `sk-mock-${crypto.randomBytes(12).toString('hex')}`;
-      k.key = `${full.slice(0, 4)}*******${full.slice(-2)}`;
-      return { id, key: full, key_transition_expires_at: new Date(Date.now() + 3_600_000).toISOString() };
+    ['workspace', 'GET', /^\/workspaces\/([^/]+)$/, (q, [id]) => ws(id) ? wsRecord(ws(id)) : 404],
+    // s.unreadable: a workspace the Workspace Service lists but whose detail SCM refuses (no role on its scope).
+    ['control', 'GET', /^\/workspaces\/([^/]+)$/, (q, [id]) => id === s.unreadable ? [403, { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } }]
+      : ws(id) && q.get('workspace_id') === id ? wsDetail(ws(id)) : [403, backend('You do not have enough permissions to execute this request', 'AB03')]],
+    // Refused by SCM's authorization layer on the live tenant.
+    ['control', 'GET', /^\/api-keys$/, () => 403],
+    ['control', '*', /^\/api-keys\/[0-9a-z-]{4,}(\/rotate)?$/, (q, p, b, m, path) => /^\/api-keys\/(user|service)$/.test(path) ? undefined : 403],
+    ['control', 'GET', /^\/admin\/users$/, () => 403],
+    ['control', 'GET', /^\/analytics\//, () => [404, 'Cannot GET']],
+    // Key routes with the type in the path: what works.
+    ['control', 'GET', /^\/api-keys\/(user|service)$/, (q, [type]) => page(s.keys.filter(k => k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`), q)],
+    ['control', 'POST', /^\/api-keys\/(user|service)$/, (q, [type], body) => {
+      const w = ws(q.get('workspace_id'));
+      if (!w) return [403, backend('You do not have enough permissions to execute this request', 'AB03')];
+      if (type === 'user' && !body.user_id) return [400, backend('Invalid request. Please check and try again.', 'AB01')];
+      if (type === 'user' && !s.scmUsers.includes(body.user_id)) return [403, backend('Invalid user_id', 'AB03')];
+      if (!Array.isArray(body.scopes) || !body.scopes.length) return [400, { success: false, data: { message: 'Validation failed: undefined: Invalid value', errorCode: 'AB01', error_details: [{ msg: 'Invalid value', param: 'scopes', location: 'body' }] } }];
+      const full = fresh(), id = crypto.randomUUID();
+      s.keys.push({ ...body, id, key: `${full.slice(0, 2)}*****${full.slice(-2)}`, type: `workspace-${type}`, organisation_id: orgId,
+        workspace_id: w.id, status: 'active', created_at: new Date().toISOString(), user_id: body.user_id ?? null });
+      return { id, key: full, object: type };
     }],
-    ['GET', /^\/analytics\/graphs\/(cost|requests)$/, (q, [metric]) => {
-      const from = Date.parse(q.get('time_of_generation_min')), to = Date.parse(q.get('time_of_generation_max'));
-      const data_points = [];
-      for (let t = Math.floor(from / DAY) * DAY; t <= to; t += DAY) {
-        const r = daily(t, scaleFor(q));
-        data_points.push({ timestamp: new Date(t).toISOString(), total: metric === 'cost' ? r * 1.4 : r });
-      }
-      const total = data_points.reduce((a, p) => a + p.total, 0);
-      return { object: 'analytics-graph', summary: { total }, data_points };
+    ['control', 'GET', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id]) => findKey(type, id, q) || [404, backend('Resource not found. Please try again.', 'AB08')]],
+    ['control', 'PUT', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id], body) => { const k = findKey(type, id, q); if (!k) return 404; Object.assign(k, body); return {}; }],
+    ['control', 'DELETE', /^\/api-keys\/(user|service)\/([^/]+)$/, (q, [type, id]) => {
+      const k = findKey(type, id, q); if (!k) return 404; s.keys = s.keys.filter(x => x !== k); return {};
     }],
-    ['GET', /^\/providers$/, (q) => page(s.providers, q)],
-    ['GET', /^\/integrations$/, (q) => page(s.integrations, q)],
-    ['GET', /^\/integrations\/([^/]+)\/models$/, (q, [slug]) => {
+    ['control', 'POST', /^\/api-keys\/(user|service)\/([^/]+)\/rotate$/, (q, [type, id]) => {
+      const k = findKey(type, id, q); if (!k) return 404;
+      const full = fresh(); k.key = `${full.slice(0, 2)}*****${full.slice(-2)}`; k.last_rotated_at = new Date().toISOString();
+      return { id, key: full, key_transition_expires_at: new Date(Date.now() + 1_800_000).toISOString(), object: type };
+    }],
+    ['control', 'GET', /^\/logs$/, (q) => {
+      const from = Date.parse(q.get('timeOfGenerationMin')), to = Date.parse(q.get('timeOfGenerationMax'));
+      if (!from || !to) return [400, backend('Validation failed', 'AB01')];
+      const records = logRecords(s, q.get('workspace_id'), from, to);
+      // s.logsBeyondPage: requests that exist but are not on the returned page, as on a busy workspace.
+      const total = records.length + (s.logsBeyondPage || 0);
+      return { success: true, data: { records, total, isQuotaExceeded: false, capturedTotal: total } };
+    }],
+    ['control', 'GET', /^\/providers$/, (q) => page(s.providers, q)],
+    ['control', 'GET', /^\/integrations$/, (q) => page(s.integrations, q)],
+    ['control', 'GET', /^\/integrations\/([^/]+)\/models$/, (q, [slug]) => {
       const models = (s.models[slug] || []).map(([m, input, output, enabled = true]) => ({
         slug: m, name: m, enabled,
         pricing_config: { type: 'static', pay_as_you_go: { request_token: { price: input / 10_000 }, response_token: { price: output / 10_000 } } },
       }));
       return { total: models.length, models };
     }],
-    ['GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
+    ['control', 'GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
   ];
 
   const server = http.createServer((req, res) => {
@@ -111,22 +156,50 @@ export function startMockMgmtPlane({ port = 0, apiKey = 'mock-key' } = {}) {
     req.on('end', () => {
       const url = new URL(req.url, 'http://mock');
       const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-      if (req.headers['x-portkey-api-key'] !== apiKey) return send(401, { message: 'Invalid API key' });
-      const body = raw ? JSON.parse(raw) : undefined;
-      s.calls.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
-      for (const [method, re, fn] of routes) {
-        const m = req.method === method && url.pathname.match(re);
-        if (!m) continue;
-        const out = fn(url.searchParams, m.slice(1), body);
-        return out === 404 ? send(404, { message: 'Not found' }) : send(200, out);
+
+      if (req.method === 'POST' && url.pathname === '/oauth2/access_token') {
+        s.tokenRequests++;
+        const form = new URLSearchParams(raw);
+        const basic = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+        if (req.headers.authorization !== `Basic ${basic}`) return send(401, { error: 'invalid_client' });
+        if (form.get('grant_type') !== 'client_credentials' || form.get('scope') !== `tsg_id:${tsgId}`) return send(400, { error: 'invalid_scope' });
+        const access_token = `mock-token-${crypto.randomBytes(8).toString('hex')}`;
+        s.tokens.add(access_token);
+        return send(200, { access_token, token_type: 'Bearer', expires_in: expiresIn });
       }
-      send(404, { message: `No mock for ${req.method} ${url.pathname}` });
+
+      const [plane, prefix] = PLANES.find(([, pre]) => url.pathname.startsWith(pre + '/')) || [];
+      if (!plane) return send(403, DENIED);
+      const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
+      if (!s.tokens.has(bearer)) return send(401, { message: 'Invalid or expired access token' });
+      const path = url.pathname.slice(prefix.length);
+      const body = raw ? JSON.parse(raw) : undefined;
+      s.calls.push({ plane, method: req.method, path, query: Object.fromEntries(url.searchParams), body });
+      for (const [p, method, re, fn] of routes) {
+        const m = p === plane && (method === '*' || req.method === method) && path.match(re);
+        if (!m) continue;
+        const out = fn(url.searchParams, m.slice(1), body, req.method, path);
+        if (out === undefined) continue;
+        if (out === 404) return send(404, backend('Resource not found. Please try again.', 'AB08'));
+        if (out === 403) return send(403, DENIED);
+        if (Array.isArray(out)) return send(out[0], out[1]);
+        return send(200, out);
+      }
+      send(403, DENIED);   // anything else: not on SCM's allow-list
     });
   });
 
-  return new Promise(resolve => server.listen(port, () => resolve({
-    url: `http://localhost:${server.address().port}`,
-    state: s,
-    close: () => new Promise(r => server.close(r)),
-  })));
+  return new Promise(resolve => server.listen(port, () => {
+    const url = `http://localhost:${server.address().port}`;
+    resolve({
+      url,
+      // The portal settings that point at this mock instead of the real Palo Alto Networks hosts.
+      env: {
+        SCM_CLIENT_ID: clientId, SCM_CLIENT_SECRET: clientSecret, SCM_TSG_ID: tsgId,
+        SCM_AUTH_URL: `${url}/oauth2/access_token`, AIGW_API_BASE_URL: `${url}/ai_gw`, WORKSPACE_API_URL: `${url}/airs/workspace/v1`,
+      },
+      state: s,
+      close: () => new Promise(r => server.close(r)),
+    });
+  }));
 }

@@ -31,243 +31,14 @@
 <body>
 <div id="root"></div>
 
-<!-- No build step on purpose: edit this file and reload. All data comes from server.js /api routes. -->
+<!-- The developer portal. No build step: server.js inlines public/shared.jsx at the marker below. -->
 <script type="text/babel">
-const { useState, useEffect, useCallback } = React;
-const {
-  Alert, Avatar, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Empty, Flex, Form, Grid, Input, InputNumber,
-  Layout, Menu, Modal, Popconfirm, Progress, Radio, Result, Row, Segmented, Select, Skeleton, Space, Spin,
-  Table, Tag, Tooltip, Typography, App: AntApp, message, theme,
-} = antd;
-const { Text } = Typography;
-const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip: RTooltip, ResponsiveContainer, Legend } = Recharts;
+/* @shared */
 
-const DP = {
-  bg:'#FAFAFA', surface:'#FFFFFF', surfaceAlt:'#FAFAFA', headerBg:'#F5F5F5',
-  border:'#DEDEDE', borderInput:'#D9D9D9',
-  text:'#072535', textMuted:'#6A6A6A', textDim:'#9F9F9F',
-  primary:'#49004B', primaryBright:'#6D2170', primarySoft:'#F3E8F4',
-  gold:'#FFD828',
-  success:'#1E7C3B', successSoft:'#D8EFDA',
-  warning:'#AE5800', warningSoft:'#FFF2E0',
-  error:'#DB0000', errorSoft:'#FFEAEA',
-  info:'#0229B1', infoSoft:'#E6EAFB',
-  chartGreen:'#1E7C3B', chartBlue:'#0229B1', chartGrid:'#EDEDED',
-  fontSans:"'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif",
-  fontMono:"'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-};
-DP.font = DP.fontSans;
+/* Developer portal: read-only. Getting Started, Overview, API Keys and Catalog for the signed-in person,
+   in whichever of their workspaces they pick. It never shows admin data and never writes. */
 
-const LIGHT_THEME = {
-  algorithm: theme.defaultAlgorithm,
-  token: {
-    colorPrimary: DP.primary, colorLink: DP.primary, colorInfo: DP.primary,
-    colorSuccess: DP.success, colorWarning: DP.warning, colorError: DP.error,
-    colorBgBase: DP.bg, colorBgContainer: DP.surface, colorTextBase: DP.text,
-    colorText: DP.text, colorTextSecondary: DP.textMuted, colorTextTertiary: DP.textDim,
-    colorBorder: DP.border, colorBorderSecondary: DP.border,
-    borderRadius: 8, fontSize: 13, controlHeight: 34, fontFamily: DP.font,
-  },
-  components: {
-    Table: { headerBg: DP.headerBg, headerColor: DP.textMuted, cellPaddingBlock: 14, cellPaddingInline: 16 },
-    Card:  { headerFontSize: 15, paddingLG: 20 },
-    Menu:  { itemSelectedBg: DP.surfaceAlt, itemSelectedColor: DP.text, itemHeight: 34, itemHoverBg: DP.surfaceAlt },
-    Layout:{ headerBg: DP.surface, siderBg: DP.surface, bodyBg: DP.bg },
-    Tag:   { defaultBg: DP.surfaceAlt, defaultColor: DP.textMuted, borderRadiusSM: 4 },
-  },
-};
-
-/* ── Formatting ─────────────────────────────────────────────────────────── */
-const fmtUsd = n => `$${n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const fmtNum = n => n.toLocaleString();
-const fmtCompact = n => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-const fmtTrend = (cur, prev) => {
-  if (!prev) return null;
-  const pct = ((cur - prev) / prev) * 100;
-  return `${pct >= 0 ? '+' : '-'}${Math.abs(pct).toFixed(1)}%`;
-};
-const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('');
-const copy = text => navigator.clipboard.writeText(text).then(() => message.success('Copied'));
-
-/* ── API ────────────────────────────────────────────────────────────────── */
-const api = async (path, { method = 'GET', body } = {}) => {
-  const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
-  return data;
-};
-const useApi = path => {
-  const [state, setState] = useState({});
-  const reload = useCallback(() => {
-    setState(s => ({ data: s.data }));
-    api(path).then(data => setState({ data }), error => setState({ error }));
-  }, [path]);
-  useEffect(() => { setState({}); reload(); }, [reload]);
-  return { ...state, reload };
-};
-const Loaded = ({ state, children }) => state.error
-  ? <Card bordered style={{ borderColor: DP.border }}><Result status="warning" title="Could not load this data"
-      subTitle={state.error.message} extra={<Button onClick={state.reload}>Try again</Button>} /></Card>
-  : state.data === undefined ? <Card bordered style={{ borderColor: DP.border }}><Skeleton active /></Card>
-  : children(state.data);
-
-/* ── Primitives ─────────────────────────────────────────────────────────── */
-const IconChip = ({ icon, bg, color, size = 40, radius = 10, fontSize = 19 }) => (
-  <span style={{ width: size, height: size, borderRadius: radius, flex: 'none',
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    background: bg, color, fontSize }}>{icon}</span>
-);
-
-const BrandMark = ({ name, size = 28 }) => (
-  <div style={{ width: size, height: size, borderRadius: size / 4, background: DP.primary, color: DP.gold, flex: 'none',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: size * 0.47 }}>
-    {name.trim()[0]?.toUpperCase()}</div>
-);
-
-/* Below md (768px) is "mobile": stacked layouts, smaller paddings. Below lg (992px) the sidebar becomes a drawer. */
-// useBreakpoint is empty on the first render; fall back to the window width so layouts do not flash.
-const useIsMobile = () => !(Grid.useBreakpoint().md ?? window.innerWidth >= 768);
-/* Tablet and up: a table that scrolls sideways inside its card instead of stretching the page.
-   Phones: one stacked card per row, built from the same column definitions. The first column is the
-   card title, a column with key 'actions' sits beside it, and the rest become label/value pairs. */
-const ResponsiveTable = ({ columns, dataSource, rowKey, emptyText }) => {
-  const mobile = useIsMobile();
-  if (!mobile) return <Table dataSource={dataSource} columns={columns} rowKey={rowKey} pagination={false}
-    scroll={{ x: 'max-content' }} locale={emptyText && { emptyText }} />;
-  const cell = (c, r, i) => (c.render ? c.render(r[c.dataIndex], r, i) : r[c.dataIndex]);
-  // No column headers to click on a phone, so apply the default sort up front.
-  const sortCol = columns.find(c => c.sorter && c.defaultSortOrder);
-  const rows = sortCol ? [...dataSource].sort((a, b) =>
-    sortCol.defaultSortOrder === 'descend' ? sortCol.sorter(b, a) : sortCol.sorter(a, b)) : dataSource;
-  if (!rows.length) return <div style={{ padding: 24 }}>{emptyText || <Empty />}</div>;
-  const [head, ...rest] = columns;
-  const actions = rest.find(c => c.key === 'actions');
-  const fields = rest.filter(c => c !== actions);
-  return rows.map((r, i) => (
-    <div key={r[rowKey]} style={{ padding: 16, borderTop: i ? `1px solid ${DP.border}` : 'none' }}>
-      <Flex justify="space-between" align="flex-start" gap={8}>
-        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{cell(head, r, i)}</div>
-        {actions && <div style={{ flex: 'none' }}>{cell(actions, r, i)}</div>}
-      </Flex>
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 16, rowGap: 8, marginTop: 12, alignItems: 'center' }}>
-        {fields.map(c => [c, cell(c, r, i)]).filter(([, v]) => v != null && v !== '').map(([c, v]) => (
-          <React.Fragment key={c.key || c.dataIndex}>
-            <Text style={{ fontSize: 12, color: DP.textMuted }}>{c.title}</Text>
-            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v}</div>
-          </React.Fragment>
-        ))}
-      </div>
-    </div>
-  ));
-};
-
-const PageHeader = ({ icon, title, description, extra }) => (
-  <Flex justify="space-between" align="center" gap={16} wrap="wrap">
-    <Flex gap={12} align="center" style={{ minWidth: 0, flex: '1 1 260px' }}>
-      {icon && <IconChip icon={icon} bg={DP.primarySoft} color={DP.primary} />}
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 18, fontWeight: 700, color: DP.text, letterSpacing: '-0.01em' }}>{title}</div>
-        {description && <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>{description}</div>}
-      </div>
-    </Flex>
-    {extra}
-  </Flex>
-);
-
-const SectionCard = ({ title, extra, children, style, bodyPad = 0 }) => (
-  <Card className="dp-card" title={title} extra={extra} bordered style={{ borderColor: DP.border, ...style }}
-    bodyStyle={{ padding: bodyPad }}>{children}</Card>
-);
-
-const StatTile = ({ label, value, trend, sub, icon, iconBg, iconColor }) => {
-  const down = trend && trend.startsWith('-');
-  return (
-    <Card bordered style={{ borderColor: DP.border }} bodyStyle={{ padding: 20 }}>
-      <Flex vertical gap={6}>
-        <Flex justify="space-between" align="flex-start">
-          <Text style={{ fontSize: 12, fontWeight: 600, color: DP.textMuted }}>{label}</Text>
-          {icon && <IconChip icon={icon} bg={iconBg} color={iconColor} size={30} radius={8} fontSize={15} />}
-        </Flex>
-        <Flex align="baseline" gap={8}>
-          <span style={{ fontSize: 26, fontWeight: 700, color: DP.text, letterSpacing: '-0.01em' }}>{value}</span>
-          {trend && (
-            <Flex align="center" gap={2} style={{ fontSize: 12, fontWeight: 600, lineHeight: 1,
-                    color: down ? DP.error : DP.success }}>
-              {down ? <icons.ArrowDownOutlined style={{ fontSize: 10 }} /> : <icons.ArrowUpOutlined style={{ fontSize: 10 }} />}
-              {trend.replace(/^[+-]/, '')}
-            </Flex>
-          )}
-        </Flex>
-        {sub && <Text style={{ fontSize: 11, color: DP.textDim }}>{sub}</Text>}
-      </Flex>
-    </Card>
-  );
-};
-
-const CodeBlock = ({ children, label }) => (
-  <div style={{ background: DP.headerBg, border: `1px solid ${DP.border}`, borderRadius: 8, overflow: 'hidden' }}>
-    <Flex justify="space-between" align="center" style={{ height: 32, padding: '0 12px', borderBottom: `1px solid ${DP.border}` }}>
-      <Text style={{ fontSize: 11, fontWeight: 700, color: DP.textDim, letterSpacing: '0.04em' }}>{label || 'CODE'}</Text>
-      <Button size="small" type="text" icon={<icons.CopyOutlined />} style={{ color: DP.textMuted }} onClick={() => copy(children)} />
-    </Flex>
-    <pre style={{ margin: 0, padding: '14px 16px', overflowX: 'auto', whiteSpace: 'pre-wrap',
-                  fontFamily: DP.fontMono, fontSize: 12.5, color: DP.text, lineHeight: 1.7 }}>{children}</pre>
-  </div>
-);
-
-const KeyPill = ({ value }) => (
-  <Flex align="center" gap={8} style={{ background: DP.headerBg, border: `1px solid ${DP.border}`,
-    borderRadius: 8, padding: '4px 10px', width: 'fit-content', maxWidth: '100%' }}>
-    <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textMuted, wordBreak: 'break-all' }}>{value}</Text>
-    <Button size="small" type="text" icon={<icons.CopyOutlined />} style={{ color: DP.textMuted }} onClick={() => copy(value)} />
-  </Flex>
-);
-
-const STATUS_META = {
-  active:    { color: DP.success, label: 'Active' },
-  exhausted: { color: DP.warning, label: 'Exhausted' },
-  available: { color: DP.success, label: 'Available' },
-};
-const StatusTag = ({ status }) => {
-  const s = STATUS_META[status] || { color: DP.textDim, label: status || 'Unknown' };
-  return (
-    <Flex align="center" gap={6}>
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: s.color, flexShrink: 0 }} />
-      <Text style={{ fontSize: 12.5, color: DP.text, textTransform: STATUS_META[status] ? 'none' : 'capitalize' }}>{s.label}</Text>
-    </Flex>
-  );
-};
-
-/* Spend in the current period vs usage_limit.credit_limit, colored past the alert threshold. */
-const BudgetCell = ({ spend, limit, alert }) => {
-  const pct = Math.round((spend / limit) * 100);
-  const color = pct >= 100 ? DP.error : pct >= alert ? DP.warning : DP.chartGreen;
-  return (
-    <Flex vertical gap={4} style={{ minWidth: 150 }}>
-      <Text style={{ fontSize: 12.5, color: DP.text }}>
-        {fmtUsd(spend)} <Text style={{ color: DP.textDim }}>/ {fmtUsd(limit)}</Text>
-      </Text>
-      <Progress percent={Math.min(pct, 100)} showInfo={false} size="small" strokeColor={color} trailColor={DP.chartGrid} />
-    </Flex>
-  );
-};
-
-/* ── Get Started ────────────────────────────────────────────────────────── */
-const RevealKeyPill = ({ full }) => {
-  const [shown, setShown] = useState(false);
-  return (
-    <Flex align="center" gap={8} style={{ background: DP.headerBg, border: `1px solid ${DP.border}`,
-      borderRadius: 8, padding: '5px 10px', width: 'fit-content', maxWidth: '100%' }}>
-      <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textMuted, wordBreak: 'break-all' }}>
-        {shown ? full : `${full.slice(0, 8)}${'•'.repeat(18)}`}</Text>
-      <Button size="small" type="text" onClick={() => setShown(v => !v)} style={{ color: DP.textMuted }}
-        icon={shown ? <icons.EyeInvisibleOutlined /> : <icons.EyeOutlined />} />
-      <Button size="small" type="text" icon={<icons.CopyOutlined />} style={{ color: DP.textMuted }} onClick={() => copy(full)} />
-    </Flex>
-  );
-};
-
+/* ── Getting Started ────────────────────────────────────────────────────── */
 const GsStep = ({ index, total, title, description, done, active, locked, children }) => {
   const mobile = useIsMobile();
   return (
@@ -326,15 +97,13 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
   const mobile = useIsMobile();
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
-  const [fullKey, setFullKey] = useState(null);
-  const [generating, setGenerating] = useState(false);
   const [reqState, setReqState] = useState('idle');   // idle | listening | done
 
-  // Poll my usage until a first request shows up (analytics can lag by a minute or two).
+  // Poll my usage until a first request shows up in the logs.
   useEffect(() => {
     if (reqState !== 'listening') return;
     let tries = 0;
-    const check = () => api(`/api/w/${ws.id}/overview?scope=me`)
+    const check = () => api(`/api/w/${ws.id}/overview`)
       .then(o => { if (o.requests > 0) setReqState('done'); else if (++tries >= 36) setReqState('idle'); })
       .catch(() => setReqState('idle'));
     check();
@@ -342,20 +111,13 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
     return () => clearInterval(t);
   }, [reqState, ws.id]);
 
-  const hasKey = !!fullKey || (keys.data?.length > 0);
-  const step1Done = hasKey, step2Done = reqState === 'done';
+  const keyCount = keys.data?.length || 0;
+  const step1Done = keyCount > 0, step2Done = reqState === 'done';
   const stepsDone = (step1Done ? 1 : 0) + (step2Done ? 1 : 0);
   const pct = Math.round((stepsDone / 2) * 100);
-  const genKey = () => {
-    setGenerating(true);
-    api(`/api/w/${ws.id}/keys`, { method: 'POST', body: { name: 'my-first-key', env: 'Development' } })
-      .then(r => { setFullKey(r.full); keys.reload(); })
-      .catch(e => message.error(e.message))
-      .finally(() => setGenerating(false));
-  };
   const model = catalog.data?.models[0]?.id || '@provider/model';
   const curl = `curl ${config.gatewayUrl}/chat/completions \\
-  -H "x-portkey-api-key: ${fullKey || 'YOUR_API_KEY'}" \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${model}",
@@ -369,11 +131,11 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
         <Flex justify="space-between" align="center" gap={mobile ? 16 : 24} wrap="wrap" style={{ padding: mobile ? 20 : 28 }}>
           <div style={{ maxWidth: 640, flex: '1 1 280px', minWidth: 0 }}>
             <div style={{ fontSize: mobile ? 19 : 22, fontWeight: 800, color: DP.text, letterSpacing: '-0.01em' }}>
-              👋 Hi {me.user.name.split(' ')[0]}, welcome to the {config.portalName}
+              👋 Hi {(me.user.name || me.user.email).split(/[ @]/)[0]}, welcome to the {config.portalName}
             </div>
             <div style={{ fontSize: 13.5, color: DP.textMuted, marginTop: 8, lineHeight: 1.55 }}>
-              Make your first governed AI request in two steps. Model access, rate limits, and
-              guardrails are managed for you in {config.adminConsoleName}.
+              Make your first governed AI request in {ws.name} in two steps. Model access, rate limits and
+              guardrails are already set up for you.
             </div>
             {config.docsUrl && (
               <Space size={20} style={{ marginTop: 16 }} wrap>
@@ -391,36 +153,29 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
       </div>
 
       <div>
-        <GsStep index={1} total={2} title="Create your API key" done={step1Done} active={!step1Done}
-          description="Authenticate every request to the gateway.">
-          {fullKey ? (
-            <Flex vertical gap={12}>
-              <Flex align="center" gap={8}>
-                <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16 }} />
-                <Text strong style={{ fontSize: 14 }}>Your API key is ready</Text>
-              </Flex>
-              <Text style={{ fontSize: 12.5, color: DP.textMuted }}>Copy it now — for security the full value is shown only once.</Text>
-              <RevealKeyPill full={fullKey} />
+        <GsStep index={1} total={2} title="Have an API key" done={step1Done} active={!step1Done}
+          description="Every request to the gateway is authenticated with an API key.">
+          {keys.error ? (
+            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
+              <Text type="warning" style={{ fontSize: 13 }}>Could not load your API keys: {keys.error.message}</Text>
+              <Button onClick={keys.reload}>Try again</Button>
             </Flex>
-          ) : hasKey ? (
+          ) : keys.data === undefined ? <Skeleton active paragraph={{ rows: 1 }} />
+          : step1Done ? (
             <Flex justify="space-between" align="center" gap={12} wrap="wrap">
               <Flex align="center" gap={8} style={{ minWidth: 0 }}>
                 <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16, flex: 'none' }} />
-                <Text strong style={{ fontSize: 14 }}>You already have an API key in this workspace</Text>
+                <Text strong style={{ fontSize: 14 }}>You have {keyCount} API key{keyCount === 1 ? '' : 's'} in {ws.name}</Text>
               </Flex>
-              <Button onClick={() => onNavigate('keys')}>Manage keys</Button>
+              <Button onClick={() => onNavigate('keys')}>View API keys</Button>
             </Flex>
           ) : (
-            <Flex justify="space-between" align="center" gap={16} wrap="wrap">
-              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>Generate your API key</div>
-                <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 4, maxWidth: 540, lineHeight: 1.5 }}>
-                  Use this to authenticate every request. It inherits your workspace's governed
-                  models and rate limits automatically.
-                </div>
+            <Flex vertical gap={4}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>You don't have an API key in {ws.name} yet</div>
+              <div style={{ fontSize: 12.5, color: DP.textMuted, maxWidth: 560, lineHeight: 1.5 }}>
+                {ws.member ? 'Ask your admin for one. It will show up under API Keys.'
+                  : `We can't match ${me.user.email} to an AI Gateway identity in this workspace yet, so we can't show your keys. Ask your admin.`}
               </div>
-              <Button type="primary" icon={<icons.KeyOutlined />} loading={generating || keys.data === undefined}
-                onClick={genKey} style={{ flex: 'none' }}>{generating ? 'Generating…' : 'Generate API key'}</Button>
             </Flex>
           )}
         </GsStep>
@@ -462,10 +217,10 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
                   <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>That was easy!</div>
                     <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, lineHeight: 1.5 }}>
-                      Your requests count toward your usage — see spend and requests in My Overview.
+                      Your requests count toward your usage. See spend and requests in Overview.
                     </div>
                   </div>
-                  <Button type="primary" style={{ flex: 'none' }} onClick={() => onNavigate('overview')}>View my overview →</Button>
+                  <Button type="primary" style={{ flex: 'none' }} onClick={() => onNavigate('overview')}>View overview →</Button>
                 </Flex>
               </div>
             )}
@@ -474,85 +229,62 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
       </div>
 
       <div>
-        <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Crucial next steps</div>
+        <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Next steps</div>
         <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, marginBottom: 14 }}>
-          Take your app to production and scale it with confidence.
+          Know what you can use and what you spend.
         </div>
         <Row gutter={[16, 16]}>
-          <Col xs={24} md={12}><NextStepCard icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary}
-            title="Set a budget & rate limit per key" link="Manage API keys" onClick={() => onNavigate('keys')}
-            desc="Give each key its own monthly budget and rate limit, and rotate it when you need to." /></Col>
-          <Col xs={24} md={12}><NextStepCard icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success}
-            title="Track spend against budget" link="View my overview" onClick={() => onNavigate('overview')}
-            desc="Watch usage and cost against your budget, with an alert before you hit the limit." /></Col>
-          <Col xs={24} md={12}><NextStepCard icon={<icons.SafetyCertificateOutlined />} iconBg={DP.infoSoft} iconColor={DP.info}
-            title="Guardrails on every request" link={`Manage in ${config.adminConsoleName}`} href={config.adminConsoleUrl}
-            desc="PII redaction, prompt-injection defense, and content policies run automatically on every call." /></Col>
-          <Col xs={24} md={12}><NextStepCard icon={<icons.AppstoreOutlined />} iconBg="#F3E8FF" iconColor="#7733FF"
+          <Col xs={24} md={8}><NextStepCard icon={<icons.AppstoreOutlined />} iconBg="#F3E8FF" iconColor="#7733FF"
             title="Explore governed models" link="View catalog" onClick={() => onNavigate('catalog')}
-            desc="See every approved model and MCP server, with pricing, for your workspace." /></Col>
+            desc="Every model and MCP server you can use in this workspace, with pricing." /></Col>
+          <Col xs={24} md={8}><NextStepCard icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success}
+            title="Track your spend" link="View overview" onClick={() => onNavigate('overview')}
+            desc="Your requests and cost over the last 30 days." /></Col>
+          <Col xs={24} md={8}><NextStepCard icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary}
+            title="Check your keys" link="View API keys" onClick={() => onNavigate('keys')}
+            desc="Each key's rate limit, monthly budget, expiry and status." /></Col>
         </Row>
       </div>
 
-      <div>
-        <div style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Guides</div>
-          <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>Recipes to get you going.</div>
+      {config.docsUrl && (
+        <div>
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Guides</div>
+            <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>Recipes to get you going.</div>
+          </div>
+          <Row gutter={[16, 16]}>
+            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E0F6FA, #D8EFDA)" pill="Recipe" href={config.docsUrl}
+              title="Summarize a document" desc="Call the gateway to summarize a long document in a single request." /></Col>
+            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E8ECFF, #F3E8FF)" pill="Recipe" href={config.docsUrl}
+              title="Batch document extraction" desc="Extract structured fields from PDFs at scale while respecting rate limits." /></Col>
+            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #FFF2E0, #FDE8ED)" pill="Guide" href={config.docsUrl}
+              title="Add fallbacks & retries" desc="Keep your app resilient when a provider is slow or unavailable." /></Col>
+          </Row>
         </div>
-        <Row gutter={[16, 16]}>
-          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E0F6FA, #D8EFDA)" pill="Recipe" href={config.docsUrl}
-            title="Summarize a document" desc="Call the gateway to summarize a long document in a single request." /></Col>
-          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E8ECFF, #F3E8FF)" pill="Recipe" href={config.docsUrl}
-            title="Batch document extraction" desc="Extract structured fields from PDFs at scale while respecting rate limits." /></Col>
-          <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #FFF2E0, #FDE8ED)" pill="Guide" href={config.docsUrl}
-            title="Add fallbacks & retries" desc="Keep your app resilient when a provider is slow or unavailable." /></Col>
-        </Row>
-      </div>
+      )}
     </Flex>
   );
 };
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-const CostChart = ({ data }) => {
-  const mobile = useIsMobile();
-  // Compact ticks and narrow axes so the plot keeps its width on a phone.
-  const axis = { tick: { fontSize: 11, fill: DP.textDim }, axisLine: false, tickLine: false, tickFormatter: fmtCompact, width: mobile ? 36 : 56 };
-  return (
-  <ResponsiveContainer width="100%" height={mobile ? 220 : 280}>
-    <LineChart data={data} margin={{ top: 8, right: mobile ? 0 : 16, left: 0, bottom: 0 }}>
-      <CartesianGrid stroke={DP.chartGrid} vertical={false} />
-      <XAxis dataKey="date" tick={{ fontSize: 11, fill: DP.textDim }} axisLine={{ stroke: DP.border }} tickLine={false} minTickGap={16} />
-      <YAxis yAxisId="l" {...axis} />
-      <YAxis yAxisId="r" orientation="right" {...axis} />
-      <RTooltip contentStyle={{ fontSize: 12, border: `1px solid ${DP.border}`, borderRadius: 8, background: DP.surface }} />
-      <Legend wrapperStyle={{ fontSize: 12 }} />
-      <Line yAxisId="l" type="monotone" dataKey="requests" name="Requests" stroke={DP.chartBlue} strokeWidth={2} dot={false} />
-      <Line yAxisId="r" type="monotone" dataKey="cost" name="Cost (USD)" stroke={DP.chartGreen} strokeWidth={2} dot={false} />
-    </LineChart>
-  </ResponsiveContainer>
-  );
-};
-
-const OverviewPage = ({ ws, me, scope }) => {
-  const workspace = scope === 'workspace';
-  const overview = useApi(`/api/w/${ws.id}/overview?scope=${workspace ? 'workspace' : 'me'}`);
-  const keys = useApi(`/api/w/${ws.id}/keys?scope=${workspace ? 'all' : 'mine'}`);
+const OverviewPage = ({ ws }) => {
+  const overview = useApi(`/api/w/${ws.id}/overview`);
+  const keys = useApi(`/api/w/${ws.id}/keys`);
   const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '—';
   const mobile = useIsMobile();
   return (
     <Flex vertical gap={16}>
-      <PageHeader icon={<icons.DashboardOutlined />} title={workspace ? 'Overview' : 'My Overview'}
-        description={workspace
-          ? `Usage and cost across everyone in this workspace. Access controls stay in ${me.config.adminConsoleName}.`
-          : `Your usage, cost, and keys. Governed models and guardrails stay in ${me.config.adminConsoleName}.`} />
+      <PageHeader icon={<icons.DashboardOutlined />} title="Overview"
+        description={`Your requests and cost in ${ws.name} over the last 30 days.`} />
       <Loaded state={overview}>{o => (
         <Flex vertical gap={16}>
+          {o.partial && <Alert type="info" showIcon message="Based on the most recent requests in this workspace. Older requests may not be counted." />}
           <Row gutter={[16, 16]}>
             <Col xs={24} md={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
               icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success} /></Col>
             <Col xs={24} md={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
               icon={<icons.SwapOutlined />} iconBg={DP.infoSoft} iconColor={DP.info} /></Col>
-            <Col xs={24} md={8}><StatTile label={workspace ? 'Active keys' : 'My active keys'} value={activeKeys}
+            <Col xs={24} md={8}><StatTile label="Active API keys" value={activeKeys}
               sub="in this workspace" icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary} /></Col>
           </Row>
           <SectionCard title="Requests & cost, last 30 days">
@@ -567,179 +299,41 @@ const OverviewPage = ({ ws, me, scope }) => {
   );
 };
 
-/* ── API Keys ───────────────────────────────────────────────────────────── */
-const OnceKeyView = ({ full, note, onDone }) => (
-  <Flex vertical gap={16} style={{ marginTop: 8 }}>
-    <Alert type="warning" showIcon message="Copy this key now. For security the full value is shown only once." description={note} />
-    <KeyPill value={full} />
-    <Flex justify="end"><Button type="primary" onClick={onDone}>Done</Button></Flex>
-  </Flex>
-);
-
-const CreateKeyModal = ({ ws, me, open, forWorkspace, onClose }) => {
-  const [form] = Form.useForm();
-  const [full, setFull] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [members, setMembers] = useState([]);
-  const type = Form.useWatch('type', form);
-
-  useEffect(() => {
-    if (open && forWorkspace) api(`/api/w/${ws.id}/members`).then(ms => setMembers(ms.filter(m => m.email)), () => {});
-  }, [open, forWorkspace, ws.id]);
-
-  const handleCreate = () => form.validateFields().then(v => {
-    setSaving(true);
-    return api(`/api/w/${ws.id}/keys`, { method: 'POST', body: v })
-      .then(r => setFull(r.full)).catch(e => message.error(e.message)).finally(() => setSaving(false));
-  });
-  const reset = () => { const created = !!full; setFull(null); form.resetFields(); onClose(created); };
-
-  return (
-    <Modal open={open} onCancel={reset} footer={null} width={520} title="Create API key" destroyOnClose>
-      {!full ? (
-        <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 8 }}
-          initialValues={{ type: 'user', user_id: me.user.id, env: 'Development', rate: 60, unit: 'rpm', alert: 80 }}>
-          {forWorkspace && (
-            <Form.Item name="type" label="Key type">
-              <Radio.Group optionType="button" options={[{ value: 'user', label: 'For a member' }, { value: 'service', label: 'Service key' }]} />
-            </Form.Item>
-          )}
-          {forWorkspace && type !== 'service' && (
-            <Form.Item name="user_id" label="Member">
-              <Select showSearch optionFilterProp="label"
-                options={members.map(m => ({ value: m.id, label: `${m.name} (${m.email})` }))} />
-            </Form.Item>
-          )}
-          <Form.Item name="name" label="Key name" rules={[{ required: true, message: 'Name your key' }, { max: 100 }]}>
-            <Input placeholder="e.g. notebook-experiments" />
-          </Form.Item>
-          <Form.Item name="env" label="Environment">
-            <Radio.Group options={['Development', 'Production']} optionType="button" />
-          </Form.Item>
-          <Flex gap={12}>
-            <Form.Item name="rate" label="Rate limit" style={{ flex: 1 }}>
-              <InputNumber min={1} max={100000} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="unit" label="Per" style={{ width: 120 }}>
-              <Select options={['rpm', 'rps', 'rph', 'rpd'].map(u => ({ value: u, label: u }))} />
-            </Form.Item>
-          </Flex>
-          <Flex gap={12}>
-            <Form.Item name="credit_limit" label="Monthly budget (USD, optional)" style={{ flex: 1 }}>
-              <InputNumber min={1} placeholder="e.g. 1500" prefix="$" style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="alert" label="Alert at (%)" style={{ width: 120 }}>
-              <InputNumber min={1} max={99} style={{ width: '100%' }} />
-            </Form.Item>
-          </Flex>
-          <Text style={{ fontSize: 11.5, color: DP.textDim }}>
-            Governed models and guardrails are inherited from the workspace and managed in {me.config.adminConsoleName}.
-          </Text>
-          <Flex justify="end" gap={8} style={{ marginTop: 20 }}>
-            <Button onClick={reset}>Cancel</Button>
-            <Button type="primary" loading={saving} onClick={handleCreate}>Create key</Button>
-          </Flex>
-        </Form>
-      ) : <OnceKeyView full={full} onDone={reset} />}
-    </Modal>
-  );
-};
-
-const ApiKeysPage = ({ ws, me, scope }) => {
-  const forWorkspace = scope === 'all';
-  const keys = useApi(`/api/w/${ws.id}/keys?scope=${scope}`);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [rotated, setRotated] = useState(null);
-
-  const rotate = k => api(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}/rotate`, { method: 'POST' })
-    .then(r => setRotated(r)).catch(e => message.error(e.message));
-  const remove = k => api(`/api/w/${ws.id}/keys/${encodeURIComponent(k.id)}`, { method: 'DELETE' })
-    .then(() => { message.success('Key deleted'); keys.reload(); }).catch(e => message.error(e.message));
-
+/* ── API Keys (read-only) ───────────────────────────────────────────────── */
+const ApiKeysPage = ({ ws, me }) => {
+  const keys = useApi(`/api/w/${ws.id}/keys`);
+  const dim = t => <Text style={{ color: DP.textDim }}>{t}</Text>;
   const columns = [
     { title: 'Name', dataIndex: 'name', render: (v, r) => (
         <Flex vertical gap={4}><Text strong>{v}</Text>
-          <Tooltip title="For security, the full key is shown only once, at creation. Lost it? Rotate the key.">
+          <Tooltip title="Only the start and end of a key are shown. The full key is shown once, when it is created.">
             <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textDim, cursor: 'default' }}>{r.key}</Text>
           </Tooltip>
         </Flex>) },
-    forWorkspace && { title: 'Owner', dataIndex: 'owner', render: (v, r) =>
-        r.type === 'service' ? <Tag color="purple">Service</Tag> : <Text>{v}</Text> },
-    { title: 'Environment', dataIndex: 'env', render: v => v || <Text style={{ color: DP.textDim }}>—</Text> },
-    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : <Text style={{ color: DP.textDim }}>Workspace default</Text> },
-    { title: 'Monthly budget', dataIndex: 'usage_limit', render: (ul, r) =>
-        !ul ? <Text style={{ color: DP.textDim }}>No limit</Text>
-        : ul.type === 'cost' ? <BudgetCell spend={r.spend} limit={ul.credit_limit} alert={ul.alert_pct} />
-        : <Text>{fmtNum(ul.credit_limit)} tokens</Text> },
+    { title: 'Environment', dataIndex: 'env', render: v => v || dim('—') },
+    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Workspace default') },
+    { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
+        !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
+    { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
     { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : '—' },
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
-    { title: '', key: 'actions', width: 88, fixed: 'right', render: (_, r) => (
-        <Space size={4}>
-          <Popconfirm title="Rotate this key?" description="You get a new secret. The old one keeps working for a short time."
-            okText="Rotate" onConfirm={() => rotate(r)}>
-            <Tooltip title="Rotate"><Button size="small" type="text" icon={<icons.RedoOutlined />} style={{ color: DP.textMuted }} /></Tooltip>
-          </Popconfirm>
-          <Popconfirm title="Delete this key?" description="Anything using it stops working immediately."
-            okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => remove(r)}>
-            <Tooltip title="Delete"><Button size="small" danger type="text" icon={<icons.DeleteOutlined />} /></Tooltip>
-          </Popconfirm>
-        </Space>) },
-  ].filter(Boolean);
-
-  return (
-    <Flex vertical gap={16}>
-      <PageHeader icon={<icons.KeyOutlined />} title={forWorkspace ? 'Workspace Keys' : 'My API Keys'}
-        description={forWorkspace
-          ? 'Every key in this workspace. Create keys for members, or service keys for apps and pipelines.'
-          : 'Create, rotate, and delete your own keys. Rate limit and monthly budget are set per key.'} />
-      <SectionCard title={forWorkspace ? 'All keys' : 'Your API keys'} extra={
-        <Button type="primary" icon={<icons.PlusOutlined />} onClick={() => setModalOpen(true)}>Create API key</Button>}>
-        <Loaded state={keys}>{data => (
-          <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
-            emptyText={<Empty description="No keys yet" />} />
-        )}</Loaded>
-      </SectionCard>
-      <CreateKeyModal ws={ws} me={me} open={modalOpen} forWorkspace={forWorkspace}
-        onClose={created => { setModalOpen(false); if (created) keys.reload(); }} />
-      <Modal open={!!rotated} onCancel={() => { setRotated(null); keys.reload(); }} footer={null} width={520} title="Key rotated">
-        {rotated && <OnceKeyView full={rotated.full} onDone={() => { setRotated(null); keys.reload(); }}
-          note={rotated.old_key_expires_at && `The old key stops working ${dayjs(rotated.old_key_expires_at).format('MMM D, h:mm A')}.`} />}
-      </Modal>
-    </Flex>
-  );
-};
-
-/* ── Members (manager) ──────────────────────────────────────────────────── */
-const AVATARS = [{ bg: '#FFF2E0', color: '#AE5800' }, { bg: '#E8ECFF', color: '#3355FF' },
-  { bg: '#D8EFDA', color: '#1E7C3B' }, { bg: '#F3E8FF', color: '#7733FF' }, { bg: '#E0F6FA', color: '#0093E0' }];
-const avatarFor = n => AVATARS[[...n].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATARS.length];
-
-const MembersPage = ({ ws }) => {
-  const members = useApi(`/api/w/${ws.id}/members`);
-  const columns = [
-    { title: 'Member', dataIndex: 'name', render: (v, r) => {
-        const a = avatarFor(v);
-        return <Flex align="center" gap={8}>
-          <Avatar size={26} style={{ background: r.email ? a.bg : DP.headerBg, color: r.email ? a.color : DP.textDim, fontWeight: 700, fontSize: 12 }}>
-            {r.email ? initials(v) : <icons.ApiOutlined />}</Avatar>
-          <Flex vertical><Text strong>{v}</Text>
-            {r.email && <Text style={{ fontSize: 11.5, color: DP.textDim }}>{r.email}</Text>}</Flex></Flex>;
-      } },
-    { title: 'Role', dataIndex: 'role', render: v => v ? <Tag color={v === 'member' ? 'default' : 'blue'}>{v[0].toUpperCase() + v.slice(1)}</Tag> : null },
-    { title: 'Requests (30d)', dataIndex: 'requests', render: fmtNum, sorter: (a, b) => a.requests - b.requests },
-    { title: 'Spend (30d)', dataIndex: 'cost', render: fmtUsd, sorter: (a, b) => a.cost - b.cost, defaultSortOrder: 'descend' },
   ];
   return (
     <Flex vertical gap={16}>
-      <PageHeader icon={<icons.TeamOutlined />} title="Members"
-        description={`Usage and cost per member in ${ws.name}, for troubleshooting and reporting.`} />
-      <SectionCard title={`All members in ${ws.name}`}>
-        <Loaded state={members}>{data => <ResponsiveTable dataSource={data} columns={columns} rowKey="id" />}</Loaded>
+      <PageHeader icon={<icons.KeyOutlined />} title="API Keys" description={`Your AI Gateway API keys in ${ws.name}.`} />
+      {!ws.member && <Alert type="info" showIcon message="We can't show your keys in this workspace yet"
+        description={`We can't match ${me.user.email} to an AI Gateway identity in ${ws.name}. Ask your admin.`} />}
+      <SectionCard title="Your API keys">
+        <Loaded state={keys}>{data => (
+          <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
+            emptyText={<Empty description={`No API keys in ${ws.name}`} />} />
+        )}</Loaded>
       </SectionCard>
     </Flex>
   );
 };
 
+/* ── Catalog (read-only registry) ───────────────────────────────────────── */
 /* ── Catalog (read-only registry) ───────────────────────────────────────── */
 const price = v => v == null ? <Text style={{ color: DP.textDim }}>—</Text> : fmtUsd(v);
 
@@ -775,7 +369,7 @@ const CatalogPage = ({ ws, me }) => {
   return (
     <Flex vertical gap={16}>
       <PageHeader icon={<icons.AppstoreOutlined />} title="Catalog"
-        description={`Models and MCP servers approved for this workspace. Availability is governed in ${me.config.adminConsoleName}.`} />
+        description={`The models and MCP servers you can use in ${ws.name}.`} />
       <Segmented value={tab} onChange={setTab} size="large" style={{ alignSelf: 'flex-start' }}
         options={[{ label: 'Models', value: 'models' }, { label: 'MCP servers', value: 'mcp' }]} />
       <Loaded state={catalog}>{c => tab === 'models' ? <ModelsTable models={c.models} /> : <McpTable servers={c.mcpServers} />}</Loaded>
@@ -783,206 +377,33 @@ const CatalogPage = ({ ws, me }) => {
   );
 };
 
-/* ── Shell ──────────────────────────────────────────────────────────────── */
-const MEMBER_NAV = [{ group: 'My workspace', items: [
-  { key: 'start', label: 'Get Started', icon: <icons.RocketOutlined /> },
-  { key: 'overview', label: 'My Overview', icon: <icons.DashboardOutlined /> },
-  { key: 'keys', label: 'My API Keys', icon: <icons.KeyOutlined /> },
-  { key: 'catalog', label: 'Catalog', icon: <icons.AppstoreOutlined /> },
-] }];
-const MANAGER_NAV = [
-  { group: 'Workspace', items: [
-    { key: 'overview', label: 'Overview', icon: <icons.DashboardOutlined /> },
-    { key: 'members', label: 'Members', icon: <icons.TeamOutlined /> },
-    { key: 'wskeys', label: 'Workspace Keys', icon: <icons.SafetyOutlined /> },
-    { key: 'catalog', label: 'Catalog', icon: <icons.AppstoreOutlined /> },
-  ] },
-  { group: 'My workspace', items: [
-    { key: 'start', label: 'Get Started', icon: <icons.RocketOutlined /> },
-    { key: 'keys', label: 'My API Keys', icon: <icons.KeyOutlined /> },
-  ] },
-];
-
-const roleTag = (role, long) => (
-  <Tag color={role === 'manager' ? 'blue' : 'default'}
-    style={long ? { fontSize: 10, lineHeight: '14px', padding: '0 6px', marginInlineEnd: 0 } : { marginInlineEnd: 0 }}>
-    {role === 'manager' ? (long ? 'Workspace manager' : 'Manager') : 'Member'}</Tag>
-);
-
-const WorkspaceSwitcher = ({ ws, workspaces, onChange }) => (
-  <Dropdown trigger={['click']} menu={{
-    items: workspaces.map(w => ({ key: w.id, label: (
-      <Flex justify="space-between" align="center" gap={24}><span>{w.name}</span>{roleTag(w.role)}</Flex>) })),
-    onClick: ({ key }) => onChange(key) }}>
-    <Button block style={{ height: 'auto', padding: '8px 10px', background: DP.headerBg, borderColor: DP.border }}>
-      <Flex justify="space-between" align="center" style={{ width: '100%' }}>
-        <Flex vertical align="flex-start" gap={3}>
-          <Space size={6}><icons.AppstoreOutlined style={{ fontSize: 12, color: DP.textMuted }} />
-            <Text strong style={{ fontSize: 12.5 }}>{ws.name}</Text></Space>
-          {roleTag(ws.role, true)}
-        </Flex>
-        <icons.DownOutlined style={{ fontSize: 10, color: DP.textDim }} />
-      </Flex>
-    </Button>
-  </Dropdown>
-);
-
-/* The sidebar body, shared by the desktop Sider and the mobile Drawer. onClose shows a close button (drawer only). */
-const SidebarContent = ({ me, ws, onWorkspaceChange, active, onNavSelect, onClose }) => {
-  const nav = ws.role === 'manager' ? MANAGER_NAV : MEMBER_NAV;
-  const items = nav.flatMap(g => [{ key: `g-${g.group}`, type: 'group', label: g.group },
-    ...g.items.map(n => ({ key: n.key, icon: n.icon, label: n.label }))]);
-  const a = avatarFor(me.user.name);
-  const { adminConsoleName, adminConsoleUrl, portalName } = me.config;
-  return (
-      <Flex vertical style={{ height: '100%' }}>
-        <Flex align="center" gap={10} style={{ padding: '18px 16px' }}>
-          <BrandMark name={portalName} />
-          <Text strong style={{ fontSize: 13.5, flex: 1, minWidth: 0 }} ellipsis>{portalName}</Text>
-          {onClose && <Button type="text" size="small" aria-label="Close navigation" onClick={onClose}
-            icon={<icons.CloseOutlined />} style={{ color: DP.textMuted, flex: 'none' }} />}
-        </Flex>
-        <div style={{ padding: '0 12px 12px' }}>
-          <WorkspaceSwitcher ws={ws} workspaces={me.workspaces} onChange={onWorkspaceChange} />
-        </div>
-        <Menu mode="inline" selectedKeys={[active]} style={{ borderInlineEnd: 'none', flex: 1 }}
-          items={items} onClick={({ key }) => onNavSelect(key)} />
-        <Flex vertical gap={12} style={{ padding: 16, borderTop: `1px solid ${DP.border}` }}>
-          <Tooltip title={`Guardrails, policies, and access controls are administered in ${adminConsoleName}`}>
-            <Flex align="center" justify="space-between" gap={8}
-              onClick={() => adminConsoleUrl && window.open(adminConsoleUrl, '_blank', 'noopener')}
-              style={{ padding: '8px 10px', border: `1px solid ${DP.border}`, borderRadius: 8, background: DP.surfaceAlt,
-                       cursor: adminConsoleUrl ? 'pointer' : 'default' }}>
-              <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-                <IconChip icon={<icons.SafetyCertificateOutlined />} bg={DP.primarySoft} color={DP.primary} size={28} radius={7} fontSize={14} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>Admin console</div>
-                  <div style={{ fontSize: 10.5, color: DP.textDim, whiteSpace: 'nowrap' }}>Guardrails, policies, access</div>
-                </div>
-              </Flex>
-              {adminConsoleUrl && <icons.ExportOutlined style={{ color: DP.textDim, fontSize: 12, flex: 'none' }} />}
-            </Flex>
-          </Tooltip>
-          <Dropdown trigger={['click']} menu={{ items: [{ key: 'out', icon: <icons.LogoutOutlined />, label: 'Sign out' }],
-            onClick: () => { window.location.href = '/auth/logout'; } }}>
-            <Flex align="center" gap={8} style={{ cursor: 'pointer', minWidth: 0 }}>
-              <Avatar style={{ background: a.bg, color: a.color, fontWeight: 700, flex: 'none' }}>{initials(me.user.name)}</Avatar>
-              <div style={{ minWidth: 0 }}><div style={{ fontSize: 12, fontWeight: 700 }}>{me.user.name}</div>
-                <div style={{ fontSize: 11, color: DP.textDim, overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.email}</div></div>
-            </Flex>
-          </Dropdown>
-        </Flex>
-      </Flex>
-  );
-};
-
-/* lg and up: a fixed sidebar. Below lg (tablets, split-screen laptops, phones): a top bar with a menu button that opens the same sidebar in a drawer. */
-const DRAWER_BELOW = 992;
-const Shell = ({ me, ws, onWorkspaceChange, active, onNavSelect, children }) => {
-  const desktop = Grid.useBreakpoint().lg ?? window.innerWidth >= DRAWER_BELOW;
-  const mobile = useIsMobile();
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (desktop) setOpen(false); }, [desktop]);
-  const nav = { me, ws, active,
-    onNavSelect: key => { setOpen(false); onNavSelect(key); },
-    onWorkspaceChange: id => { setOpen(false); onWorkspaceChange(id); } };
-  const label = [...MANAGER_NAV, ...MEMBER_NAV].flatMap(g => g.items).find(n => n.key === active)?.label;
-  return (
-    <Layout style={{ minHeight: '100vh', background: DP.bg, fontFamily: DP.font }}>
-      {desktop ? (
-        <Layout.Sider width={232} style={{ background: DP.surface, borderRight: `1px solid ${DP.border}` }}>
-          <SidebarContent {...nav} />
-        </Layout.Sider>
-      ) : (
-        <Drawer open={open} onClose={() => setOpen(false)} placement="left" width={272} closable={false}
-          styles={{ body: { padding: 0 } }} rootStyle={{ fontFamily: DP.font }}>
-          <SidebarContent {...nav} onClose={() => setOpen(false)} />
-        </Drawer>
-      )}
-      <Layout style={{ background: DP.bg, minWidth: 0 }}>
-        {!desktop && (
-          <Flex align="center" gap={10} style={{ position: 'sticky', top: 0, zIndex: 10, height: 56, padding: '0 12px',
-            background: DP.surface, borderBottom: `1px solid ${DP.border}` }}>
-            <Button type="text" aria-label="Open navigation" onClick={() => setOpen(true)}
-              icon={<icons.MenuOutlined style={{ fontSize: 16 }} />} style={{ color: DP.text, flex: 'none' }} />
-            <BrandMark name={me.config.portalName} size={26} />
-            <Text strong style={{ fontSize: 13.5, minWidth: 0 }} ellipsis>{me.config.portalName}</Text>
-            {label && <Text style={{ fontSize: 12.5, color: DP.textMuted, marginInlineStart: 'auto', flex: 'none' }}>{label}</Text>}
-          </Flex>
-        )}
-        <Layout.Content style={{ padding: mobile ? 16 : 24, minWidth: 0 }}>{children}</Layout.Content>
-      </Layout>
-    </Layout>
-  );
-};
-
 /* ── App ────────────────────────────────────────────────────────────────── */
-const LoginScreen = ({ portalName, error }) => {
-  const [loading, setLoading] = useState(false);
-  return (
-    <Flex align="center" justify="center" style={{ minHeight: '100vh', fontFamily: DP.font, padding: 16, boxSizing: 'border-box',
-      background: `radial-gradient(1200px 600px at 50% -10%, ${DP.primarySoft} 0%, ${DP.bg} 60%)` }}>
-      <Card bordered style={{ width: '100%', maxWidth: 400, borderColor: DP.border, boxShadow: '0 8px 28px rgba(0,0,0,0.06)' }}
-        bodyStyle={{ padding: 'clamp(20px, 6vw, 32px)' }}>
-        <Flex vertical align="center" gap={20}>
-          <Flex align="center" gap={10}>
-            <BrandMark name={portalName} size={34} />
-            <Text strong style={{ fontSize: 16 }}>{portalName}</Text>
-          </Flex>
-          <Flex vertical align="center" gap={4} style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 18, fontWeight: 700, color: DP.text }}>Sign in to your workspace</div>
-            <div style={{ fontSize: 13, color: DP.textMuted, lineHeight: 1.5 }}>
-              Use your organization single sign-on to continue.
-            </div>
-          </Flex>
-          {error && <Alert type="error" showIcon message={error} style={{ width: '100%' }} />}
-          <Button type="primary" block size="large" loading={loading}
-            onClick={() => { setLoading(true); window.location.href = '/auth/login'; }}
-            icon={loading ? null : <icons.SafetyCertificateOutlined />}>
-            {loading ? 'Signing in…' : 'Log in with SSO'}
-          </Button>
-        </Flex>
-      </Card>
-    </Flex>
-  );
-};
+const NAV = [
+  { key: 'start', label: 'Getting Started', icon: <icons.RocketOutlined /> },
+  { key: 'overview', label: 'Overview', icon: <icons.DashboardOutlined /> },
+  { key: 'keys', label: 'API Keys', icon: <icons.KeyOutlined /> },
+  { key: 'catalog', label: 'Catalog', icon: <icons.AppstoreOutlined /> },
+];
+const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
 
 function App() {
-  const [me, setMe] = useState(undefined);       // undefined: loading, null: signed out
-  const [error, setError] = useState(null);
-  const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem('workspace'));
-  const [active, setActive] = useState(null);
-
-  useEffect(() => {
-    api('/api/me').then(setMe, e => { setMe(null); if (e.message !== 'Signed out') setError(e.message); });
-    const out = () => setMe(null);
-    window.addEventListener('signed-out', out);
-    return () => window.removeEventListener('signed-out', out);
-  }, []);
+  const { me, error, reload } = useMe('/api/me');
+  const [ws, chooseWorkspace] = useWorkspace('workspace', me?.workspaces);
+  const [active, setActive] = useState('start');
   useEffect(() => { if (me?.config) document.title = me.config.portalName; }, [me]);
 
   let body;
-  if (me === undefined) body = <Flex align="center" justify="center" style={{ minHeight: '100vh' }}><Spin size="large" /></Flex>;
-  else if (!me) body = <LoginScreen portalName={document.title} error={error} />;
-  else if (!me.workspaces.length) body = <Result status="403" title="No workspace yet"
-    subTitle="You are not a member of any workspace. Ask your workspace manager to add you." />;
+  if (error) body = <LoadError message={error} onRetry={reload} />;
+  else if (me === undefined) body = <Centered><Spin size="large" /></Centered>;
+  else if (!me) body = <LoginScreen portalName={document.title} title="Sign in to your workspace" loginHref="/auth/login" />;
+  else if (!ws) body = <Centered><Result status="403" title="No workspace yet"
+    subTitle="Your sign-in is not mapped to any workspace. Ask your admin to add you to the right group." /></Centered>;
   else {
-    const ws = me.workspaces.find(w => w.id === workspaceId) || me.workspaces[0];
-    const isManager = ws.role === 'manager';
-    const page = active || (isManager ? 'overview' : 'start');
-    // Key per page too: My API Keys and Workspace Keys share one component.
-    const props = { ws, me, key: `${ws.id}:${page}`, onNavigate: setActive };
-    const pages = {
-      start: <GetStartedPage {...props} />,
-      overview: <OverviewPage {...props} scope={isManager ? 'workspace' : 'me'} />,
-      keys: <ApiKeysPage {...props} scope="mine" />,
-      catalog: <CatalogPage {...props} />,
-      ...(isManager && { members: <MembersPage {...props} />, wskeys: <ApiKeysPage {...props} scope="all" /> }),
-    };
-    const switchWorkspace = id => { localStorage.setItem('workspace', id); setWorkspaceId(id); setActive(null); };
+    const Page = PAGES[active] || GetStartedPage;
     body = (
-      <Shell me={me} ws={ws} onWorkspaceChange={switchWorkspace} active={page} onNavSelect={setActive}>
-        {pages[page] || pages.catalog}
+      <Shell me={me} ws={ws} nav={NAV} active={active} onNavSelect={setActive}
+        onWorkspaceChange={id => { chooseWorkspace(id); setActive('start'); }}>
+        <Page key={`${ws.id}:${active}`} ws={ws} me={me} onNavigate={setActive} />
       </Shell>
     );
   }
