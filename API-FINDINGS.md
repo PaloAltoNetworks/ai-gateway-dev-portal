@@ -69,6 +69,10 @@ Other facts about keys:
 - `/ai_gw/admin/v2/integrations`, `/v2/models` and `/v2/feedback` return `AUTHZ_DENIED` with a workspace-scoped role.
 - The test workspace has no integrations, providers or MCP servers yet, so it cannot serve inference.
 - The test tenant's gateway host is internal (VPN only).
+- **With a provider in the workspace (2026-12-09):** `/providers` lists it (`slug`, `integration_id`, `integration_slug`, `status`), `/integrations` lists its integration, and `/mcp-servers` lists MCP servers with `url`, `auth_type`, `status`.
+- **`GET /ai_gw/v2/providers/models?workspace_id=` lists the workspace's models**: `{object, total, data:[{slug, base_model_slug, provider_count, supported_providers, provider_details:{id, ai_provider_id, integration_id}}]}`. `provider_details.id` is the provider's `id`, so a model's gateway name is `@<provider slug>/<model slug>`. It carries no pricing.
+- **`GET /integrations/{slug}/models` returns 403** ("You do not have enough permissions") for a workspace-scoped role: integrations are organisation-level. Pricing therefore needs an org-level role; the portal must list models from `/providers/models` and treat prices as optional.
+- A service key created through the API served real requests through the gateway: `@vertex/anthropic.claude-haiku-5-5` and `@vertex/gemini-3.8-flash` both answered 200.
 
 ## Identity
 
