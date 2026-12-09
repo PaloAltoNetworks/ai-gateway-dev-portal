@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-4-0">
+<div class="when"><a href="#v1-4-0">1.4.0</a><span>9 December 2026</span></div>
+<div class="notes">
+<p>Sign-in problems show as a plain notice on the sign-in screen instead of a page of raw JSON, and the portal stops gracefully.</p>
+<ul><li><strong>Every way sign-in can fail has its own notice.</strong> Access denied, a provider that is down or returns an error, a sign-in that took too long, an unverified email, a missing email: each sends the person back to the sign-in screen with one sentence that says what happened and what to do. The portal's log has a matching <code>sign-in outcome=... reason=...</code> line.</li><li><strong>Two tabs can sign in at once.</strong> Each sign-in keeps its own state, so starting a second one no longer breaks the first.</li><li><strong>Signing out says so,</strong> and a session that ends while the page is open says &quot;Your session ended&quot;. Sign out is now a POST from the portal, so another site cannot sign anyone out.</li><li><strong>The deploy check knows more.</strong> It says when the portal is still starting, when Strata Cloud Manager refuses its service account, and why sign-in could not start.</li><li><strong>Graceful stop.</strong> On SIGTERM the portal finishes open requests (up to 10 seconds) before it exits, and the generated Kubernetes Deployment waits 5 seconds first, so rollouts drop no requests.</li><li>An ID token without an expiry time is now refused.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-3-1">
 <div class="when"><a href="#v1-3-1">1.3.1</a><span>9 December 2026</span></div>
 <div class="notes">

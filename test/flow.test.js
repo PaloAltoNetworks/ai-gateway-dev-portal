@@ -205,7 +205,7 @@ test('try it on this machine: the user portal starts from the saved setup and si
   // Sign in the way a browser would: portal -> SSO provider -> callback -> session cookie.
   const login = await fetch(`${at}/auth/login`, { redirect: 'manual' });
   assert.equal(login.status, 302);
-  const oidc = login.headers.getSetCookie().find(c => c.startsWith('oidc=')).split(';')[0];
+  const oidc = login.headers.getSetCookie().find(c => c.startsWith('oidc_')).split(';')[0];
   const authorize = await fetch(login.headers.get('location'), { redirect: 'manual' });
   const back = new URL(authorize.headers.get('location'));
   assert.equal(back.origin, local.url);

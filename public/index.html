@@ -29,6 +29,7 @@
   /* Tables */
   .key-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
   .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .login-notice { max-width: 400px; margin: var(--space-2) auto var(--space-4); text-align: left; text-wrap: pretty; }
   .key-mask .link-btn { margin-left: var(--space-2); font-family: var(--font-sans); }
   .key-full { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); line-height: 18px; cursor: pointer; }
@@ -390,7 +391,7 @@ const Portal = ({ me, ws, choose }) => {
         ? <IconButton label="Open menu" icon="menu" size="lg" tip="bottom-end" aria-expanded={menu} onClick={() => setMenu(true)} />
         : <>
             <NavLinks items={NAV} active={page} />
-            <AccountMenu user={me.user} items={[{ key: 'out', label: 'Sign out', icon: 'sign-out', href: '/auth/logout' }]} />
+            <AccountMenu user={me.user} items={[{ key: 'out', label: 'Sign out', icon: 'sign-out', onSelect: signOut }]} />
           </>}>
       {!narrow && <><span className="topbar-div" aria-hidden="true" /><WorkspaceSwitcher me={me} ws={ws} choose={choose} /></>}
     </TopBar>
@@ -403,7 +404,7 @@ const Portal = ({ me, ws, choose }) => {
       <NavLinks items={NAV} active={page} vertical onSelect={() => setMenu(false)} />
       <SheetDivider />
       <Account user={me.user} />
-      <Button variant="ghost" icon="sign-out" href="/auth/logout">Sign out</Button>
+      <Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>
     </Sheet>
     <main id="main" className="page wrap">
       <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} />
@@ -412,13 +413,52 @@ const Portal = ({ me, ws, choose }) => {
 };
 
 /* ── Screens with nothing to show ───────────────────────────────────────── */
+// Sign out is a POST from this page, so another site cannot sign anyone out.
+const signOut = () => {
+  const f = document.createElement('form');
+  f.method = 'post'; f.action = '/auth/logout';
+  document.body.append(f);
+  f.submit();
+};
+
+// Why the person is on the sign-in screen: the server's /?auth=<outcome>, read once and dropped from the
+// address, or a session that ended while the page was open. Same sentences as SIGN_IN_NOTICES in server.js.
+const SIGN_IN_NOTICES = {
+  signed_out: 'You signed out of {name}. Your company account may still be signed in on this browser.',
+  expired: 'Your session ended. Sign in again.',
+  denied: 'Your company account is not allowed to use this portal. Ask your admin for access.',
+  provider_error: 'Your sign-in provider returned an error. Try again. If it happens again, tell your admin.',
+  tx_expired: 'Sign-in took too long or started in another tab. Sign in again.',
+  provider_unavailable: 'Your sign-in provider did not answer. Try again in a minute.',
+  failed: 'Sign-in could not finish. Try again. If it happens again, tell your admin.',
+  unverified_email: 'Your sign-in provider says your email address is not verified. Ask your admin.',
+  no_email: 'Your account has no email address, which the portal needs. Ask your admin.',
+};
+const authOutcome = (() => {
+  const q = new URLSearchParams(window.location.search);
+  const a = q.get('auth');
+  if (a == null) return null;
+  q.delete('auth');
+  window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
+  return a;
+})();
+
 const Login = () => {
   const [going, setGoing] = useState(false);
   useEffect(() => { document.title = portalName; }, []);
+  // Back from the provider restores this page from the browser's cache with the button still spinning.
+  useEffect(() => {
+    const back = e => { if (e.persisted) setGoing(false); };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
+  const key = authOutcome && SIGN_IN_NOTICES[authOutcome] ? authOutcome : window.signedOutReason === 'expired' ? 'expired' : null;
   return (
     <Doorway title={portalName}
       actions={<Button variant="primary" size="lg" block loading={going}
         onClick={() => { setGoing(true); window.location.href = '/auth/login'; }}>Sign in with SSO</Button>}>
+      {key && <Alert tone={key === 'signed_out' || key === 'expired' ? 'info' : 'warning'} className="login-notice">
+        {SIGN_IN_NOTICES[key].replace('{name}', portalName)}</Alert>}
       Sign in with your company account.
     </Doorway>
   );
@@ -435,7 +475,7 @@ function App() {
   if (me === undefined) return <BootSkeleton />;
   if (!me) return <Login />;
   if (!ws) return (
-    <Doorway title="No workspace yet" actions={<Button variant="ghost" icon="sign-out" href="/auth/logout">Sign out</Button>}>
+    <Doorway title="No workspace yet" actions={<Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>}>
       Your sign-in is not mapped to a workspace. Ask your admin.
     </Doorway>
   );

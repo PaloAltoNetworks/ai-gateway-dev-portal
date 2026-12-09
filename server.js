@@ -59,6 +59,27 @@ const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonc
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
 const list = v => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 
+/** How a sign-in ends. Every outcome but ok redirects to /?auth=<outcome>; the page shows SIGN_IN_NOTICES[outcome]. */
+export const SIGN_IN_OUTCOMES = Object.freeze(['ok', 'denied', 'provider_error', 'tx_expired', 'provider_unavailable', 'failed', 'unverified_email', 'no_email']);
+/** The sentences the sign-in screen shows for each ?auth= value (public/index.html keeps the same list). */
+export const SIGN_IN_NOTICES = Object.freeze({
+  signed_out: 'You signed out of {name}. Your company account may still be signed in on this browser.',
+  expired: 'Your session ended. Sign in again.',
+  denied: 'Your company account is not allowed to use this portal. Ask your admin for access.',
+  provider_error: 'Your sign-in provider returned an error. Try again. If it happens again, tell your admin.',
+  tx_expired: 'Sign-in took too long or started in another tab. Sign in again.',
+  provider_unavailable: 'Your sign-in provider did not answer. Try again in a minute.',
+  failed: 'Sign-in could not finish. Try again. If it happens again, tell your admin.',
+  unverified_email: 'Your sign-in provider says your email address is not verified. Ask your admin.',
+  no_email: 'Your account has no email address, which the portal needs. Ask your admin.',
+});
+export const PORTAL_PHASES = Object.freeze(['warming', 'ready', 'misconfigured']);
+class SignInFailed extends Error { constructor(outcome, reason) { super(reason); this.outcome = outcome; } }
+const signInFail = (outcome, reason) => {
+  if (!SIGN_IN_OUTCOMES.includes(outcome) || outcome === 'ok') throw new Error(`not a sign-in failure: ${outcome}`);
+  throw new SignInFailed(outcome, reason);
+};
+
 export function createApp(env = process.env) {
   const port = Number(env.PORT) || 3000;
   const trim = u => (u || '').replace(/\/$/, '');
@@ -101,13 +122,18 @@ export function createApp(env = process.env) {
   const hmac = p => crypto.createHmac('sha256', cfg.sessionSecret).update(p).digest('base64url');
   // Each cookie carries its purpose, so the sign-in state cookie can never stand in for a session.
   const sign = (typ, obj) => { const p = Buffer.from(JSON.stringify({ ...obj, typ })).toString('base64url'); return `${p}.${hmac(p)}`; };
-  const unsign = (typ, v) => {
-    const [p, s] = (v || '').split('.');
+  // A signed cookie is absent, invalid (bad signature, another purpose, unreadable), expired or active.
+  const readSigned = (typ, v) => {
+    if (!v) return { state: 'absent' };
+    const [p, s] = v.split('.');
     // Compare bytes, not characters: a non-ASCII signature of the right length would make timingSafeEqual throw.
     const got = Buffer.from(s || ''), want = Buffer.from(hmac(p || ''));
-    if (!s || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-    try { const obj = JSON.parse(Buffer.from(p, 'base64url')); return obj.typ === typ && obj.exp > Date.now() ? obj : null; } catch { return null; }
+    if (!s || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return { state: 'invalid' };
+    let obj; try { obj = JSON.parse(Buffer.from(p, 'base64url')); } catch { return { state: 'invalid' }; }
+    if (obj?.typ !== typ) return { state: 'invalid' };
+    return obj.exp > Date.now() ? { state: 'active', value: obj } : { state: 'expired' };
   };
+  const unsign = (typ, v) => { const r = readSigned(typ, v); return r.state === 'active' ? r.value : null; };
   const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean)
     .map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
   const setCookie = (res, name, value, maxAgeSec) => res.appendHeader('Set-Cookie',
@@ -132,25 +158,35 @@ export function createApp(env = process.env) {
   const sameIssuer = (a, b) => String(a || '').replace(/\/$/, '') === String(b || '').replace(/\/$/, '');
   const onIssuerOrigin = u => { try { const x = new URL(u), i = new URL(cfg.oidc.issuer); return x.origin === i.origin && (x.protocol === 'https:' || isLoopback(u)); } catch { return false; } };
   const discovery = () => cached('oidc', 3_600_000, async () => {
-    const r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { redirect: 'error' });
-    if (!r.ok) throw new HttpError(502, 'Your sign-in provider did not answer. Try again later.');
-    const d = await r.json();
-    if (!sameIssuer(d.issuer, cfg.oidc.issuer) || !onIssuerOrigin(d.token_endpoint) || !/^https?:\/\//.test(d.authorization_endpoint || '')) {
-      console.error(`OIDC discovery refused: issuer ${d.issuer}, token endpoint ${d.token_endpoint}`);
-      throw new HttpError(502, 'Sign-in is not set up correctly. Ask your admin.');
+    let r, d;
+    try { r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { redirect: 'error', signal: AbortSignal.timeout(10_000) }); } catch (err) {
+      signInFail('provider_unavailable', `discovery: ${err.name === 'TimeoutError' ? 'no answer in 10 s' : err.message}`);
+    }
+    if (r.status >= 500) signInFail('provider_unavailable', `discovery answered ${r.status}`);
+    if (!r.ok) signInFail('provider_error', `discovery answered ${r.status}`);
+    try { d = await r.json(); } catch { signInFail('provider_error', 'discovery document is not JSON'); }
+    if (!sameIssuer(d?.issuer, cfg.oidc.issuer) || !onIssuerOrigin(d.token_endpoint) || !isUrl(d.authorization_endpoint)) {
+      signInFail('provider_error', `discovery refused: issuer ${d?.issuer}, token endpoint ${d?.token_endpoint}`);
     }
     return d;
   });
+  const txCookie = state => `oidc_${state.slice(0, 12)}`;
+  const isUrl = v => { try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; } };
+  // The sign-in groups are a snapshot: a change in the IdP shows at the next sign-in, within SESSION_HOURS.
   const startSession = (res, s) => setCookie(res, 'sid', sign('sid', { ...s, exp: Date.now() + cfg.sessionHours * 3_600_000 }), cfg.sessionHours * 3600);
   const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
   const rand = () => crypto.randomBytes(32).toString('base64url');
 
   // After sign-in, always back to /: the portal has one page, so there is nothing to remember.
-  async function login(res) {
+  async function login(req, res) {
     if (cfg.devEmail) { startSession(res, { email: cfg.devEmail, groups: cfg.devGroups }); return redirect(res, '/'); }
     const d = await discovery();
     const t = { state: rand(), nonce: rand(), verifier: rand(), exp: Date.now() + 600_000 };
-    setCookie(res, 'oidc', sign('oidc', t), 600);
+    // One cookie per sign-in, so two tabs signing in at once do not undo each other. At most 3 stay: the oldest go.
+    const jar = cookies(req);
+    const live = Object.keys(jar).filter(k => k.startsWith('oidc_')).map(k => ({ k, exp: unsign('oidc', jar[k])?.exp ?? 0 })).sort((a, b) => b.exp - a.exp);
+    for (const { k } of live.slice(2)) setCookie(res, k, '', 0);
+    setCookie(res, txCookie(t.state), sign('oidc', t), 600);
     const u = new URL(d.authorization_endpoint);
     u.search = new URLSearchParams({
       response_type: 'code', client_id: cfg.oidc.clientId, redirect_uri: redirectUri, scope: cfg.oidc.scopes,
@@ -160,40 +196,66 @@ export function createApp(env = process.env) {
     redirect(res, u);
   }
 
+  // Exactly one outcome per callback; only this sign-in's cookie is cleared.
   async function callback(req, res, url) {
-    const t = unsign('oidc', cookies(req).oidc);
-    setCookie(res, 'oidc', '', 0);
-    if (!t || url.searchParams.get('state') !== t.state) throw new HttpError(400, 'Sign-in expired. Try again.');
+    const state = url.searchParams.get('state') || '';
+    const jar = cookies(req);
+    // The legacy single `oidc` cookie still finishes a sign-in begun before this version.
+    const own = /^[A-Za-z0-9_-]{12}/.test(state) && jar[txCookie(state)] ? txCookie(state) : 'oidc';
+    setCookie(res, own, '', 0);
+    const said = url.searchParams.get('error');
+    if (said) signInFail(said === 'access_denied' ? 'denied' : 'provider_error', `provider said ${said.slice(0, 60)}`);
+    const tx = readSigned('oidc', jar[own]);
+    if (tx.state !== 'active') signInFail('tx_expired', tx.state === 'absent' ? 'no sign-in cookie for this state' : `sign-in cookie ${tx.state}`);
+    const t = tx.value;
+    if (state !== t.state) signInFail('tx_expired', 'state mismatch');
     const d = await discovery();
-    const r = await fetch(d.token_endpoint, {
-      method: 'POST', redirect: 'error', verbose: false,
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded',
-        authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(cfg.oidc.clientId)}:${encodeURIComponent(cfg.oidc.clientSecret)}`).toString('base64'),
-      },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: redirectUri, code_verifier: t.verifier }),
-    });
-    if (!r.ok) { console.error('token exchange failed', r.status, await r.text()); throw new HttpError(502, 'Sign-in failed. Try again.'); }
-    const { id_token } = await r.json();
+    let r;
+    try {
+      r = await fetch(d.token_endpoint, {
+        method: 'POST', redirect: 'error', verbose: false, signal: AbortSignal.timeout(10_000),
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(cfg.oidc.clientId)}:${encodeURIComponent(cfg.oidc.clientSecret)}`).toString('base64'),
+        },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: redirectUri, code_verifier: t.verifier }),
+      });
+    } catch (err) { signInFail('provider_unavailable', `token endpoint: ${err.name === 'TimeoutError' ? 'no answer in 10 s' : err.message}`); }
+    if (r.status >= 500) signInFail('provider_unavailable', `token endpoint answered ${r.status}`);
+    if (!r.ok) signInFail('failed', `token endpoint answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
     // OIDC Core 3.1.3.7: an ID token fetched directly from the token endpoint over TLS
     // may rely on TLS instead of a signature check, so no JWKS handling is needed.
-    const c = JSON.parse(Buffer.from(String(id_token).split('.')[1] || '', 'base64url'));
-    if (c.iss !== d.issuer || ![].concat(c.aud).includes(cfg.oidc.clientId) || c.exp * 1000 < Date.now() || c.nonce !== t.nonce) {
-      throw new HttpError(401, 'Sign-in failed. Try again.');
-    }
+    let c;
+    try { c = JSON.parse(Buffer.from(String((await r.json()).id_token).split('.')[1] || '', 'base64url')); } catch { c = null; }
+    if (!c || typeof c !== 'object') signInFail('failed', 'id_token missing or not JSON');
+    if (c.iss !== d.issuer) signInFail('failed', 'iss is not the issuer');
+    if (![].concat(c.aud).includes(cfg.oidc.clientId)) signInFail('failed', 'aud is not this client');
+    if (c.nonce !== t.nonce) signInFail('failed', 'nonce mismatch');
+    if (!(Number(c.exp) * 1000 > Date.now())) signInFail('failed', 'exp missing or past');
     // The email decides whose keys and usage a person sees, so an address the IdP calls unverified is refused.
     // (=== false: Entra and other workforce IdPs leave email_verified out.)
     // Only the claim the admin chose (email by default) names a person: a username someone may pick for
     // themselves must not stand in for it.
-    if (c.email_verified === false) throw new HttpError(401, 'Your SSO email address is not verified');
+    if (c.email_verified === false) signInFail('unverified_email', 'email_verified is false');
     const email = String(c[cfg.oidc.emailClaim] || '').toLowerCase();
-    if (!email.includes('@')) throw new HttpError(401, 'Your SSO account has no email address');
+    if (!email.includes('@')) signInFail('no_email', `no email in the ${cfg.oidc.emailClaim} claim`);
     // Groups keep the cookie small: only those the portal is configured to look at are kept.
     const known = new Set(Object.values(cfg.workspaceGroups || {}).flat());
     const groups = [].concat(c[cfg.oidc.groupsClaim] || []).map(String).filter(g => known.has(g));
     startSession(res, { email, name: c.name || null, groups });
     redirect(res, '/');
   }
+
+  /* ── Phase: warming | ready | misconfigured ── */
+  // warming: warm() has not settled. misconfigured: Strata Cloud Manager refused the service account (400, 401, 403).
+  // While misconfigured, /healthz starts at most one background mint every 30 s, so the phase recovers without traffic.
+  let warming = false, lastProbe = 0;
+  const portalPhase = () => (warming ? 'warming' : [400, 401, 403].includes(gw.lastAuthStatus()) ? 'misconfigured' : 'ready');
+  const healthPhase = () => {
+    const phase = portalPhase();
+    if (phase === 'misconfigured' && Date.now() - lastProbe >= 30_000) { lastProbe = Date.now(); gw.warmToken().catch(() => {}); }
+    return phase;
+  };
 
   /* ── HTTP ── */
   const json = (res, status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
@@ -206,9 +268,11 @@ export function createApp(env = process.env) {
     res.writeHead(200, headers);
     res.end(body);
   };
-  const sessionOf = req => {
-    const s = unsign('sid', cookies(req).sid);
-    return s && typeof s.email === 'string' && s.email.includes('@') ? s : null;
+  // absent | invalid | expired | active, with the session when active.
+  const sessionStatus = req => {
+    const r = readSigned('sid', cookies(req).sid);
+    if (r.state === 'active' && !(typeof r.value.email === 'string' && r.value.email.includes('@'))) return { state: 'invalid' };
+    return r;
   };
   const match = (p, re) => { const x = p.match(re); try { return x && x.slice(1).map(decodeURIComponent); } catch { return null; } };
 
@@ -222,16 +286,31 @@ export function createApp(env = process.env) {
     if (req.method === 'GET' && p === '/') return page(req, res);
     // The admin console's deploy check reads app to tell this portal apart from anything else at the address.
     // delivery: which key it opens sealed key values with, so the console can tell the latest settings are deployed.
-    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, delivery });
-    if (p === '/auth/login') return login(res);
-    if (p === '/auth/callback') return callback(req, res, url);
-    if (p === '/auth/logout') { setCookie(res, 'sid', '', 0); return redirect(res, '/'); }
+    // phase: warming | ready | misconfigured, so the deploy check can tell a portal still starting, or one
+    // whose service account Strata Cloud Manager refuses, from one that works.
+    if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery });
+    if (p === '/auth/login' || p === '/auth/callback') {
+      try { return await (p === '/auth/login' ? login(req, res) : callback(req, res, url)); } catch (err) {
+        const outcome = err instanceof SignInFailed ? err.outcome : 'failed';
+        if (!(err instanceof SignInFailed)) console.error(err);
+        console.error(`sign-in outcome=${outcome} reason=${err.message}`);
+        return redirect(res, `/?auth=${outcome}`);
+      }
+    }
+    // POST from the page (same origin only). GET stays for pages loaded before this version.
+    if (p === '/auth/logout') {
+      if (req.method === 'POST' && req.headers.origin !== new URL(cfg.publicUrl).origin) return json(res, 403, { error: 'Sign out from the portal', code: 'CROSS_SITE' });
+      setCookie(res, 'sid', '', 0);
+      res.writeHead(req.method === 'POST' ? 303 : 302, { Location: '/?auth=signed_out' });
+      return res.end();
+    }
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
     // The portal is read-only, so the API takes GET only (which also leaves nothing to forge cross-site).
     if (req.method !== 'GET') return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
-    const session = sessionOf(req);
-    if (!session) return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT' });
+    const status = sessionStatus(req);
+    if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
+    const session = status.value;
     // A key value is shown only to the page itself, never to a request another site starts.
     const site = req.headers['sec-fetch-site'];
     if (p.endsWith('/secret') && site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
@@ -293,17 +372,15 @@ export function createApp(env = process.env) {
   }));
   // Call after listen: mints the SCM token and loads every workspace, so the first person to sign in
   // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
+  // When warm() settles, the phase leaves warming whatever the result, so a network blip does not hold it.
   server.warm = async () => {
+    warming = true;
     try {
       await gw.warmToken();
-      await Promise.allSettled((await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)));
+      await Promise.allSettled([...(await gw.allWorkspaces()).map(w => gw.wsDetail(w.id)), ...(cfg.devEmail ? [] : [discovery()])]);
     } catch (err) { console.error(`Warm-up skipped: ${err.message}`); }
+    warming = false;
+    console.error(`portal phase=${portalPhase()}`);
   };
   return server;
-}
-
-if (import.meta.main) {
-  const port = Number(process.env.PORT) || 3000;
-  const server = createApp();
-  server.listen(port, () => { console.log(`AI User Portal listening on :${port}`); server.warm(); });
 }

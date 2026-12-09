@@ -13,7 +13,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createApp, compilePage, newNonce } from './server.js';
+import { createApp, compilePage, newNonce, SIGN_IN_NOTICES } from './server.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription } from './seal.js';
 import {
@@ -538,7 +538,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       const r = await timed(`${base}/healthz`, { redirect: 'manual' }, 10);
       const j = await r.json().catch(() => null);
       // developer-portal: what releases before the rename answer.
-      if (r.status === 200 && ['user-portal', 'developer-portal'].includes(j?.app)) return { name, ok: true, delivery: j.delivery ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+      if (r.status === 200 && ['user-portal', 'developer-portal'].includes(j?.app)) {
+        // phase: a portal from before 1.4.0 reports none, which counts as ready.
+        if (j.phase === 'misconfigured') return { name, ok: false, detail: 'The user portal is up, but Strata Cloud Manager refuses its service account. Check SCM_CLIENT_ID, SCM_CLIENT_SECRET and SCM_TSG_ID in the deployed settings.' };
+        if (j.phase === 'warming') return { name, ok: false, detail: 'The user portal is starting. Check again in a few seconds.' };
+        return { name, ok: true, delivery: j.delivery ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+      }
       if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
       if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
       return { name, ok: false, detail: `Something answered at ${base}/healthz, but it is not the user portal.` };
@@ -563,6 +568,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let to;
     try { to = new URL(r.headers.get('location') || '', base); } catch { return { name, ok: false, detail: `${base}/auth/login sent an address that is not a URL.` }; }
     const want = new URL(d.authorization_endpoint);
+    // A portal from 1.4.0 on that cannot start sign-in sends the browser back to itself with ?auth=<outcome>.
+    const auth = to.origin === base && to.searchParams.get('auth');
+    if (auth) {
+      const why = (SIGN_IN_NOTICES[auth] || 'Sign-in failed.').replace(/\.$/, '');
+      return { name, ok: false, detail: `The portal could not start sign-in: ${why[0].toLowerCase()}${why.slice(1)}. Its logs say why.` };
+    }
     if (to.origin + to.pathname !== want.origin + want.pathname) {
       if (to.origin === base) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
       return { name, ok: false, detail: `The portal sends people to ${to.origin + to.pathname}, but your SSO provider signs people in at ${want.origin + want.pathname}. Check OIDC_ISSUER.` };

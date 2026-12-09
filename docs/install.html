@@ -324,14 +324,17 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 <h3>User portal</h3>
 <div class="table"><table>
   <tr><th>Developers see</th><th>Fix</th></tr>
-  <tr><td>"Sign-in expired. Try again."</td><td>The browser address differs from <code>PUBLIC_URL</code>, sign-in took over 10 minutes, or replicas have different <code>SESSION_SECRET</code> values.</td></tr>
-  <tr><td>"Sign-in failed. Try again."</td><td>Check the client secret and redirect URI. The portal's log has the provider's answer.</td></tr>
-  <tr><td>"Your sign-in provider did not answer. Try again later."</td><td>The portal cannot reach <code>OIDC_ISSUER</code>. Check its network and proxy.</td></tr>
-  <tr><td>"Your SSO account has no email address"</td><td>Add the <code>email</code> claim in your identity provider.</td></tr>
-  <tr><td>"Your SSO email address is not verified"</td><td>Verify the email in your identity provider.</td></tr>
+  <tr><td>"Sign-in took too long or started in another tab. ..."</td><td>The browser address differs from <code>PUBLIC_URL</code>, sign-in took over 10 minutes, or replicas have different <code>SESSION_SECRET</code> values.</td></tr>
+  <tr><td>"Sign-in could not finish. ..."</td><td>Check the client secret and redirect URI. The portal's log has a line <code>sign-in outcome=failed reason=...</code> that says what was wrong.</td></tr>
+  <tr><td>"Your sign-in provider did not answer. ..."</td><td>The portal cannot reach <code>OIDC_ISSUER</code>, or the provider answered with a server error. Check its network and proxy.</td></tr>
+  <tr><td>"Your sign-in provider returned an error. ..."</td><td>The provider refused the request, or its discovery document does not name <code>OIDC_ISSUER</code>. The log line says which.</td></tr>
+  <tr><td>"Your company account is not allowed to use this portal. ..."</td><td>The person is not assigned to the SSO app in your identity provider.</td></tr>
+  <tr><td>"Your account has no email address, ..."</td><td>Add the <code>email</code> claim in your identity provider, or set the claim that holds it in Sign-in.</td></tr>
+  <tr><td>"Your sign-in provider says your email address is not verified. ..."</td><td>Verify the email in your identity provider.</td></tr>
   <tr><td>"No workspace yet"</td><td>Their groups match nothing in <a href="#access">Workspace access</a>, or the ID token has no groups claim.</td></tr>
   <tr><td>"... is not matched to a gateway user in ... yet."</td><td>Add the person in <a href="#people">People</a> and redeploy.</td></tr>
-  <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account or did not answer. The log names the failing call.</td></tr>
+  <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account. The log names the failing call.</td></tr>
+  <tr><td>"Strata Cloud Manager did not answer in time. ..."</td><td>A call took longer than 15 seconds (30 for usage). The log names it. If it keeps happening, check the portal's network path to <code>api.sase.paloaltonetworks.com</code>.</td></tr>
   <tr><td>"This portal cannot open new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>. Redeploy with the files from <strong>Deploy</strong>.</td></tr>
   <tr><td>"This key cannot be shown here. ..."</td><td>The key was made elsewhere, or sealed for another deployment. Rotate it on <strong>Keys</strong>.</td></tr>
 </table></div>

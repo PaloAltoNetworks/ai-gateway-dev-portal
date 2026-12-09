@@ -349,6 +349,16 @@ test('the deploy check says whether the deployed portal holds the delivery key',
   assert.equal((await get('/api/keys')).body.delivery, 'deployed');
 });
 
+test('the deploy check says when the portal is up but its service account is refused', async () => {
+  const bad = createApp({ ...mock.env, SCM_CLIENT_SECRET: 'wrong', GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'ana.lee@example.com' });
+  await new Promise(r => bad.listen(0, '127.0.0.1', r));
+  servers.push(bad);
+  await bad.warm();
+  const up = (await post('/api/deploy/check', { url: `http://127.0.0.1:${bad.address().port}` })).body.checks.find(c => c.name === 'Portal is up');
+  assert.equal(up.ok, false);
+  assert.match(up.detail, /Strata Cloud Manager refuses its service account\. Check SCM_CLIENT_ID, SCM_CLIENT_SECRET and SCM_TSG_ID/);
+});
+
 test('removing the key admin hides Keys but keeps the delivery key, so delivered keys still open', async () => {
   const key = cfg().portal.deliveryKey;
   const r = await post('/api/setup/keyadmin', { remove: true });

@@ -32,7 +32,7 @@ The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its clien
 |---|---|
 | `main.js` | Entry point. `admin` starts the admin console; no argument starts the user portal. |
 | `admin.js`, `config.js` | Admin console: setup checks, the saved setup, generated deploy files. |
-| `server.js`, `gateway.js` | User portal: sign-in and sessions; every call to the management APIs. |
+| `server.js`, `gateway.js`, `seal.js` | User portal: sign-in and sessions; every call to the management APIs. |
 | `public/` | Both apps' pages. |
 | `docs/` | The documentation site and `install.sh`. |
 | `dev/`, `test/` | The mock management plane, a stub SSO provider, and tests. |
@@ -44,7 +44,7 @@ The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its clien
 - **No secrets or tenant data.** No keys, tokens, tenant or workspace IDs, internal hostnames or IP addresses in code, tests, docs or commits. Use `example.com` and placeholders.
 - **User-facing text.** Short, plain sentences in the second person. Say what to do and what happens. No filler words, no exclamation marks.
 - **Docs.** If you change what an admin sees or does, update the matching page in `docs/` in the same pull request.
-- **Version and changelog.** A change to the app (`main.js`, `server.js`, `admin.js`, `gateway.js`, `config.js`, `public/`, `Dockerfile`) raises the version in `package.json` and adds its section at the top of [CHANGELOG.md](CHANGELOG.md): `## 1.2.0 · 9 December 2026`, a one-line summary, then bullets that start with a bold phrase and say what people will notice, not how it was built. Run `node .github/scripts/changelog.mjs build` to update the site's Changelog page. Merging publishes the release with that section as its notes. Several pull requests can share one version: add to its section instead of raising it again until it is released.
+- **Version and changelog.** A change to the app (`main.js`, `server.js`, `admin.js`, `gateway.js`, `config.js`, `seal.js`, `public/`, `Dockerfile`) raises the version in `package.json` and adds its section at the top of [CHANGELOG.md](CHANGELOG.md): `## 1.2.0 · 9 December 2026`, a one-line summary, then bullets that start with a bold phrase and say what people will notice, not how it was built. Run `node .github/scripts/changelog.mjs build` to update the site's Changelog page. Merging publishes the release with that section as its notes. Several pull requests can share one version: add to its section instead of raising it again until it is released.
 
 ## Pull requests
 

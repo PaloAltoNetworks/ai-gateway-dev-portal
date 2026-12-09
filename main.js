@@ -114,7 +114,22 @@ async function serve() {
   if (err) die(`The user portal cannot listen on port ${port}: ${err.message}`);
   console.log(`AI User Portal ${pkg.version} listening on :${port}`);
   server.warm();
-  onStop(() => server.close());
+  drain(server);
+}
+
+// The user portal drains on the first SIGINT or SIGTERM: it takes no new connections, closes idle ones and exits
+// when the rest finish, or after 10 s. A second signal exits at once. (Kubernetes waits 5 s in preStop first, so
+// no request lands on a pod that is going away.)
+function drain(server) {
+  let stopping = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    console.log('Stopping: finishing open requests, for up to 10 seconds.');
+    server.close(() => process.exit(0));
+    server.closeIdleConnections?.();
+    setTimeout(() => { server.closeAllConnections?.(); process.exit(0); }, 10_000).unref();
+  });
 }
 
 const [cmd, ...rest] = process.argv.slice(2);

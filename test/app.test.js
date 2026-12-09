@@ -59,7 +59,7 @@ test('API needs a session', async () => {
 
 test('/healthz names the app and its version, for the admin console\'s deploy check', async () => {
   const r = await fetch(`${sarah.base}/healthz`);
-  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version, delivery: null });
+  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version, phase: 'ready', delivery: null });
 });
 
 test('the user portal has no admin pages: /admin and /api/admin/* are 404, before any management call', async () => {
@@ -457,7 +457,9 @@ test('production OIDC login redirects to the IdP with PKCE and the configured sc
   assert.equal(to.searchParams.get('redirect_uri'), 'https://portal.example.com/auth/callback');
   assert.equal(to.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(to.searchParams.get('scope'), 'openid email profile groups');
-  assert.match(r.headers.get('set-cookie'), /^oidc=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
+  // One cookie per sign-in, named after its state, so two tabs signing in at once do not undo each other.
+  const state0 = to.searchParams.get('state');
+  assert.match(r.headers.get('set-cookie'), new RegExp(`^oidc_${state0.slice(0, 12)}=[^;]+; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$`));
   // There is nowhere else to return to: a next= parameter is ignored.
   const withNext = await fetch(`${base}/auth/login?next=/admin`, { redirect: 'manual' });
   const state = JSON.parse(Buffer.from(withNext.headers.get('set-cookie').split(/[=;.]/)[1], 'base64url'));
@@ -521,11 +523,11 @@ test('OIDC callback signs in a verified email with only the configured groups, a
 
   claims = { email: 'mallory@example.com', email_verified: false };
   const bad = await back();
-  assert.equal(bad.status, 401);
+  assert.deepEqual([bad.status, bad.headers.get('location')], [302, '/?auth=unverified_email']);
   assert.ok(!/sid=[^;]/.test(bad.headers.get('set-cookie') || ''));
   // A display name is not an email: preferred_username counts only when the admin names it as the email claim.
   claims = { preferred_username: 'entra.user@example.com' };
-  assert.equal((await back()).status, 401);
+  assert.equal((await back()).headers.get('location'), '/?auth=no_email');
   base = await portal({ OIDC_EMAIL_CLAIM: 'preferred_username' });
   const entra = await back();   // no email_verified at all (Entra): accepted
   assert.equal(entra.status, 302);

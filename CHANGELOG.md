@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0 · 9 December 2026
+
+Sign-in problems show as a plain notice on the sign-in screen instead of a page of raw JSON, and the portal stops gracefully.
+
+- **Every way sign-in can fail has its own notice.** Access denied, a provider that is down or returns an error, a sign-in that took too long, an unverified email, a missing email: each sends the person back to the sign-in screen with one sentence that says what happened and what to do. The portal's log has a matching `sign-in outcome=... reason=...` line.
+- **Two tabs can sign in at once.** Each sign-in keeps its own state, so starting a second one no longer breaks the first.
+- **Signing out says so,** and a session that ends while the page is open says "Your session ended". Sign out is now a POST from the portal, so another site cannot sign anyone out.
+- **The deploy check knows more.** It says when the portal is still starting, when Strata Cloud Manager refuses its service account, and why sign-in could not start.
+- **Graceful stop.** On SIGTERM the portal finishes open requests (up to 10 seconds) before it exits, and the generated Kubernetes Deployment waits 5 seconds first, so rollouts drop no requests.
+- An ID token without an expiry time is now refused.
+
 ## 1.3.1 · 9 December 2026
 
 A slow or unreachable Strata Cloud Manager now gets a clear answer in seconds instead of a page that never loads.
