@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install and set up · AI User Portal</title>
-<meta name="description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, workspace access and people.">
+<meta name="description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.html">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI User Portal">
 <meta property="og:title" content="Install and set up · AI User Portal">
-<meta property="og:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, workspace access and people.">
+<meta property="og:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta property="og:url" content="https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.html">
 <meta property="og:image" content="https://paloaltonetworks.github.io/ai-gateway-dev-portal/og.png">
 <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="AI User Portal: developers sign in with SSO and see their AI Gateway keys and usage.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Install and set up · AI User Portal">
-<meta name="twitter:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, workspace access and people.">
+<meta name="twitter:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta name="twitter:image" content="https://paloaltonetworks.github.io/ai-gateway-dev-portal/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -57,7 +57,6 @@
         <li><a href="#gateway">Gateway</a></li>
         <li><a href="#sso">Sign-in</a></li>
         <li><a href="#keycloak">Keycloak</a></li>
-        <li><a href="#access">Workspace access</a></li>
         <li><a href="#people">People</a></li>
         <li><a href="#key-admin">Key admin</a></li>
         <li><a href="#update">Update</a></li>
@@ -120,7 +119,6 @@
   <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
   <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
   <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
-  <tr><td>The group names that should see each workspace, if you limit access by group</td><td><a href="#access">Workspace access</a></td></tr>
 </table></div>
 <p>You can stop at any step and pick up later.</p>
 
@@ -155,7 +153,7 @@
 </table></div>
 
 <h2 id="sso">Sign-in</h2>
-<p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see. Their groups decide which workspaces they see.</p>
+<p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see, and they see only the workspaces they are a member of in Strata Cloud Manager.</p>
 <p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up.</p>
 <h3>Portal address</h3>
 <p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>: scheme and host only, no path. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
@@ -164,12 +162,12 @@
   <li>Create a web application that signs users in with OpenID Connect and keeps a client secret. Not a single-page or native app.</li>
   <li>Allow the authorization code grant. The portal uses PKCE and sends the secret in a Basic header (<code>client_secret_basic</code>).</li>
   <li>Add the redirect URI from the console. To try the portal on your machine, also add <code>http://localhost:3000/auth/callback</code>.</li>
-  <li>Allow the scopes <code>openid email profile</code>, and put the user's email and groups in the ID token.</li>
+  <li>Allow the scopes <code>openid email profile</code>, and put the user's verified email in the ID token.</li>
   <li>Assign the people or groups who may sign in.</li>
-  <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> and <strong>Email claim</strong> as <code>email</code> unless your provider uses other names.</li>
+  <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Email claim</strong> as <code>email</code> unless your provider uses another name.</li>
 </ol>
-<p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>. Add a <code>groups</code> claim to the ID token on that server, filtered to the groups you will use.</p>
-<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <strong>Email claim</strong> to <code>preferred_username</code> instead (<code>OIDC_EMAIL_CLAIM</code> in the deploy files).</p>
+<p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>.</p>
+<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <strong>Email claim</strong> to <code>preferred_username</code> instead (<code>OIDC_EMAIL_CLAIM</code> in the deploy files).</p>
 <h3>What the console checks</h3>
 <p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
 <div class="table"><table>
@@ -202,17 +200,9 @@
   <li>On the <strong>Credentials</strong> tab, copy the <strong>Client secret</strong>.</li>
 </ol>
 
-<h3>Send groups in the ID token</h3>
+<h3>Add people</h3>
 <ol>
-  <li>On the client's <strong>Client scopes</strong> tab, open <code>ai-user-portal-dedicated</code>.</li>
-  <li>Click <strong>Configure a new mapper</strong> and choose <strong>Group Membership</strong>.</li>
-  <li>Set <strong>Name</strong> and <strong>Token Claim Name</strong> to <code>groups</code>. Turn off <strong>Full group path</strong>, so the claim says <code>ml-team</code> and not <code>/ml-team</code>. Keep <strong>Add to ID token</strong> on. Click <strong>Save</strong>.</li>
-</ol>
-
-<h3>Add groups and people</h3>
-<ol>
-  <li>Open <strong>Groups</strong>, click <strong>Create group</strong>, and name it, for example <code>ml-team</code>.</li>
-  <li>Open <strong>Users</strong> and click <strong>Add user</strong>. Enter a username, email, first and last name. Turn on <strong>Email verified</strong>: the portal refuses unverified emails. Under <strong>Join groups</strong>, pick <code>ml-team</code>. Click <strong>Create</strong>.</li>
+  <li>Open <strong>Users</strong> and click <strong>Add user</strong>. Enter a username, email, first and last name. Turn on <strong>Email verified</strong>: the portal refuses unverified emails. Click <strong>Create</strong>.</li>
   <li>On the user's <strong>Credentials</strong> tab, click <strong>Set password</strong>, turn off <strong>Temporary</strong>, and save.</li>
 </ol>
 
@@ -223,18 +213,17 @@
   <tr><td>Issuer URL</td><td><code>http://localhost:8080/realms/aiup</code></td></tr>
   <tr><td>Client ID</td><td><code>ai-user-portal</code></td></tr>
   <tr><td>Client secret</td><td>The secret from the <strong>Credentials</strong> tab</td></tr>
-  <tr><td>Groups claim</td><td><code>groups</code></td></tr>
 </table></div>
-<p>The check should say the credentials were accepted. In <a href="#access">Workspace access</a>, choose <strong>Groups per workspace</strong> and type <code>ml-team</code> for a workspace. Finish setup, then in <strong>Deploy</strong> use <a href="deploy.html#try-locally">Try it on this machine</a> and sign in as the user you made.</p>
+<p>The check should say the credentials were accepted. To see a workspace, the person's email must be a member of it in Strata Cloud Manager, or be added in <a href="#people">People</a> with a key there. Finish setup, then in <strong>Deploy</strong> use <a href="deploy.html#try-locally">Try it on this machine</a> and sign in as the user you made.</p>
 
 <h3>Or import a ready realm</h3>
-<p>The repository has a ready realm for local testing, with the app, the mapper, two groups and four people. Its secret and passwords are public, so use it on your machine only.</p>
+<p>The repository has a ready realm for local testing, with the app and four people. Its secret and passwords are public, so use it on your machine only.</p>
 <pre><code>curl -fsSLO https://raw.githubusercontent.com/PaloAltoNetworks/ai-gateway-dev-portal/main/dev/keycloak/aiup-realm.json
 docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
   -v "$PWD/aiup-realm.json:/opt/keycloak/data/import/aiup-realm.json:ro" \
   quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm</code></pre>
-<p>Use client ID <code>ai-user-portal</code> and secret <code>dev-only-keycloak-secret</code>. People: <code>ana</code> (in <code>ml-team</code>), <code>ben</code> (in <code>platform</code>), <code>cara</code> (no groups) and <code>dan</code> (unverified email, so refused). Each password is the name followed by <code>-password</code>, for example <code>ana-password</code>.</p>
+<p>Use client ID <code>ai-user-portal</code> and secret <code>dev-only-keycloak-secret</code>. People: <code>ana</code>, <code>ben</code>, <code>cara</code> and <code>dan</code> (unverified email, so refused). Each password is the name followed by <code>-password</code>, for example <code>ana-password</code>.</p>
 
 <h3>In production</h3>
 <p>Run Keycloak with <code>start</code> instead of <code>start-dev</code>, behind HTTPS on its own hostname, with a database. The issuer becomes <code>https://&lt;keycloak host&gt;/realms/&lt;realm&gt;</code>, and the portal address must be HTTPS. See <a href="https://www.keycloak.org/server/configuration-production" target="_blank" rel="noopener">Configuring Keycloak for production</a>.</p>
@@ -242,31 +231,18 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 <div class="table"><table>
   <tr><th>You see</th><th>Fix</th></tr>
   <tr><td>Keycloak says "Invalid parameter: redirect_uri"</td><td>Add the exact redirect URI to <strong>Valid redirect URIs</strong>, including the port.</td></tr>
-  <tr><td>"No workspace yet" after sign-in</td><td>Check the Group Membership mapper: claim name <code>groups</code>, <strong>Full group path</strong> off, <strong>Add to ID token</strong> on. Check the user is in the group.</td></tr>
-  <tr><td>"Your SSO email address is not verified"</td><td>Turn on <strong>Email verified</strong> for the user.</td></tr>
+  <tr><td>"You are not in a workspace yet" after sign-in</td><td>The user's email is not a member of any workspace. See <a href="#people">People</a>.</td></tr>
+  <tr><td>"Your sign-in provider says your email address is not verified. ..."</td><td>Turn on <strong>Email verified</strong> for the user.</td></tr>
   <tr><td>"Your SSO provider did not accept this client ID and secret."</td><td>Copy the secret again from the <strong>Credentials</strong> tab. <strong>Client authentication</strong> must be on.</td></tr>
-</table></div>
-
-<h2 id="access">Workspace access</h2>
-<p>Choose who sees which workspace.</p>
-<div class="table"><table>
-  <tr><th>Choice</th><th>Effect</th></tr>
-  <tr><td>Everyone sees every workspace</td><td>No group rules.</td></tr>
-  <tr><td>Groups per workspace</td><td>Type the groups that may see each workspace, or tick <strong>Everyone</strong>. A workspace with no groups is hidden.</td></tr>
-</table></div>
-<p>Group values must match the groups claim exactly, including case. People see changes to their groups at their next sign-in.</p>
-<div class="table"><table>
-  <tr><th>The console says</th><th>Fix</th></tr>
-  <tr><td>"The service account cannot reach the workspace ..."</td><td>Reload the page and choose again.</td></tr>
 </table></div>
 
 <h2 id="people">People</h2>
 <p>Optional, and usually not needed. A user key belongs to a gateway user ID. When someone signs in, the portal finds their ID by their email among the workspace's members synced from your directory (Cloud Identity Engine), so they see their own keys.</p>
 <ol>
   <li>The console lists everyone synced into your workspaces, marked <strong>Directory</strong>. They need nothing here.</li>
-  <li>If a workspace has no synced members, the console says so. Developers there see no keys until a directory group is mapped to the workspace in Strata Cloud Manager. Map one, then click <strong>Check again</strong>.</li>
+  <li>If a workspace has no synced members, the console says so. No one can open it in the user portal until a directory group is mapped to the workspace in Strata Cloud Manager. Map one, then click <strong>Check again</strong>.</li>
   <li>Key holders the directory does not name are marked <strong>Needs an email</strong>. Type the email they sign in with.</li>
-  <li>For anyone else, click <strong>Add a person</strong> and enter their user ID and email.</li>
+  <li>For anyone else, click <strong>Add a person</strong> and enter their user ID and email. They see each workspace where that user ID holds a key.</li>
   <li>Click <strong>Save and continue</strong>, or skip and come back from <strong>Settings</strong>.</li>
 </ol>
 <p>After you add people, generate the files again and redeploy.</p>
@@ -331,8 +307,8 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><td>"Your company account is not allowed to use this portal. ..."</td><td>The person is not assigned to the SSO app in your identity provider.</td></tr>
   <tr><td>"Your account has no email address, ..."</td><td>Add the <code>email</code> claim in your identity provider, or set the claim that holds it in Sign-in.</td></tr>
   <tr><td>"Your sign-in provider says your email address is not verified. ..."</td><td>Verify the email in your identity provider.</td></tr>
-  <tr><td>"No workspace yet"</td><td>Their groups match nothing in <a href="#access">Workspace access</a>, or the ID token has no groups claim.</td></tr>
-  <tr><td>"... is not matched to a gateway user in ... yet."</td><td>Add the person in <a href="#people">People</a> and redeploy.</td></tr>
+  <tr><td>"You are not in a workspace yet"</td><td>Their email is not a member of any workspace. Map their directory group to a workspace in Strata Cloud Manager, or add them in <a href="#people">People</a>, give them a key and redeploy. Membership changes show within 10 minutes.</td></tr>
+  <tr><td>"Could not check which workspaces you are in. ..."</td><td>Strata Cloud Manager did not say in time who is in the workspaces. It usually passes on the next try. The log names the workspace.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer."</td><td>Strata Cloud Manager refused the service account. The log names the failing call.</td></tr>
   <tr><td>"Strata Cloud Manager did not answer in time. ..."</td><td>A call took longer than 15 seconds (30 for usage). The log names it. If it keeps happening, check the portal's network path to <code>api.sase.paloaltonetworks.com</code>.</td></tr>
   <tr><td>"This portal cannot open new keys yet. ..."</td><td>The portal runs without <code>KEY_DELIVERY_KEY</code>. Redeploy with the files from <strong>Deploy</strong>.</td></tr>

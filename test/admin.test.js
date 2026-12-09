@@ -79,7 +79,7 @@ after(async () => {
 });
 
 const SCM = () => ({ clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID });
-const SSO = (over = {}) => ({ publicUrl: `http://localhost:${portalPort}`, issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups', ...over });
+const SSO = (over = {}) => ({ publicUrl: `http://localhost:${portalPort}`, issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, ...over });
 
 /* ── Access to the console ── */
 
@@ -189,7 +189,7 @@ test('before setup, / is setup, with the shared code inlined', async () => {
   assert.equal(state.setupDone, false);
   assert.equal(state.docsBase, 'https://docs.example.com/');
   assert.equal(state.redirectUri, null);
-  assert.deepEqual(state.steps, { scm: false, gateway: false, sso: false, access: false, people: false, keyadmin: false });
+  assert.deepEqual(state.steps, { scm: false, gateway: false, sso: false, people: false, keyadmin: false });
 });
 
 test('the Deploy and Settings API wait for setup', async () => {
@@ -204,8 +204,8 @@ test('the Deploy and Settings API wait for setup', async () => {
 test('finishing setup early lists the missing steps', async () => {
   const r = await unchanged(() => api('POST', '/api/setup/done', {}));
   assert.equal(r.status, 400);
-  assert.equal(r.body.error, 'Finish these steps first: Service account, Gateway, Workspace access.');
-  assert.deepEqual(r.body.missing, ['scm', 'gateway', 'access']);
+  assert.equal(r.body.error, 'Finish these steps first: Service account, Gateway.');
+  assert.deepEqual(r.body.missing, ['scm', 'gateway']);
 });
 
 test('service account: wrong secret, wrong TSG and a missing secret fail with a plain sentence, and nothing is saved', async () => {
@@ -326,33 +326,13 @@ test('sign-in: a working setup is saved with a generated session secret, and the
   const saved = loadConfig(configPath);
   assert.equal(saved.portal.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(saved.portal.sessionSecret.length, 64);
-  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups', emailClaim: 'email' });
+  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, emailClaim: 'email' });
   // Saving again keeps the session secret (rotating it would sign everyone out) and the client secret.
   await api('POST', '/api/setup/sso', SSO({ clientSecret: '' }));
   const again = loadConfig(configPath);
   assert.equal(again.portal.sessionSecret, saved.portal.sessionSecret);
   assert.equal(again.sso.clientSecret, idp.clientSecret);
   assert.equal((await api('GET', '/api/setup')).body.redirectUri, `http://localhost:${portalPort}/auth/callback`);
-});
-
-test('workspace access: workspaces listed live; groups mode checks ids and group names', async () => {
-  assert.deepEqual((await api('GET', '/api/setup/workspaces')).body.workspaces.map(w => w.id), ['ws-quant', 'ws-data']);
-  let r = await unchanged(() => api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-nope': ['a'] } }));
-  assert.equal(r.status, 400);
-  assert.match(r.body.error, /ws-nope/);
-  r = await unchanged(() => api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-data': [], 'ws-quant': [' '] } }));
-  assert.equal(r.status, 400);
-  r = await unchanged(() => api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-data': [] } }));
-  assert.match(r.body.error, /at least one group/);
-  r = await unchanged(() => api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-data': ['a"b'] } }));
-  assert.match(r.body.error, /Data Platform/);
-  r = await unchanged(() => api('POST', '/api/setup/access', { mode: 'sometimes' }));
-  assert.equal(r.status, 400);
-  r = await api('POST', '/api/setup/access', { mode: 'everyone' });
-  assert.deepEqual(r.body, { ok: true });
-  r = await api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { 'ws-data': [' data-team ', 'data-team', '*'], 'ws-quant': [] } });
-  assert.deepEqual(r.body, { ok: true });
-  assert.deepEqual(loadConfig(configPath).access, { mode: 'groups', workspaceGroups: { 'ws-data': ['data-team', '*'] } });
 });
 
 test('people: synced members and key holders from every workspace; a workspace that errors is skipped', async () => {
@@ -445,7 +425,7 @@ test('deploy: each target returns the env, real values in the files, and the com
   assert.equal(d.redirectUri, `http://localhost:${portalPort}/auth/callback`);
   assert.ok(d.env.find(e => e.name === 'SCM_CLIENT_SECRET').secret);
   assert.ok(d.files[0].content.includes(`SCM_CLIENT_SECRET=${mock.env.SCM_CLIENT_SECRET}`));
-  assert.ok(d.files[0].content.includes('WORKSPACE_GROUPS={"ws-data":["data-team","*"]}'));
+  assert.ok(!d.files[0].content.includes('WORKSPACE_GROUPS') && !d.files[0].content.includes('OIDC_GROUPS_CLAIM'));
   assert.match(d.commands[0].command, /^docker run /);
   const k = (await api('GET', '/api/deploy?target=kubernetes&replicas=4')).body;
   // localhost is not a DNS name, so the Ingress has no host (Kubernetes would reject it).
@@ -542,7 +522,6 @@ test('sign-in can wait: setup finishes without it, and Deploy, its check and the
   const call = (m, p, b) => api(m, p, b, {}, c.base);
   assert.equal((await call('POST', '/api/setup/scm', SCM())).status, 200);
   assert.equal((await call('POST', '/api/setup/gateway', { url: 'https://gateway.example.com/v1', skipCheck: true })).status, 200);
-  assert.equal((await call('POST', '/api/setup/access', { mode: 'everyone' })).status, 200);
   assert.equal((await call('POST', '/api/setup/done', {})).status, 200);
   assert.equal((await call('GET', '/api/admin/me')).body.signIn, false);
   const local = await call('POST', '/api/deploy/local', { action: 'start' });

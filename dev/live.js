@@ -4,8 +4,8 @@
 //   SCM_CREDS_FILE=<file> GATEWAY_URL=<gateway>/v1 DEV_LOGIN_EMAIL=you@example.com bun dev/live.js
 //
 // SCM_CREDS_FILE holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>"
-// (the format SCM shows); the TSG is read from the client ID. GATEWAY_URL is required. Optional: DEV_LOGIN_GROUPS
-// (the groups matched against WORKSPACE_GROUPS, if set), and USER_DIRECTORY_FILE (defaults to .data/user-directory.json if present: {"you@example.com": "<SCM user ID>"}).
+// (the format SCM shows); the TSG is read from the client ID. GATEWAY_URL is required. Optional:
+// USER_DIRECTORY_FILE (defaults to .data/user-directory.json if present: {"you@example.com": "<SCM user ID>"}).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +33,6 @@ const app = createApp({
   PORT: String(port),
   SESSION_SECRET: env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   DEV_LOGIN_EMAIL: env.DEV_LOGIN_EMAIL || 'developer@example.com',
-  DEV_LOGIN_GROUPS: env.DEV_LOGIN_GROUPS || '',
 });
 // Loopback only: dev login hands a session to anyone who can reach the port.
 app.listen(port, env.HOST || '127.0.0.1', () => { console.log(`Portal (live tenant ${env.SCM_TSG_ID}): http://localhost:${port}`); app.warm(); });

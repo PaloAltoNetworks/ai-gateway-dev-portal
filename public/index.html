@@ -107,7 +107,6 @@
 // The portal name before /api/me answers, and after a sign-out (when document.title names a page).
 let portalName = document.title || PRODUCT;
 const muted = t => <span className="muted">{t}</span>;
-const notMatched = (me, ws) => `${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`;
 
 /* ── Getting started ────────────────────────────────────────────────────── */
 const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
@@ -150,7 +149,7 @@ const GetStartedPage = ({ ws, me }) => {
   else if (hasKey) Object.assign(keyStep, { state: 'done', text: `You have ${plural(keyCount, 'key')} in ${ws.name}.`,
     body: <Button size="sm" href="#keys">View keys</Button> });
   else Object.assign(keyStep, { state: 'current',
-    text: ws.member ? `You have no key in ${ws.name} yet. Ask your admin for one.` : notMatched(me, ws) });
+    text: `You have no key in ${ws.name} yet. Ask your admin for one.` });
 
   const requestRow = seen ? (
     <div className="req-row">
@@ -278,10 +277,9 @@ const ApiKeysPage = ({ ws, me }) => {
   return <>
     <PageHeader title="API keys" description={`Your keys in ${ws.name}. Ask your admin to add or change one.`} />
     <div className="stack">
-      {!ws.member && <Alert>{notMatched(me, ws)}</Alert>}
       <Loaded state={keys} what="your keys" skeleton={<SkeletonTable rows={3} cols={6} />}>{data => (
         <Table label="API keys" columns={keyColumns(ws)} rows={data} rowKey="id"
-          empty={<Empty title={`No keys in ${ws.name}`}>{ws.member ? 'Ask your admin for one.' : null}</Empty>} />
+          empty={<Empty title={`No keys in ${ws.name}`}>Ask your admin for one.</Empty>} />
       )}</Loaded>
     </div>
   </>;
@@ -475,8 +473,8 @@ function App() {
   if (me === undefined) return <BootSkeleton />;
   if (!me) return <Login />;
   if (!ws) return (
-    <Doorway title="No workspace yet" actions={<Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>}>
-      Your sign-in is not mapped to a workspace. Ask your admin.
+    <Doorway title="You are not in a workspace yet" actions={<Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>}>
+      {me.user.email} is not a member of any workspace. Ask your admin to add you. Once they do, it can take a few minutes to show here.
     </Doorway>
   );
   return <Portal me={me} ws={ws} choose={choose} />;

@@ -41,8 +41,7 @@ async function finishSetup(base) {
   const steps = [
     ['/api/setup/scm', { clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID }],
     ['/api/setup/gateway', { url: `${mock.url}/v1`, portalName: 'AI User Portal' }],
-    ['/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups' }],
-    ['/api/setup/access', { mode: 'everyone' }],
+    ['/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret }],
     ['/api/setup/keyadmin', mock.keyAdmin],
     ['/api/setup/done', {}],
   ];

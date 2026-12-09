@@ -66,16 +66,13 @@ const ConsoleBar = ({ label, nav, active, right, home, column }) => (
 );
 
 /* What setup saved, one row per step with Edit. Setup's Review and the console's Settings both show it.
-   edit(step) returns the props for the Edit button ({ onClick } or { href }). workspaces names the groups' workspaces.
+   edit(step) returns the props for the Edit button ({ onClick } or { href }).
    Built from the kit's card parts only, so it needs no page styles. */
-const SetupSummary = ({ setup, edit, workspaces = [] }) => {
+const SetupSummary = ({ setup, edit }) => {
   const { values: v, steps } = setup;
-  const wsName = id => workspaces.find(w => w.id === id)?.name || id;
-  const groups = Object.entries(v.access?.workspaceGroups || {}).filter(([, l]) => l.length);
   const dir = Object.entries(v.directory || {});
   const saved = on => (on ? 'Saved' : <span className="muted">Not saved</span>);
   const mono = s => s && <span className="mono">{s}</span>;
-  const tags = list => <span className="tags">{list.map(g => <Tag key={g}>{g}</Tag>)}</span>;
   const rows = [
     { key: 'scm', title: 'Service account', done: steps.scm,
       body: <KeyValue rows={[['Client ID', mono(v.scm?.clientId)], ['TSG ID', mono(v.scm?.tsgId)], ['Client secret', saved(v.scm?.hasSecret)]]} /> },
@@ -84,12 +81,8 @@ const SetupSummary = ({ setup, edit, workspaces = [] }) => {
     { key: 'sso', title: 'Sign-in', done: steps.sso,
       body: <KeyValue rows={[['User portal address', v.portal?.publicUrl],
         ['Redirect URI', setup.redirectUri ? <CopyField value={setup.redirectUri} aria-label="Redirect URI" /> : null],
-        ['Issuer', v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)], ['Groups claim', v.sso?.groupsClaim],
+        ['Issuer', v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)],
         ['Email claim', v.sso?.emailClaim || 'email']]} /> },
-    { key: 'access', title: 'Workspace access', done: steps.access,
-      body: !steps.access ? null : v.access.mode === 'groups'
-        ? <KeyValue rows={groups.map(([id, l]) => [wsName(id), l.includes('*') ? 'Everyone' : tags(l)])} />
-        : <p>Everyone sees every workspace.</p> },
     { key: 'people', title: 'People', optional: true, done: steps.people,
       body: dir.length ? <KeyValue rows={dir.map(([email, uid]) => [email, mono(uid)])} />
         : <p className="muted">No one added by hand. Developers synced from your directory are found by email.</p> },

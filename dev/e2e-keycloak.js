@@ -50,13 +50,11 @@ try {
   wsId = ws?.id;
   const gw = await api('POST', '/api/setup/gateway', { url: env.GATEWAY_URL, portalName: 'AI User Portal' });
   check('Setup: gateway', gw.body?.ok, gw.body?.ok ? `answered ${gw.body.status}` : gw.body?.error);
-  const sso = await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'dev-only-keycloak-secret', groupsClaim: 'groups' });
+  const sso = await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'dev-only-keycloak-secret' });
   check('Setup: sign-in with Keycloak', sso.body?.ok, sso.body?.ok ? `credentials ${sso.body.credentials}` : sso.body?.error);
-  const bad = await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'wrong-secret', groupsClaim: 'groups' });
+  const bad = await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'wrong-secret' });
   check('Setup: a wrong client secret is caught', bad.body?.ok === false, bad.body?.error);
-  await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'dev-only-keycloak-secret', groupsClaim: 'groups' });
-  const access = await api('POST', '/api/setup/access', { mode: 'groups', workspaceGroups: { [wsId]: ['ml-team'] } });
-  check('Setup: workspace access (ml-team only)', access.body?.ok, access.body?.error);
+  await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'dev-only-keycloak-secret' });
 
   // A user key bound to an SCM identity, so a signed-in person can see their own key. The only SCM identity
   // this script can use is the service account itself; Ana is mapped to it for the run.
@@ -106,14 +104,14 @@ try {
     if (res.status !== 302) return { pkce, callbackStatus: res.status, callbackBody: (await res.text()).slice(0, 200) };
     const cookie = jar.get(new URL(PORTAL).origin);
     const get = async p => { const r = await fetch(PORTAL + p, { headers: { cookie } }); return { status: r.status, body: await r.json().catch(() => null) }; };
-    return { pkce, me: await get('/api/me'), get, setCookie: res.headers.getSetCookie().join(' ') };
+    return { pkce, me: await get('/api/me'), get, setCookie: res.headers.getSetCookie().join(' '), landed: res.headers.get('location') };
   }
 
   const ana = await signIn('ana');
   check('Ana signs in through Keycloak (code flow with PKCE)', !!ana.me && ana.pkce, ana.error || `api/me ${ana.me?.status}`);
   check('Session cookie is HttpOnly and SameSite=Lax', /HttpOnly/.test(ana.setCookie || '') && /SameSite=Lax/.test(ana.setCookie || ''));
   const anaWs = ana.me?.body?.workspaces?.find(w => w.id === wsId);
-  check('Ana (ml-team) sees the workspace', !!anaWs, ana.me?.body?.workspaces?.map(w => w.name).join(', '));
+  check('Ana (a member: she holds a key there) sees the workspace', !!anaWs, ana.me?.body?.workspaces?.map(w => w.name).join(', '));
   check('Ana is matched to her SCM identity there', anaWs?.member === true);
   check('Ana\'s name and email come from Keycloak', ana.me?.body?.user?.email === 'ana@example.com', ana.me?.body?.user?.name);
   if (anaWs) {
@@ -127,11 +125,9 @@ try {
     check('Writes are refused', write.status === 405);
   }
   const ben = await signIn('ben');
-  check('Ben (platform, not mapped to a workspace) signs in and sees no workspace', ben.me?.status === 200 && !ben.me.body.workspaces.length, ben.error);
-  const cara = await signIn('cara');
-  check('Cara (no groups) signs in and sees no workspace', cara.me?.status === 200 && !cara.me.body.workspaces.length, cara.error);
+  check('Ben (not a member of any workspace) signs in and sees no workspace', ben.me?.status === 200 && !ben.me.body.workspaces.length, ben.error);
   const dan = await signIn('dan');
-  check('Dan (email not verified) is refused', !dan.me && dan.callbackStatus === 401, dan.error || `callback ${dan.callbackStatus}`);
+  check('Dan (email not verified) is refused', dan.me?.status === 401 && /auth=unverified_email/.test(dan.landed || ''), dan.error || `landed on ${dan.landed}`);
 
   /* ── The admin console's deployment check against the running portal ── */
   const dc = await api('POST', '/api/deploy/check', { url: PORTAL });

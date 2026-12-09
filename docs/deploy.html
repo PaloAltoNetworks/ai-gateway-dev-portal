@@ -56,7 +56,6 @@
         <li><a href="install.html#service-account">Service account</a></li>
         <li><a href="install.html#gateway">Gateway</a></li>
         <li><a href="install.html#sso">Sign-in</a></li>
-        <li><a href="install.html#access">Workspace access</a></li>
         <li><a href="install.html#people">People</a></li>
         <li><a href="install.html#key-admin">Key admin</a></li>
         <li><a href="install.html#update">Update</a></li>
@@ -194,10 +193,8 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>OIDC_ISSUER</code></td><td>Your identity provider's issuer URL.</td></tr>
   <tr><td><code>OIDC_CLIENT_ID</code></td><td>The SSO app's client ID.</td></tr>
   <tr><td><code>OIDC_CLIENT_SECRET</code></td><td>The SSO app's client secret.</td></tr>
-  <tr><td><code>OIDC_GROUPS_CLAIM</code></td><td>ID token claim with the user's groups. Default <code>groups</code>.</td></tr>
   <tr><td><code>OIDC_EMAIL_CLAIM</code></td><td>ID token claim with the user's email. Default <code>email</code>. Sign-in is refused when it is missing, or when <code>email_verified</code> is false.</td></tr>
   <tr><td><code>OIDC_SCOPES</code></td><td>Scopes requested at sign-in. Default <code>openid email profile</code>.</td></tr>
-  <tr><td><code>WORKSPACE_GROUPS</code></td><td class="w">JSON map from workspace ID or name to groups, for example <code>{"&lt;workspace id&gt;":["data-team"],"&lt;another id&gt;":["*"]}</code>. <code>"*"</code> means everyone who signs in. Unset: everyone sees every workspace.</td></tr>
   <tr><td><code>USER_DIRECTORY</code></td><td class="w">JSON map from email to SCM user ID, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. See <a href="install.html#people">People</a>.</td></tr>
   <tr><td><code>USER_DIRECTORY_FILE</code></td><td>Path to a JSON file with the same content. Read when <code>USER_DIRECTORY</code> is unset.</td></tr>
   <tr><td><code>KEY_DELIVERY_KEY</code></td><td>Opens the keys the console's key admin makes, for their owners only. 32 bytes in base64url, made by the console. Keep it secret and the same on every replica. See <a href="install.html#key-admin">Key admin</a>.</td></tr>
@@ -206,7 +203,7 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>PORT</code></td><td>Listen port. Default 3000.</td></tr>
   <tr><td><code>NODE_ENV</code></td><td><code>production</code>. Turns off the development sign-in.</td></tr>
   <tr><td><code>SCM_AUTH_URL</code>, <code>AIGW_API_BASE_URL</code>, <code>WORKSPACE_API_URL</code></td><td>Override the Strata Cloud Manager endpoints. For testing.</td></tr>
-  <tr><td><code>DEV_LOGIN_EMAIL</code>, <code>DEV_LOGIN_GROUPS</code></td><td>Local development only: sign everyone in as this email. Refused in production.</td></tr>
+  <tr><td><code>DEV_LOGIN_EMAIL</code></td><td>Local development only: sign everyone in as this email. Refused in production.</td></tr>
 </table></div>
 <p>If a setting is missing or invalid, the portal exits at start with a message that names it, for example "SCM_CLIENT_ID is required" or "SESSION_SECRET must be at least 32 characters". Generate the files again and redeploy.</p>
 <h3>HTTPS</h3>

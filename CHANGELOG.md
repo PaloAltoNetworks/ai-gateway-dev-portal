@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 · 9 December 2026
+
+People see only the workspaces they are a member of, and someone who is a member of none is told to ask their admin.
+
+- **Membership decides what each person sees.** A workspace shows in the user portal only when the person is in it: in its member list, synced into it from your directory, or added in setup's People step and holding a key there. Everything else stays hidden, including from the API.
+- **A clear page for people in no workspace.** "You are not in a workspace yet" names their email, says to ask their admin, and notes that it can take a few minutes to show once they are added.
+- **No guessing when Strata Cloud Manager is slow.** If it cannot say in time who is in any workspace, the portal says it could not check and to try again, rather than saying the person is in none. A lookup still holds the page for at most two seconds.
+- **Setup is shorter.** The Workspace access step and the groups claim are gone, along with `WORKSPACE_GROUPS` and `OIDC_GROUPS_CLAIM`. Saved settings from earlier versions load and drop them. Redeploy with the new files from Deploy.
+
 ## 1.4.0 · 9 December 2026
 
 Sign-in problems show as a plain notice on the sign-in screen instead of a page of raw JSON, and the portal stops gracefully.
