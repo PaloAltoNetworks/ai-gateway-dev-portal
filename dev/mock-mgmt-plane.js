@@ -108,6 +108,8 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     ['control', 'GET', /^\/admin\/users$/, () => 403],
     ['control', 'GET', /^\/analytics\//, () => [404, 'Cannot GET']],
     // Key routes with the type in the path: what works.
+    // s.keysDenied: a workspace whose keys SCM refuses to list (no role on its scope).
+    ['control', 'GET', /^\/api-keys\/(user|service)$/, (q) => q.get('workspace_id') === s.keysDenied ? 403 : undefined],
     ['control', 'GET', /^\/api-keys\/(user|service)$/, (q, [type]) => page(s.keys.filter(k => k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`), q)],
     ['control', 'POST', /^\/api-keys\/(user|service)$/, (q, [type], body) => {
       const w = ws(q.get('workspace_id'));
@@ -201,5 +203,53 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       state: s,
       close: () => new Promise(r => server.close(r)),
     });
+  }));
+}
+
+// A stand-in OIDC identity provider, for the admin console's setup check and for trying the developer
+// portal locally. Discovery, an authorize endpoint that signs everyone in as `email` at once, and a
+// token endpoint. A web app's client_credentials request is answered the way real IdPs do: invalid_client
+// for a wrong ID or secret, unauthorized_client for the right ones. ID tokens are unsigned, which the
+// portal accepts because it reads them straight from the token endpoint (OIDC Core 3.1.3.7).
+export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [] } = {}) {
+  const state = { tokenRequests: 0, email, groups };
+  let issuer;
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', c => { raw += c; });
+    req.on('end', () => {
+      const url = new URL(req.url, issuer);
+      const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+      if (url.pathname === '/.well-known/openid-configuration') {
+        return send(200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+          response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['none'] });
+      }
+      if (url.pathname === '/authorize') {
+        if (url.searchParams.get('client_id') !== clientId) return send(400, { error: 'invalid_client' });
+        const back = new URL(url.searchParams.get('redirect_uri'));
+        back.searchParams.set('code', Buffer.from(JSON.stringify({ nonce: url.searchParams.get('nonce') })).toString('base64url'));
+        back.searchParams.set('state', url.searchParams.get('state') || '');
+        res.writeHead(302, { Location: String(back) });
+        return res.end();
+      }
+      if (req.method === 'POST' && url.pathname === '/token') {
+        state.tokenRequests++;
+        const form = new URLSearchParams(raw);
+        const [id, secret] = Buffer.from((req.headers.authorization || '').replace(/^Basic /, ''), 'base64').toString().split(':').map(decodeURIComponent);
+        if (id !== clientId || secret !== clientSecret) return send(401, { error: 'invalid_client' });
+        if (form.get('grant_type') !== 'authorization_code') return send(400, { error: 'unauthorized_client' });
+        let nonce;
+        try { ({ nonce } = JSON.parse(Buffer.from(form.get('code') || '', 'base64url'))); } catch { return send(400, { error: 'invalid_grant' }); }
+        const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+        const claims = { iss: issuer, aud: clientId, sub: state.email, email: state.email, email_verified: true, name: state.email,
+          groups: state.groups, nonce, exp: Math.floor(Date.now() / 1000) + 300 };
+        return send(200, { id_token: `${enc({ alg: 'none' })}.${enc(claims)}.`, token_type: 'Bearer' });
+      }
+      send(404, { error: 'not_found' });
+    });
+  });
+  return new Promise(resolve => server.listen(port, () => {
+    issuer = `http://localhost:${server.address().port}`;
+    resolve({ issuer, clientId, clientSecret, state, close: () => new Promise(r => server.close(r)) });
   }));
 }

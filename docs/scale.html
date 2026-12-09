@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scale · AI Developer Portal</title>
+<meta name="description" content="Run more replicas of the AI Developer Portal, autoscale it on Kubernetes, keep it available and rotate its secrets.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
+    <nav class="topnav" aria-label="Main">
+      <a href="install.html">Install</a>
+      <a href="setup.html">Setup</a>
+      <a href="deploy.html">Deploy</a>
+      <a href="scale.html" aria-current="page">Scale</a>
+      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs">
+  <aside>
+    <nav class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <ol>
+        <li><a href="#how">How the portal scales</a></li>
+        <li><a href="#replicas">More replicas</a></li>
+        <li><a href="#autoscale">Autoscaling</a></li>
+        <li><a href="#availability">Availability</a></li>
+        <li><a href="#limits">Limits</a></li>
+        <li><a href="#secrets">Secret rotation</a></li>
+        <li><a href="#monitoring">Monitoring</a></li>
+      </ol>
+    </nav>
+  </aside>
+
+  <main class="article">
+    <h1>Scale</h1>
+    <p class="lead">The developer portal scales by running more replicas. All replicas share one <code>SESSION_SECRET</code>. On Kubernetes, the admin portal's <strong>Scale</strong> page generates the autoscaler and disruption budget files.</p>
+
+    <h2 id="how">How the portal scales</h2>
+    <ul>
+      <li><strong>Sessions are signed cookies.</strong> The portal keeps no session store. The session and the short-lived sign-in state travel in cookies signed with <code>SESSION_SECRET</code>, so any replica can serve any request. The load balancer needs no sticky sessions.</li>
+      <li><strong>All replicas must share <code>SESSION_SECRET</code>.</strong> A replica with a different value rejects cookies the others signed. People then see "Login expired. Go back and try again." or get signed out. The generated files carry one value, so replicas started from them agree.</li>
+      <li><strong>Each replica keeps its own SCM token and caches.</strong> Each one requests its own service account token and renews it before it expires. Caches are in memory and not shared, so two replicas can show data up to a cache period apart.</li>
+    </ul>
+
+    <h2 id="replicas">More replicas</h2>
+    <h3>Kubernetes</h3>
+    <p>The Deployment in <code>portal.yaml</code> runs 2 replicas unless you chose another number on the Deploy page. To change it by hand:</p>
+    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>kubectl -n ai-developer-portal scale deploy/ai-developer-portal --replicas=3</code></pre></div>
+    <p>Once an autoscaler manages the Deployment, it sets the replica count and overrides this.</p>
+    <h3>Docker hosts</h3>
+    <ol>
+      <li>Copy the same <code>portal.env</code> to each host.</li>
+      <li>Run the same <code>docker run</code> command from <a href="deploy.html#docker">Deploy with Docker</a> on each host.</li>
+      <li>Put the hosts behind one load balancer that terminates HTTPS at the portal's address and forwards to port 3000.</li>
+      <li>Set the load balancer's health check to <code>GET /healthz</code>.</li>
+    </ol>
+    <h3>Linux servers</h3>
+    <p>Follow <a href="deploy.html#linux">Deploy on Linux</a> on each server with the same <code>portal.env</code>, and put the servers behind a load balancer as for Docker hosts.</p>
+
+    <h2 id="autoscale">Autoscaling</h2>
+    <p>The <strong>Scale</strong> page in the admin portal generates two files for Kubernetes from three inputs:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td>Minimum replicas</td><td>2</td><td>The autoscaler never goes below this.</td></tr>
+        <tr><td>Maximum replicas</td><td>6</td><td>The autoscaler never goes above this.</td></tr>
+        <tr><td>CPU target</td><td>70%</td><td>Average CPU use per pod, as a share of its CPU request (100m), that the autoscaler aims for.</td></tr>
+      </tbody>
+    </table></div>
+    <ul>
+      <li><code>hpa.yaml</code>: an <code>autoscaling/v2</code> HorizontalPodAutoscaler for the Deployment <code>ai-developer-portal</code>, scaling on CPU utilisation.</li>
+      <li><code>pdb.yaml</code>: a PodDisruptionBudget. See <a href="#availability">Availability</a>.</li>
+    </ul>
+    <ol>
+      <li>Check that the cluster runs the Kubernetes metrics server. Without it, the autoscaler has no CPU numbers: <code>kubectl top pods -n ai-developer-portal</code> should print usage.</li>
+      <li>Download both files from the Scale page and apply them:
+        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>kubectl apply -f hpa.yaml -f pdb.yaml</code></pre></div></li>
+      <li>Watch the autoscaler: <code>kubectl -n ai-developer-portal get hpa</code>. The <code>TARGETS</code> column shows current and target CPU.</li>
+    </ol>
+    <p>The portal spends most of its time waiting on the management APIs, so CPU rises slowly with traffic. Keep the maximum modest; see <a href="#limits">Limits</a>.</p>
+
+    <h2 id="availability">Availability</h2>
+    <ul>
+      <li>Run at least 2 replicas, on different nodes or hosts, so one can stop while the other serves.</li>
+      <li><code>pdb.yaml</code> sets <code>minAvailable: 1</code>, so node drains and cluster upgrades always leave one portal pod running.</li>
+      <li>The readiness and liveness probes in <code>portal.yaml</code> use <code>/healthz</code>. Kubernetes sends traffic only to pods that answer it, and restarts pods that stop answering.</li>
+      <li>A Deployment rollout replaces pods a few at a time. Because sessions are cookies, nobody is signed out by a rollout.</li>
+    </ul>
+
+    <h2 id="limits">Limits</h2>
+    <p>Every replica calls Strata Cloud Manager on its own. More replicas mean more calls, and Strata Cloud Manager rate-limits API calls. Caches keep the number of calls down:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Data</th><th>Cached per replica for</th></tr></thead>
+      <tbody>
+        <tr><td>Usage overview for a person or workspace</td><td>30 seconds</td></tr>
+        <tr><td>Workspace list and workspace details</td><td>60 seconds</td></tr>
+        <tr><td>A signed-in person's workspaces</td><td>60 seconds</td></tr>
+        <tr><td>Model and MCP server catalog</td><td>5 minutes</td></tr>
+        <tr><td>Identity provider discovery document</td><td>1 hour</td></tr>
+        <tr><td>SCM token</td><td>Until a minute before it expires (tokens last 15 minutes)</td></tr>
+      </tbody>
+    </table></div>
+    <p>A developer's API keys are read fresh on each request. With N replicas, the portal can make up to N times the calls of one replica.</p>
+    <p>If the management APIs refuse calls under load, developers see "The management plane is unavailable. Try again later." and the log shows lines such as <code>management API GET /ai_gw/v2/logs -&gt; 429</code>. Lower the maximum replicas, or spread load over time.</p>
+
+    <h2 id="secrets">Secret rotation</h2>
+    <p>Pods read their environment only when they start, so every rotation ends with a restart: <code>kubectl -n ai-developer-portal rollout restart deploy/ai-developer-portal</code>, a new <code>docker run</code> on each host, or <code>sudo systemctl restart ai-developer-portal</code> on each server.</p>
+    <h3>Service account secret</h3>
+    <ol>
+      <li>Create a new secret for the service account in Strata Cloud Manager.</li>
+      <li>In the admin console, open <strong>Settings</strong>, edit <a href="setup.html#service-account">Service account</a>, enter the new secret and click <strong>Check and continue</strong>.</li>
+      <li>Generate the files again on the Deploy page, apply them and restart every replica.</li>
+      <li>Remove the old secret in Strata Cloud Manager.</li>
+    </ol>
+    <h3>SSO client secret</h3>
+    <ol>
+      <li>Add a new client secret to the SSO app in your identity provider.</li>
+      <li>Edit <a href="setup.html#sso">Sign-in</a> in the admin console, enter the new secret and save.</li>
+      <li>Generate the files again, apply them and restart every replica.</li>
+      <li>Remove the old secret in your identity provider.</li>
+    </ol>
+    <h3>Session secret</h3>
+    <p>A new <code>SESSION_SECRET</code> signs everyone out, and replicas must all switch at once. The setup wizard has no field for it, because the console creates it once and reuses it.</p>
+    <ol>
+      <li>Stop the admin console. In the config file, replace the value of <code>portal.sessionSecret</code> with a new one of at least 32 characters. <code>openssl rand -base64 48</code> makes one.</li>
+      <li>Start the admin console, generate the files again on the Deploy page and apply them.</li>
+      <li>Restart every replica together. With Kubernetes, run the rollout restart above.</li>
+    </ol>
+    <p>If you set a new value on the replicas by hand and skip the config file, the next files the console generates bring back the old value.</p>
+
+    <h2 id="monitoring">Monitoring</h2>
+    <ul>
+      <li><strong>Health</strong>: <code>GET /healthz</code> returns <code>{"ok":true,"app":"developer-portal","version":"..."}</code>. Point your uptime monitor at <code>&lt;address&gt;/healthz</code>.</li>
+      <li><strong>Logs</strong>: the portal writes to standard output and standard error. Read them with <code>docker logs ai-developer-portal</code>, <code>kubectl -n ai-developer-portal logs deploy/ai-developer-portal</code> or <code>journalctl -u ai-developer-portal</code>.</li>
+      <li><strong>Resource use</strong>: <code>kubectl top pods -n ai-developer-portal</code>, or <code>docker stats</code> on a host.</li>
+      <li><strong>End to end</strong>: run <a href="deploy.html#check">Check your deployment</a> from the admin console after each change.</li>
+    </ul>
+    <p>Log lines to alert on:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Log line starts with</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>SCM token request -&gt;</code></td><td>The service account could not get a token. The secret may have been rotated or removed.</td></tr>
+        <tr><td><code>management API GET ... -&gt;</code></td><td>A management API call failed. The status shows why: 403 for a missing workspace role, 429 for rate limiting, 5xx for an SCM problem.</td></tr>
+        <tr><td><code>workspace ... skipped</code></td><td>The service account can list a workspace but not read it. Check its role on that workspace.</td></tr>
+        <tr><td><code>token exchange failed</code></td><td>The identity provider refused a sign-in. Check the SSO client secret and redirect URI.</td></tr>
+      </tbody>
+    </table></div>
+
+    <div class="next"><a href="deploy.html">Previous: Deploy</a><a href="index.html">Overview</a></div>
+  </main>
+</div>
+</body>
+</html>

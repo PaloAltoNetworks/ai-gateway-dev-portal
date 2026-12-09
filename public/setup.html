@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Setup · AI Developer Portal</title>
+
+<!-- Every CDN file is pinned with Subresource Integrity: these pages run with the console's authority.
+     Recharts is loaded as Recharts.js, the file in the package; jsDelivr's .min.js is generated on request,
+     so its hash is not stable. To change a version, update the hash too (sha384 of the npm package file). -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js" integrity="sha384-/AfDwVDXNopzPvhxMPQ11y1OCpR6mVkWx47qzSwIiquvxkcMkZddEzDNtIOtfCpk" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.js" integrity="sha384-c99CDh0hsiVYMPgUBEuSCRm4J9PJNhisjlG05RHF/TP4vpKK1cqnhaulDYdmZuha" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js" integrity="sha384-x/ilTFv/u/eu6YSmkFDZl5V5Mm/pkxxcVv2cVJOrr1J0rvILhMvRBCy6yA75wYBj" crossorigin="anonymous"></script>
+<style>
+  body { margin:0; background:#FAFAFA; }
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb { background:#D9D9D9; border-radius:4px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  .dp-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .dp-card > .ant-card-head { min-height: 56px; }
+  .dp-card > .ant-card-head .ant-card-head-title { white-space: normal; flex: 1 1 auto; }
+  .dp-card > .ant-card-head .ant-card-extra { margin-inline-start: auto; }
+  @media (max-width: 767px) { .dp-card > .ant-card-head { padding: 0 16px; } }
+  /* The stepper's titles stay on one line; the bar scrolls sideways on narrow desktop windows. */
+  .setup-steps .ant-steps-item-title { font-size: 12.5px !important; white-space: nowrap; }
+  .setup-copy p { margin: 0 0 12px; }
+  .setup-copy p:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- The admin console's setup wizard. No build step: admin.js inlines public/shared.jsx and public/console.jsx
+     at the markers below. -->
+<script type="text/babel">
+/* @shared */
+/* @console */
+
+/* Setup wizard. One step per screen; every step checks its answers against the real service before
+   admin.js saves them. The URL hash names the step (#scm, #gateway, ...) so Settings can link to one. */
+
+const { Input, Steps, Radio, Select, Checkbox } = antd;
+
+const DOCS_FALLBACK = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
+const docUrl = (base, path) => (base || DOCS_FALLBACK).replace(/\/?$/, '/') + path;
+
+const STEPS = [
+  { key: 'welcome', title: 'Welcome', doc: 'install.html#what-it-does' },
+  { key: 'scm', title: 'Service account', doc: 'setup.html#service-account' },
+  { key: 'gateway', title: 'Gateway', doc: 'setup.html#gateway' },
+  { key: 'sso', title: 'Sign-in', doc: 'setup.html#sso' },
+  { key: 'access', title: 'Workspace access', doc: 'setup.html#access' },
+  { key: 'people', title: 'People', doc: 'setup.html#people', optional: true },
+  { key: 'review', title: 'Review', doc: 'setup.html#finish' },
+];
+const REQUIRED = ['scm', 'gateway', 'sso', 'access'];
+const stepFromHash = () => { const h = window.location.hash.slice(1); return STEPS.some(s => s.key === h) ? h : null; };
+
+const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/* ── Building blocks ────────────────────────────────────────────────────── */
+const Code = ({ children }) => (
+  <code style={{ fontFamily: DP.fontMono, fontSize: 12, background: DP.headerBg, border: `1px solid ${DP.border}`,
+    borderRadius: 4, padding: '1px 5px', overflowWrap: 'anywhere' }}>{children}</code>
+);
+
+const TONES = {
+  success: [DP.successSoft, DP.success, icons.CheckCircleFilled],
+  error: [DP.errorSoft, DP.error, icons.CloseCircleFilled],
+  info: [DP.infoSoft, DP.info, icons.InfoCircleFilled],
+  warning: [DP.warningSoft, DP.warning, icons.ExclamationCircleFilled],
+};
+/* An inline result or note: green for a passed check, red with the server's sentence for a failed one. */
+const Notice = ({ tone = 'info', title, children, action }) => {
+  const [bg, fg, Icon] = TONES[tone];
+  return (
+    <div role={tone === 'error' ? 'alert' : 'status'}
+      style={{ background: bg, border: `1px solid ${fg}33`, borderRadius: 10, padding: '14px 16px' }}>
+      <Flex gap={12} align="flex-start">
+        <Icon style={{ color: fg, fontSize: 16, marginTop: 3, flex: 'none' }} />
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.6, color: DP.text, overflowWrap: 'anywhere' }}>
+          {title && <div style={{ fontWeight: 700, marginBottom: children ? 4 : 0 }}>{title}</div>}
+          {children}
+          {action && <div style={{ marginTop: 12 }}>{action}</div>}
+        </div>
+      </Flex>
+    </div>
+  );
+};
+
+const Procedure = ({ items }) => (
+  <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    {items.map((it, i) => (
+      <li key={i} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <span style={{ width: 24, height: 24, borderRadius: 12, flex: 'none', background: DP.primarySoft, color: DP.primary,
+          fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span>
+        <div style={{ fontSize: 13, lineHeight: 1.6, color: DP.text, paddingTop: 2, minWidth: 0, overflowWrap: 'anywhere' }}>{it}</div>
+      </li>
+    ))}
+  </ol>
+);
+
+const Panel = ({ title, children }) => (
+  <div style={{ background: DP.surfaceAlt, border: `1px solid ${DP.border}`, borderRadius: 10, padding: 20 }}>
+    {title && <div style={{ fontSize: 13.5, fontWeight: 700, color: DP.text, marginBottom: 14 }}>{title}</div>}
+    {children}
+  </div>
+);
+
+const Field = ({ label, help, children, optional }) => (
+  <label style={{ display: 'block' }}>
+    <div style={{ fontSize: 13, fontWeight: 600, color: DP.text, marginBottom: 6 }}>
+      {label}{optional && <span style={{ fontWeight: 400, color: DP.textDim }}> (optional)</span>}
+    </div>
+    {children}
+    {help && <div style={{ fontSize: 12, color: DP.textMuted, marginTop: 6, lineHeight: 1.5 }}>{help}</div>}
+  </label>
+);
+
+const GuideLink = ({ href }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer"
+    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: DP.primary, whiteSpace: 'nowrap' }}>
+    <icons.ReadOutlined /> Read the guide <icons.ExportOutlined style={{ fontSize: 11 }} />
+  </a>
+);
+
+/* Every step screen: heading, guide link, a descriptive intro, then the step's own content and footer. */
+const StepFrame = ({ title, guide, intro, children, footer }) => {
+  const mobile = useIsMobile();
+  return (
+    <Card bordered style={{ borderColor: DP.border, boxShadow: '0 6px 24px rgba(7,37,53,0.05)' }}
+      styles={{ body: { padding: mobile ? 20 : 36 } }}>
+      <Flex vertical gap={24}>
+        <div>
+          <Flex justify="space-between" align="baseline" gap={12} wrap="wrap">
+            <h1 style={{ margin: 0, fontSize: mobile ? 20 : 24, fontWeight: 800, color: DP.text, letterSpacing: '-0.01em' }}>{title}</h1>
+            {guide && <GuideLink href={guide} />}
+          </Flex>
+          {intro && <div className="setup-copy" style={{ fontSize: 14, color: DP.textMuted, lineHeight: 1.65, marginTop: 10, maxWidth: 640 }}>{intro}</div>}
+        </div>
+        {children}
+        {footer && <div style={{ borderTop: `1px solid ${DP.border}`, paddingTop: 20 }}>{footer}</div>}
+      </Flex>
+    </Card>
+  );
+};
+
+const Footer = ({ onBack, children }) => (
+  <Flex justify="space-between" align="center" gap={12} wrap="wrap">
+    {onBack ? <Button onClick={onBack} icon={<icons.ArrowLeftOutlined />}>Back</Button> : <span />}
+    <Flex gap={8} wrap="wrap" justify="flex-end">{children}</Flex>
+  </Flex>
+);
+
+/* The primary action of a check step: "Check and continue" until a check passes, then "Continue". */
+const CheckButtons = ({ passed, busy, onCheck, onNext, checkLabel = 'Check and continue' }) => passed ? (
+  <>
+    <Button onClick={onCheck} loading={busy}>Check again</Button>
+    <Button type="primary" onClick={onNext}>Continue <icons.ArrowRightOutlined /></Button>
+  </>
+) : <Button type="primary" onClick={onCheck} loading={busy}>{checkLabel}</Button>;
+
+/* ── 1 Welcome ──────────────────────────────────────────────────────────── */
+const AppCard = ({ icon, title, where, children }) => (
+  <Card bordered style={{ borderColor: DP.border, height: '100%' }} styles={{ body: { padding: 20 } }}>
+    <Flex vertical gap={10}>
+      <Flex align="center" gap={10}>
+        <IconChip icon={icon} bg={DP.primarySoft} color={DP.primary} size={34} radius={9} fontSize={16} />
+        <div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>{title}</div>
+          <div style={{ fontSize: 12, color: DP.textDim }}>{where}</div>
+        </div>
+      </Flex>
+      <div style={{ fontSize: 13, color: DP.textMuted, lineHeight: 1.6 }}>{children}</div>
+    </Flex>
+  </Card>
+);
+
+const WelcomeStep = ({ setup, go, doc }) => (
+  <StepFrame title="Set up the AI Developer Portal" guide={doc('install.html#what-it-does')}
+    intro={<>
+      <p>This is the admin console. It runs on this computer at 127.0.0.1, and only a browser that opened the link
+        from the terminal can use it. Here you connect the portal to Strata Cloud Manager and to your sign-in provider. Then you
+        deploy the developer portal where your developers can reach it.</p>
+      <p>Each step checks your answers against the real service before it saves them, so a wrong secret or a typo
+        shows up now, before you deploy.</p>
+    </>}
+    footer={<Footer>
+      <Button type="primary" size="large" onClick={() => go(setup.steps.scm ? 'review' : 'scm')}>
+        {setup.steps.scm ? 'Go to review' : 'Start'} <icons.ArrowRightOutlined />
+      </Button>
+    </Footer>}>
+    <Row gutter={[16, 16]}>
+      <Col xs={24} md={12}><AppCard icon={<icons.LaptopOutlined />} title="Admin console" where="This computer">
+        Runs while the terminal that started it stays open. It saves your answers, checks them, generates the files
+        you deploy, and shows usage, keys and members for each workspace. Press Ctrl+C in the terminal to stop it.
+      </AppCard></Col>
+      <Col xs={24} md={12}><AppCard icon={<icons.CloudServerOutlined />} title="Developer portal" where="Your infrastructure">
+        Runs on a Docker host, a Kubernetes cluster or a Linux server. Developers sign in with your SSO and see their
+        workspaces, API keys, usage and models. It only reads from Strata Cloud Manager and never changes anything.
+      </AppCard></Col>
+    </Row>
+    <Panel title="What you need before you start">
+      <Procedure items={[
+        <>A Strata Cloud Manager service account: its client ID, client secret and TSG ID. It needs a role on each
+          AI Gateway workspace the portal should show.</>,
+        <>The AI Gateway URL your developers send requests to.</>,
+        <>Permission to create an OpenID Connect app in your identity provider, such as Okta or Microsoft Entra ID. To
+          limit workspaces by group, the provider must put the user's groups in the ID token.</>,
+        <>About 15 minutes.</>,
+      ]} />
+    </Panel>
+    <Notice tone="info" title="Where your answers are saved">
+      In <Code>{setup.configPath || '~/.ai-developer-portal/config.json'}</Code> on this computer. Only your user account can read it. It holds secrets, so do not commit it to a
+      repository or send it to anyone. <a href={doc('install.html#config')} target="_blank" rel="noopener noreferrer">How the config file works</a>
+    </Notice>
+  </StepFrame>
+);
+
+/* ── 2 Service account ──────────────────────────────────────────────────── */
+// The TSG ID is the number inside the client ID: <name>@<tsg_id>.iam.panserviceaccount.com
+const tsgFromClientId = id => (String(id).match(/@(\d+)\.iam\.panserviceaccount\.com$/i) || [])[1] || '';
+
+const ScmStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.scm || {};
+  const [f, setF] = useState({ clientId: v.clientId || '', clientSecret: '', tsgId: v.tsgId || '' });
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const dirty = f.clientId !== (v.clientId || '') || f.clientSecret !== '' || f.tsgId !== (v.tsgId || '');
+  const passed = result?.ok || (setup.steps.scm && !dirty && !result);
+
+  const onClientId = e => {
+    const clientId = e.target.value;
+    // Fill the TSG ID from the client ID unless the admin typed a different one.
+    setF(p => ({ ...p, clientId, tsgId: !p.tsgId || p.tsgId === tsgFromClientId(p.clientId) ? tsgFromClientId(clientId) || p.tsgId : p.tsgId }));
+    setResult(null);
+  };
+  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+
+  const check = async () => {
+    const missing = !f.clientId.trim() ? 'Enter the client ID.' : !f.clientSecret && !v.hasSecret ? 'Enter the client secret.'
+      : !f.tsgId.trim() ? 'Enter the TSG ID.' : null;
+    if (missing) return setResult({ ok: false, error: missing });
+    setBusy(true);
+    const r = await post('/api/setup/scm', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
+    setBusy(false);
+    setResult(r);
+    if (r.ok) { setF(p => ({ ...p, clientSecret: '' })); reload(); }
+  };
+
+  return (
+    <StepFrame title="Service account" guide={doc('setup.html#service-account')}
+      intro={<>
+        <p>The developer portal reads workspaces, API keys, usage and the model catalog from Strata Cloud Manager with
+          one service account. Developers never see its credentials, and the portal only makes read requests with it.</p>
+        <p>When you select Check and continue, the console signs in as the service account and lists the AI Gateway
+          workspaces it can reach. Nothing is saved unless that works.</p>
+      </>}
+      footer={<Footer onBack={() => go('welcome')}>
+        <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('gateway')} />
+      </Footer>}>
+      <Panel title="Before you start">
+        <Procedure items={[
+          <>In Strata Cloud Manager, go to <b>System Settings &gt; Identity &amp; Access &gt; Add Identity</b> and
+            choose <b>Service Account</b>.</>,
+          <>Copy the client ID and the client secret. Keep them somewhere safe until you paste them below.</>,
+          <>Give the service account a role on each AI Gateway workspace the portal should show. The portal cannot
+            see a workspace the service account has no role on. The superuser role on the workspace works; narrower
+            roles have not been tested.</>,
+          <>Note the TSG ID. It is the number in the client ID, between <Code>@</Code> and <Code>.iam.panserviceaccount.com</Code>.
+            The console fills it in for you when you paste the client ID.</>,
+        ]} />
+      </Panel>
+      <Flex vertical gap={18}>
+        <Field label="Client ID" help="Looks like portal-reader@1234567890.iam.panserviceaccount.com.">
+          <Input size="large" value={f.clientId} onChange={onClientId} autoComplete="off" spellCheck={false}
+            placeholder="name@1234567890.iam.panserviceaccount.com" />
+        </Field>
+        <Field label="Client secret"
+          help={v.hasSecret ? 'A secret is saved. Leave this empty to keep the saved secret, or enter a new one to replace it.'
+            : 'The secret that belongs to this client ID.'}>
+          <Input.Password size="large" value={f.clientSecret} onChange={set('clientSecret')} autoComplete="new-password"
+            placeholder={v.hasSecret ? 'Leave empty to keep the saved secret' : 'Client secret'} />
+        </Field>
+        <Field label="TSG ID" help="The tenant service group the service account belongs to.">
+          <Input size="large" value={f.tsgId} onChange={set('tsgId')} autoComplete="off" inputMode="numeric"
+            placeholder="1234567890" style={{ maxWidth: 280 }} />
+        </Field>
+      </Flex>
+      {result && (result.ok ? (
+        <Notice tone="success" title="Signed in to Strata Cloud Manager as the service account">
+          <div>It can reach {result.workspaces.length} AI Gateway workspace{result.workspaces.length === 1 ? '' : 's'}.
+            The developer portal can show these, and you choose who sees which one in Workspace access.</div>
+          <Flex gap={6} wrap="wrap" style={{ marginTop: 10 }}>
+            {result.workspaces.map(w => <Tag key={w.id} style={{ marginInlineEnd: 0, background: DP.surface }}>{w.name}</Tag>)}
+          </Flex>
+        </Notice>
+      ) : <Notice tone="error" title="The check did not pass">{result.error}</Notice>)}
+    </StepFrame>
+  );
+};
+
+/* ── 3 Gateway ──────────────────────────────────────────────────────────── */
+const GatewayStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.gateway || {};
+  const [f, setF] = useState({ url: v.url || '', portalName: v.portalName || 'AI Developer Portal' });
+  const [busy, setBusy] = useState(null);   // 'check' | 'skip' | null
+  const [result, setResult] = useState(null);
+  const dirty = f.url !== (v.url || '') || f.portalName !== (v.portalName || 'AI Developer Portal');
+  const passed = result?.ok || (setup.steps.gateway && !dirty && !result);
+  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+
+  const save = async skipCheck => {
+    const missing = !f.url.trim() ? 'Enter the gateway URL.' : !f.portalName.trim() ? 'Enter a portal name.' : null;
+    if (missing) return setResult({ ok: false, error: missing });
+    setBusy(skipCheck ? 'skip' : 'check');
+    const r = await post('/api/setup/gateway', { url: f.url.trim().replace(/\/+$/, ''), portalName: f.portalName.trim(), skipCheck });
+    setBusy(null);
+    setResult({ ...r, skipped: skipCheck });
+    if (r.ok) reload();
+  };
+  // A network failure (as opposed to a malformed URL) can be a private network, so offer to save anyway.
+  const unreachable = result && !result.ok && (result.canSkip || /reach/i.test(result.error || ''));
+  const example = `${(f.url.trim() || 'https://gateway.example.com/v1').replace(/\/+$/, '')}/chat/completions`;
+
+  return (
+    <StepFrame title="Gateway" guide={doc('setup.html#gateway')}
+      intro={<>
+        <p>Enter the AI Gateway address your developers send requests to, and the name the developer portal shows.
+          The portal uses the address in the example request on its Getting Started page, so developers can copy a
+          request that works.</p>
+        <p>The console checks that the address answers from this computer. Any answer counts, including an error
+          status, because it proves the host exists and accepts connections.</p>
+      </>}
+      footer={<Footer onBack={() => go('scm')}>
+        <CheckButtons passed={passed} busy={busy === 'check'} onCheck={() => save(false)} onNext={() => go('sso')} />
+      </Footer>}>
+      <Flex vertical gap={18}>
+        <Field label="Gateway URL"
+          help={<>Use https. The portal adds the API path to it, so developers see <Code>{example}</Code>.</>}>
+          <Input size="large" value={f.url} onChange={set('url')} autoComplete="off" spellCheck={false}
+            placeholder="https://gateway.example.com/v1" />
+        </Field>
+        <Field label="Portal name" help="Shown in the developer portal's header, sign-in page and browser tab.">
+          <Input size="large" value={f.portalName} onChange={set('portalName')} maxLength={80} style={{ maxWidth: 420 }} />
+        </Field>
+      </Flex>
+      {result && (result.ok ? (
+        result.skipped
+          ? <Notice tone="warning" title="Saved without checking">
+              The console did not contact {hostOf(f.url)}. Make sure developers can reach it from their own network.
+            </Notice>
+          : <Notice tone="success" title={`Reached ${hostOf(f.url)}`}>
+              It answered{result.status ? ` with HTTP ${result.status}` : ''}. The address is saved.
+            </Notice>
+      ) : (
+        <Notice tone="error" title="The check did not pass"
+          action={unreachable && <Button loading={busy === 'skip'} onClick={() => save(true)}>Save without checking</Button>}>
+          <div>{result.error}</div>
+          {unreachable && <div style={{ marginTop: 8 }}>
+            This check runs from this computer. If the gateway is only reachable on a private network or VPN that this
+            computer is not connected to, the check fails even when the address is right. If you are sure the address
+            is correct, save it without checking.
+          </div>}
+        </Notice>
+      ))}
+    </StepFrame>
+  );
+};
+
+/* ── 4 Sign-in ──────────────────────────────────────────────────────────── */
+// The portal must sit at the root of an https origin (http only for localhost). Mirrors admin.js's rule
+// so the redirect URI shown while typing is the one the server will use.
+const parseOrigin = s => {
+  const t = String(s || '').trim();
+  if (!t) return null;
+  let u; try { u = new URL(t); } catch { return { error: 'Enter a full address that starts with https://, for example https://portal.example.com.' }; }
+  if (!/^https?:$/.test(u.protocol)) return { error: 'The address must start with https://.' };
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (u.protocol === 'http:' && !local) return { error: 'Use https. Plain http works only for localhost.' };
+  if ((u.pathname && u.pathname !== '/') || u.search || u.hash) {
+    return { error: `Enter only the scheme and host, for example ${u.origin}. The portal runs at the root of its address, so it cannot have a path.` };
+  }
+  return { origin: u.origin, redirectUri: `${u.origin}/auth/callback` };
+};
+
+const SsoStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.sso || {}, pv = setup.values.portal || {};
+  const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || '', clientId: v.clientId || '', clientSecret: '', groupsClaim: v.groupsClaim || 'groups' };
+  const [f, setF] = useState(init);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const dirty = Object.keys(init).some(k => f[k] !== init[k]);
+  const passed = result?.ok || (setup.steps.sso && !dirty && !result);
+  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+  const origin = parseOrigin(f.publicUrl);
+
+  const check = async () => {
+    const missing = !f.publicUrl.trim() ? 'Enter the developer portal address.' : origin?.error ? origin.error
+      : !f.issuer.trim() ? 'Enter the issuer URL.' : !f.clientId.trim() ? 'Enter the client ID.'
+      : !f.clientSecret && !v.hasSecret ? 'Enter the client secret.' : null;
+    if (missing) return setResult({ ok: false, error: missing });
+    setBusy(true);
+    const r = await post('/api/setup/sso', { publicUrl: origin.origin, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
+      clientSecret: f.clientSecret, groupsClaim: f.groupsClaim.trim() || 'groups' });
+    setBusy(false);
+    setResult(r);
+    if (r.ok) { setF(p => ({ ...p, publicUrl: origin.origin, clientSecret: '' })); reload(); }
+  };
+
+  return (
+    <StepFrame title="Sign-in" guide={doc('setup.html#sso')}
+      intro={<>
+        <p>Developers sign in to the portal with your identity provider over OpenID Connect. You create an app for
+          the portal in the identity provider, and the portal uses its issuer, client ID and client secret.</p>
+        <p>The identity provider only sends people back to addresses you register, so start with the address
+          developers will use to open the portal.</p>
+      </>}
+      footer={<Footer onBack={() => go('gateway')}>
+        <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('access')} />
+      </Footer>}>
+      <Field label="Developer portal address"
+        help="The https address where developers will open the portal once you deploy it. Use the scheme and host only, without a path.">
+        <Input size="large" value={f.publicUrl} onChange={set('publicUrl')} autoComplete="off" spellCheck={false}
+          placeholder="https://portal.example.com" />
+      </Field>
+      {origin?.error && <Notice tone="warning">{origin.error}</Notice>}
+      <Panel title="Create the sign-in app in your identity provider">
+        <Flex vertical gap={16}>
+          <Procedure items={[
+            <>Create an OpenID Connect web application for the portal that uses the authorization code grant. Some
+              providers call this an app registration or an OIDC client.</>,
+            <>Add this redirect URI to the app's allowed sign-in redirect URIs:
+              <div style={{ marginTop: 8 }}>{origin?.redirectUri
+                ? <KeyPill value={origin.redirectUri} />
+                : <Text style={{ color: DP.textDim }}>Enter the developer portal address above to see it.</Text>}</div></>,
+            <>Allow the scopes <Code>openid</Code>, <Code>email</Code> and <Code>profile</Code>.</>,
+            <>Make the ID token include the person's email address and a claim that lists their groups. Most providers
+              call this claim <Code>groups</Code>. If yours uses another name, enter it below.</>,
+            <>Copy the issuer URL, the client ID and the client secret into the fields below.</>,
+          ]} />
+        </Flex>
+      </Panel>
+      <Flex vertical gap={18}>
+        <Field label="Issuer URL"
+          help={<>The console loads <Code>{(f.issuer.trim() || 'https://login.example.com').replace(/\/+$/, '')}/.well-known/openid-configuration</Code>.
+            Opening that address in a browser shows the issuer value your provider expects.</>}>
+          <Input size="large" value={f.issuer} onChange={set('issuer')} autoComplete="off" spellCheck={false}
+            placeholder="https://login.example.com" />
+        </Field>
+        <Field label="Client ID">
+          <Input size="large" value={f.clientId} onChange={set('clientId')} autoComplete="off" spellCheck={false} />
+        </Field>
+        <Field label="Client secret"
+          help={v.hasSecret ? 'A secret is saved. Leave this empty to keep the saved secret, or enter a new one to replace it.' : null}>
+          <Input.Password size="large" value={f.clientSecret} onChange={set('clientSecret')} autoComplete="new-password"
+            placeholder={v.hasSecret ? 'Leave empty to keep the saved secret' : 'Client secret'} />
+        </Field>
+        <Field label="Groups claim" help="The ID token claim that lists the person's groups. Workspace access, the next step, matches against these names.">
+          <Input size="large" value={f.groupsClaim} onChange={set('groupsClaim')} autoComplete="off" spellCheck={false} style={{ maxWidth: 280 }} />
+        </Field>
+      </Flex>
+      {result && (result.ok ? (
+        <Flex vertical gap={12}>
+          <Notice tone="success" title="Your identity provider is reachable">
+            <div>The console loaded the OpenID configuration from {hostOf(f.issuer)}, found its sign-in and token
+              endpoints, and confirmed the issuer matches what you entered.</div>
+            {result.credentials === 'accepted' && <div style={{ marginTop: 6 }}>The provider accepted the client ID and secret.</div>}
+            {result.redirectUri && <div style={{ marginTop: 6 }}>Redirect URI to register: <Code>{result.redirectUri}</Code></div>}
+            <div style={{ marginTop: 6 }}>The developer portal signs its sign-in cookies with a session secret. The
+              console created it the first time you saved this step and keeps it when you save again.</div>
+          </Notice>
+          {result.credentials === 'unconfirmed' && (
+            <Notice tone="info" title="The client ID and secret were not confirmed">
+              Your provider did not say whether they are right. Some providers check them only during a real
+              sign-in. You can continue. If sign-in fails after you deploy, check these two values first.
+            </Notice>
+          )}
+        </Flex>
+      ) : <Notice tone="error" title="The check did not pass">{result.error}</Notice>)}
+    </StepFrame>
+  );
+};
+
+/* ── 5 Workspace access ─────────────────────────────────────────────────── */
+const AccessStep = ({ setup, reload, go, doc }) => {
+  const v = setup.values.access || {};
+  const wsState = useApi('/api/setup/workspaces');
+  const [mode, setMode] = useState(v.mode || 'everyone');
+  const [groups, setGroups] = useState(v.workspaceGroups || {});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const { message: toast } = AntApp.useApp();
+  const workspaces = wsState.data?.workspaces || [];
+
+  const everyone = id => (groups[id] || []).includes('*');
+  // Groups already typed for any workspace, offered as suggestions for the others.
+  const known = [...new Set(Object.values(groups).flat().filter(g => g && g !== '*'))].map(g => ({ value: g, label: g }));
+  const setFor = (id, list) => { setGroups(g => ({ ...g, [id]: list })); setError(null); };
+
+  const save = async () => {
+    const out = {};
+    for (const w of workspaces) {
+      const list = [...new Set((groups[w.id] || []).map(s => String(s).trim()).filter(Boolean))];
+      if (list.length) out[w.id] = list.includes('*') ? ['*'] : list;
+    }
+    if (mode === 'groups') {
+      const bad = Object.values(out).flat().find(g => /["'\n\r]/.test(g));
+      if (bad) return setError(`The group name ${bad} contains a quote or a line break. Group names cannot contain either.`);
+      if (!Object.keys(out).length) return setError('Give at least one workspace a group, or select Everyone who signs in for it. Otherwise no developer can see any workspace.');
+    }
+    setBusy(true);
+    const r = await post('/api/setup/access', { mode, workspaceGroups: out });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    toast.success('Workspace access saved');
+    reload();
+    go('people');
+  };
+
+  const option = (value, title, desc) => (
+    <Radio value={value} style={{ alignItems: 'flex-start', width: '100%', padding: 16, margin: 0, borderRadius: 10,
+      border: `1px solid ${mode === value ? DP.primary : DP.border}`, background: mode === value ? DP.primarySoft : DP.surface }}>
+      <div style={{ fontSize: 13.5, fontWeight: 700, color: DP.text }}>{title}</div>
+      <div style={{ fontSize: 12.5, color: DP.textMuted, lineHeight: 1.55, marginTop: 2 }}>{desc}</div>
+    </Radio>
+  );
+
+  return (
+    <StepFrame title="Workspace access" guide={doc('setup.html#access')}
+      intro={<>
+        <p>Choose which AI Gateway workspaces each developer sees in the portal. The portal decides from the groups
+          your identity provider puts in the ID token when the person signs in.</p>
+        <p>Strata Cloud Manager has no per-user roles for the portal to read, so this mapping is the only thing that
+          controls who sees which workspace. A developer still sees only their own keys and usage inside a workspace.</p>
+      </>}
+      footer={<Footer onBack={() => go('sso')}>
+        <Button type="primary" loading={busy} disabled={!setup.steps.scm || (mode === 'groups' && !wsState.data)} onClick={save}>
+          Save and continue <icons.ArrowRightOutlined /></Button>
+      </Footer>}>
+      {!setup.steps.scm ? (
+        <Notice tone="warning" title="Finish the service account step first"
+          action={<Button onClick={() => go('scm')}>Go to Service account</Button>}>
+          The console needs the service account to list your workspaces.
+        </Notice>
+      ) : (
+        <>
+          <Radio.Group value={mode} onChange={e => { setMode(e.target.value); setError(null); }} style={{ width: '100%' }}>
+            <Flex vertical gap={10}>
+              {option('everyone', 'Everyone who signs in sees every workspace',
+                'Good for a pilot or a small team. Anyone your identity provider lets sign in to the portal app sees every workspace the service account can reach.')}
+              {option('groups', 'Choose groups per workspace',
+                'Each workspace lists the identity provider groups that may see it. A person sees a workspace when they are in at least one of its groups.')}
+            </Flex>
+          </Radio.Group>
+          {mode === 'groups' && (
+            <Flex vertical gap={12}>
+              <div style={{ fontSize: 13, color: DP.textMuted, lineHeight: 1.6 }}>
+                Type a group name and press Enter to add it. Names must match the values in the{' '}
+                <Code>{setup.values.sso?.groupsClaim || 'groups'}</Code> claim exactly; some providers send group IDs
+                instead of names. A workspace with no groups is hidden from every developer.
+              </div>
+              {wsState.error ? (
+                <Notice tone="error" title="Could not list your workspaces" action={<Button onClick={wsState.reload}>Try again</Button>}>
+                  {wsState.error.message}
+                </Notice>
+              ) : !wsState.data ? <Skeleton active paragraph={{ rows: 3 }} /> : !workspaces.length ? (
+                <Notice tone="warning" title="The service account cannot reach any workspace">
+                  Give it a role on the workspaces the portal should show, then come back to this step.
+                </Notice>
+              ) : (
+                <div style={{ border: `1px solid ${DP.border}`, borderRadius: 10, overflow: 'hidden' }}>
+                  {workspaces.map((w, i) => {
+                    const all = everyone(w.id), list = (groups[w.id] || []).filter(g => g !== '*');
+                    return (
+                      <div key={w.id} style={{ padding: 16, borderTop: i ? `1px solid ${DP.border}` : 'none', background: DP.surface }}>
+                        <Flex justify="space-between" align="center" gap={8} wrap="wrap" style={{ marginBottom: 10 }}>
+                          <Text strong style={{ fontSize: 13.5 }}>{w.name}</Text>
+                          {!all && !list.length
+                            ? <Tag color="default" style={{ marginInlineEnd: 0 }}>Hidden from developers</Tag>
+                            : <Tag color="green" style={{ marginInlineEnd: 0 }}>{all ? 'Everyone who signs in' : `${list.length} group${list.length === 1 ? '' : 's'}`}</Tag>}
+                        </Flex>
+                        <Flex vertical gap={8}>
+                          <Select mode="tags" value={all ? [] : list} disabled={all} options={known} notFoundContent={null}
+                            tokenSeparators={[',']} style={{ width: '100%' }} placeholder={all ? 'Everyone who signs in sees this workspace' : 'Type a group name and press Enter'}
+                            onChange={vals => setFor(w.id, vals)} aria-label={`Groups for ${w.name}`} />
+                          <Checkbox checked={all} onChange={e => setFor(w.id, e.target.checked ? ['*'] : [])}>
+                            Everyone who signs in
+                          </Checkbox>
+                        </Flex>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Flex>
+          )}
+          {mode === 'everyone' && wsState.data && (
+            <div style={{ fontSize: 13, color: DP.textMuted }}>
+              The portal will show {workspaces.length} workspace{workspaces.length === 1 ? '' : 's'}:{' '}
+              {workspaces.map(w => w.name).join(', ') || 'none yet'}.
+            </div>
+          )}
+          {error && <Notice tone="error" title="Not saved">{error}</Notice>}
+        </>
+      )}
+    </StepFrame>
+  );
+};
+
+/* ── 6 People (optional) ────────────────────────────────────────────────── */
+let rowSeq = 0;
+const PeopleStep = ({ setup, reload, go, doc }) => {
+  const people = useApi('/api/setup/people');
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const { message: toast } = AntApp.useApp();
+  const mobile = useIsMobile();
+
+  useEffect(() => {
+    if (!people.data || rows) return;
+    setRows(people.data.people.map(p => ({ rid: ++rowSeq, userId: p.userId, email: p.email || '', keys: p.keys,
+      workspaces: p.workspaces || [], known: true })));
+  }, [people.data]);
+
+  const edit = (rid, k, val) => { setRows(rs => rs.map(r => r.rid === rid ? { ...r, [k]: val } : r)); setError(null); };
+  const add = () => setRows(rs => [...rs, { rid: ++rowSeq, userId: '', email: '', keys: 0, workspaces: [], known: false }]);
+  const remove = rid => setRows(rs => rs.filter(r => r.rid !== rid));
+
+  const save = async () => {
+    const directory = {};
+    for (const r of rows) {
+      const email = r.email.trim().toLowerCase(), id = r.userId.trim();
+      if (!email && !id) continue;
+      if (!email) continue;   // a key holder without an email stays unmapped
+      if (!id) return setError(`Enter the SCM user ID for ${email}.`);
+      if (!EMAIL_RE.test(email)) return setError(`${email} is not a valid email address.`);
+      if (directory[email]) return setError(`${email} is listed twice. Each email can map to one SCM user ID.`);
+      directory[email] = id;
+    }
+    setBusy(true);
+    const r = await post('/api/setup/people', { directory });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    toast.success(`Saved ${Object.keys(directory).length} email${Object.keys(directory).length === 1 ? '' : 's'}`);
+    reload();
+    go('review');
+  };
+
+  const columns = [
+    { title: 'SCM user ID', dataIndex: 'userId', render: (v, r) => r.known
+        ? <Text style={{ fontFamily: DP.fontMono, fontSize: 12, overflowWrap: 'anywhere' }}>{v}</Text>
+        : <Input value={v} onChange={e => edit(r.rid, 'userId', e.target.value)} placeholder="SCM user ID" spellCheck={false}
+            style={{ fontFamily: DP.fontMono, fontSize: 12, minWidth: 220 }} /> },
+    { title: 'Holds', dataIndex: 'keys', render: (v, r) => v
+        ? <Text style={{ fontSize: 12.5 }}>{v} key{v === 1 ? '' : 's'} in {r.workspaces.join(', ')}</Text>
+        : <Text style={{ fontSize: 12.5, color: DP.textDim }}>No keys yet</Text> },
+    { title: 'Email', dataIndex: 'email', render: (v, r) => (
+        <Input value={v} onChange={e => edit(r.rid, 'email', e.target.value)} placeholder="name@example.com" type="email"
+          spellCheck={false} style={{ minWidth: mobile ? 0 : 240 }} status={v && !EMAIL_RE.test(v.trim()) ? 'warning' : undefined} />) },
+    { title: '', key: 'actions', render: (_, r) => !r.known && (
+        <Button type="text" size="small" aria-label="Remove row" icon={<icons.DeleteOutlined />} onClick={() => remove(r.rid)} />) },
+  ];
+
+  return (
+    <StepFrame title="People" guide={doc('setup.html#people')}
+      intro={<>
+        <p>This step is optional. It lets the portal show each developer their own API keys.</p>
+        <p>A user key in AI Gateway belongs to an SCM user ID, and developers sign in with their email. Strata Cloud
+          Manager has no way for the portal to look up a person's ID from their email, so the portal needs this list.
+          Without an entry, a developer can still sign in and see the models they can use, but their API keys do not
+          show, and their usage shows only requests tagged with their email.</p>
+        <p>The table lists everyone who holds a user key in the workspaces the service account can reach. Enter the
+          email each person signs in with.</p>
+      </>}
+      footer={<Footer onBack={() => go('access')}>
+        <Button onClick={() => go('review')}>Skip for now</Button>
+        <Button type="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue <icons.ArrowRightOutlined /></Button>
+      </Footer>}>
+      {!setup.steps.scm ? (
+        <Notice tone="warning" title="Finish the service account step first"
+          action={<Button onClick={() => go('scm')}>Go to Service account</Button>}>
+          The console needs the service account to find key holders.
+        </Notice>
+      ) : people.error ? (
+        <Notice tone="error" title="Could not list key holders" action={<Button onClick={people.reload}>Try again</Button>}>
+          {people.error.message}
+        </Notice>
+      ) : !rows ? <Skeleton active paragraph={{ rows: 4 }} /> : (
+        <Flex vertical gap={12}>
+          {people.data.skipped?.length > 0 && (
+            <Notice tone="warning" title="Some workspaces could not be read">
+              The console could not list keys in {people.data.skipped.join(', ')}. People who hold keys only there are
+              not in the table. Check the service account's role on those workspaces.
+            </Notice>
+          )}
+          <div style={{ border: `1px solid ${DP.border}`, borderRadius: 10, overflow: 'hidden' }}>
+            <ResponsiveTable dataSource={rows} columns={columns} rowKey="rid"
+              emptyText={<div style={{ padding: 8, fontSize: 13, color: DP.textMuted, lineHeight: 1.6, textAlign: 'left' }}>
+                Nobody holds a user key in these workspaces yet. When you create a user key for a developer in
+                Strata Cloud Manager, their SCM user ID shows up here. If you already know someone's user ID, add a row.
+              </div>} />
+          </div>
+          <div><Button icon={<icons.PlusOutlined />} onClick={add}>Add a person</Button></div>
+          <div style={{ fontSize: 12.5, color: DP.textMuted, lineHeight: 1.6 }}>
+            New developers get keys over time. Come back to this step from Settings in the admin portal to add them.
+            Rows without an email are not saved.
+          </div>
+          {error && <Notice tone="error" title="Not saved">{error}</Notice>}
+        </Flex>
+      )}
+    </StepFrame>
+  );
+};
+
+/* ── 7 Review ───────────────────────────────────────────────────────────── */
+const ReviewRow = ({ title, status, children, onEdit }) => (
+  <div style={{ padding: '16px 0', borderTop: `1px solid ${DP.border}` }}>
+    <Flex justify="space-between" align="flex-start" gap={12}>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <Flex align="center" gap={8} wrap="wrap" style={{ marginBottom: 6 }}>
+          <Text strong style={{ fontSize: 14 }}>{title}</Text>
+          {status}
+        </Flex>
+        <div style={{ fontSize: 12.5, color: DP.textMuted, lineHeight: 1.7, overflowWrap: 'anywhere' }}>{children}</div>
+      </div>
+      <Button size="small" onClick={onEdit} icon={<icons.EditOutlined />}>Edit</Button>
+    </Flex>
+  </div>
+);
+
+const ReviewStep = ({ setup, go, doc }) => {
+  const { values: v, steps } = setup;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const missing = REQUIRED.filter(k => !steps[k]);
+  const done = ok => ok ? <Tag color="green" style={{ marginInlineEnd: 0 }}>Done</Tag> : <Tag color="orange" style={{ marginInlineEnd: 0 }}>Not done</Tag>;
+  const groupCount = Object.values(v.access?.workspaceGroups || {}).filter(l => l.length).length;
+  const people = Object.keys(v.directory || {}).length;
+
+  const finish = async () => {
+    setBusy(true);
+    const r = await post('/api/setup/done', {});
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    window.location.href = '/';
+  };
+
+  return (
+    <StepFrame title="Review" guide={doc('setup.html#finish')}
+      intro={<>
+        <p>Check your answers. When you finish, the admin portal opens on its Deploy page, which generates the files
+          for your developer portal from these answers.</p>
+        <p>You can change any answer later from Settings in the admin portal. After a change, generate the files again
+          and redeploy: a running developer portal keeps the settings it started with.</p>
+      </>}
+      footer={<Footer onBack={() => go('people')}>
+        {setup.setupDone
+          ? <Button type="primary" href="/">Back to admin portal</Button>
+          : <Button type="primary" size="large" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}
+      </Footer>}>
+      <div style={{ borderBottom: `1px solid ${DP.border}` }}>
+        <ReviewRow title="Service account" status={done(steps.scm)} onEdit={() => go('scm')}>
+          {steps.scm ? <>Client ID {v.scm.clientId}<br />TSG ID {v.scm.tsgId}</> : 'Not checked yet.'}
+        </ReviewRow>
+        <ReviewRow title="Gateway" status={done(steps.gateway)} onEdit={() => go('gateway')}>
+          {steps.gateway ? <>{v.gateway.url}<br />Portal name: {v.gateway.portalName}</> : 'Not saved yet.'}
+        </ReviewRow>
+        <ReviewRow title="Sign-in" status={done(steps.sso)} onEdit={() => go('sso')}>
+          {steps.sso ? <>Developer portal address: {v.portal.publicUrl}<br />Issuer: {v.sso.issuer}<br />
+            Redirect URI: {setup.redirectUri}</> : 'Not checked yet.'}
+        </ReviewRow>
+        <ReviewRow title="Workspace access" status={done(steps.access)} onEdit={() => go('access')}>
+          {!steps.access ? 'Not saved yet.' : v.access.mode === 'groups'
+            ? `Groups per workspace. ${groupCount} workspace${groupCount === 1 ? ' is' : 's are'} visible to developers; the rest are hidden.`
+            : 'Everyone who signs in sees every workspace.'}
+        </ReviewRow>
+        <ReviewRow title="People" onEdit={() => go('people')}
+          status={steps.people ? <Tag color="green" style={{ marginInlineEnd: 0 }}>Done</Tag> : <Tag style={{ marginInlineEnd: 0 }}>Optional</Tag>}>
+          {people ? `${people} email${people === 1 ? '' : 's'} mapped to SCM user IDs.`
+            : 'No emails mapped. Developers will not see their own keys until you add them.'}
+        </ReviewRow>
+      </div>
+      {missing.length > 0 && !setup.setupDone && (
+        <Notice tone="warning" title="Some required steps are not done">
+          Finish {missing.map(k => STEPS.find(s => s.key === k).title).join(', ')} before you finish setup.
+        </Notice>
+      )}
+      {error && <Notice tone="error" title="Setup is not finished">{error}</Notice>}
+    </StepFrame>
+  );
+};
+
+/* ── App ────────────────────────────────────────────────────────────────── */
+const PAGES = { welcome: WelcomeStep, scm: ScmStep, gateway: GatewayStep, sso: SsoStep, access: AccessStep, people: PeopleStep, review: ReviewStep };
+
+// Where to land without a hash: the welcome screen on a first run, else the first unfinished step.
+const firstStep = s => {
+  if (s.setupDone) return 'review';
+  if (!Object.values(s.steps).some(Boolean)) return 'welcome';
+  return REQUIRED.find(k => !s.steps[k]) || 'review';
+};
+
+const Stepper = ({ step, steps, go }) => {
+  const mobile = useIsMobile();
+  const i = STEPS.findIndex(s => s.key === step);
+  if (mobile) return (
+    <div>
+      <Flex justify="space-between" style={{ fontSize: 12.5, marginBottom: 6 }}>
+        <Text strong>{STEPS[i].title}</Text>
+        <Text style={{ color: DP.textMuted }}>Step {i + 1} of {STEPS.length}</Text>
+      </Flex>
+      <Progress percent={Math.round(((i + 1) / STEPS.length) * 100)} showInfo={false} strokeColor={DP.primary} size="small" />
+    </div>
+  );
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <Steps className="setup-steps" size="small" current={i} onChange={n => go(STEPS[n].key)} responsive={false}
+        items={STEPS.map((s, n) => ({ title: s.title,
+          status: n === i ? 'process' : steps[s.key] || (s.key === 'welcome' && i > 0) ? 'finish' : 'wait' }))} />
+    </div>
+  );
+};
+
+function SetupApp() {
+  const [setup, setSetup] = useState();
+  const [loadError, setLoadError] = useState(null);
+  const [locked, setLocked] = useState(false);
+  const [step, setStep] = useState(stepFromHash);
+
+  const load = useCallback(() => api('/api/setup').then(setSetup, e => {
+    if (e.message === 'Signed out') setLocked(true); else setLoadError(e.message);
+  }), []);
+  useEffect(() => {
+    load();
+    const out = () => setLocked(true);
+    const onHash = () => { setStep(stepFromHash() || 'welcome'); window.scrollTo(0, 0); };
+    window.addEventListener('signed-out', out);
+    window.addEventListener('hashchange', onHash);
+    return () => { window.removeEventListener('signed-out', out); window.removeEventListener('hashchange', onHash); };
+  }, [load]);
+  useEffect(() => { if (setup && !step) setStep(firstStep(setup)); }, [setup, step]);
+
+  const go = key => { window.location.hash = key; };
+  const mobile = useIsMobile();
+  const name = setup?.values.gateway?.portalName || 'AI Developer Portal';
+  useEffect(() => { document.title = `Setup · ${name}`; }, [name]);
+
+  let body;
+  if (locked) body = <NoAccess />;
+  else if (loadError) body = <Centered><Result status="warning" title="Could not load setup" subTitle={loadError}
+    extra={<Button onClick={() => { setLoadError(null); load(); }}>Try again</Button>} /></Centered>;
+  else if (!setup || !step) body = <Centered><Spin size="large" /></Centered>;
+  else {
+    const Page = PAGES[step];
+    const doc = path => docUrl(setup.docsBase, path);
+    body = (
+      <div style={{ minHeight: '100vh', fontFamily: DP.font,
+        background: `radial-gradient(1200px 520px at 50% -12%, ${DP.primarySoft} 0%, ${DP.bg} 62%)` }}>
+        <Flex align="center" gap={10} style={{ height: 60, padding: mobile ? '0 16px' : '0 28px',
+          borderBottom: `1px solid ${DP.border}`, background: DP.surface }}>
+          <BrandMark name={name} />
+          <Text strong style={{ fontSize: 14, minWidth: 0 }} ellipsis>{name}</Text>
+          <Tag color="purple" style={{ marginInlineEnd: 0, flex: 'none' }}>Admin console</Tag>
+          <div style={{ marginInlineStart: 'auto', flex: 'none' }}>
+            {setup.setupDone && <Button href="/" icon={<icons.ArrowLeftOutlined />}>{mobile ? 'Admin portal' : 'Back to admin portal'}</Button>}
+          </div>
+        </Flex>
+        <div style={{ maxWidth: 820, margin: '0 auto', padding: mobile ? '20px 16px 48px' : '32px 24px 72px' }}>
+          <Flex vertical gap={mobile ? 16 : 24}>
+            <Card bordered style={{ borderColor: DP.border }} styles={{ body: { padding: mobile ? '14px 16px' : '18px 24px' } }}>
+              <Stepper step={step} steps={setup.steps} go={go} />
+            </Card>
+            <Page key={step} setup={setup} reload={load} go={go} doc={doc} />
+          </Flex>
+        </div>
+      </div>
+    );
+  }
+  return <ConfigProvider theme={LIGHT_THEME}><AntApp>{body}</AntApp></ConfigProvider>;
+}
+
+sessionReady.then(() => ReactDOM.createRoot(document.getElementById('root')).render(<SetupApp />));
+</script>
+</body></html>

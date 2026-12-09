@@ -215,7 +215,7 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
                 <Flex align="center" gap={12} wrap="wrap">
                   <IconChip icon={<icons.CheckOutlined />} bg={DP.success} color="#fff" size={32} radius={16} fontSize={15} />
                   <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>That was easy!</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>The request worked</div>
                     <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, lineHeight: 1.5 }}>
                       Your requests count toward your usage. See spend and requests in Overview.
                     </div>
@@ -270,7 +270,7 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
 const OverviewPage = ({ ws }) => {
   const overview = useApi(`/api/w/${ws.id}/overview`);
   const keys = useApi(`/api/w/${ws.id}/keys`);
-  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '—';
+  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '…';
   const mobile = useIsMobile();
   return (
     <Flex vertical gap={16}>
@@ -310,12 +310,12 @@ const ApiKeysPage = ({ ws, me }) => {
             <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textDim, cursor: 'default' }}>{r.key}</Text>
           </Tooltip>
         </Flex>) },
-    { title: 'Environment', dataIndex: 'env', render: v => v || dim('—') },
+    { title: 'Environment', dataIndex: 'env', render: v => v || dim('None') },
     { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Workspace default') },
     { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
         !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
     { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
-    { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : '—' },
+    { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Unknown') },
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
   ];
   return (
@@ -335,7 +335,7 @@ const ApiKeysPage = ({ ws, me }) => {
 
 /* ── Catalog (read-only registry) ───────────────────────────────────────── */
 /* ── Catalog (read-only registry) ───────────────────────────────────────── */
-const price = v => v == null ? <Text style={{ color: DP.textDim }}>—</Text> : fmtUsd(v);
+const price = v => v == null ? <Text style={{ color: DP.textDim }}>Not listed</Text> : fmtUsd(v);
 
 const ModelsTable = ({ models }) => {
   const cols = [
