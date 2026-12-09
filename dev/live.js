@@ -1,4 +1,4 @@
-// Run the developer portal against a live Prisma AIRS tenant without an IdP. (The admin console runs
+// Run the user portal against a live Prisma AIRS tenant without an IdP. (The admin console runs
 // with `bun main.js admin`; it has no live-tenant shortcut because its setup checks the real values.)
 //
 //   SCM_CREDS_FILE=<file> GATEWAY_URL=<gateway>/v1 DEV_LOGIN_EMAIL=you@company.com bun dev/live.js
@@ -27,12 +27,13 @@ const dirFile = path.join(dataDir, 'user-directory.json');
 if (!env.USER_DIRECTORY && !env.USER_DIRECTORY_FILE && fs.existsSync(dirFile)) env.USER_DIRECTORY_FILE = dirFile;
 
 const port = Number(env.PORT) || 3000;
-createApp({
+const app = createApp({
   ...env,
   NODE_ENV: 'development',
   PORT: String(port),
   SESSION_SECRET: env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   DEV_LOGIN_EMAIL: env.DEV_LOGIN_EMAIL || 'developer@example.com',
   DEV_LOGIN_GROUPS: env.DEV_LOGIN_GROUPS || '',
+});
 // Loopback only: dev login hands a session to anyone who can reach the port.
-}).listen(port, env.HOST || '127.0.0.1', () => console.log(`Portal (live tenant ${env.SCM_TSG_ID}): http://localhost:${port}`));
+app.listen(port, env.HOST || '127.0.0.1', () => { console.log(`Portal (live tenant ${env.SCM_TSG_ID}): http://localhost:${port}`); app.warm(); });

@@ -3,211 +3,227 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install · AI Developer Portal</title>
-<meta name="description" content="Install the AI Developer Portal binary and start the admin console on your machine with one command.">
+<title>Install and set up · AI User Portal</title>
+<meta name="description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, workspace access and people.">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="styles.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
 <script src="site.js" defer></script>
 </head>
-<body>
+<body class="page-docs">
 <header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
-    <nav class="topnav" aria-label="Main">
-      <a href="install.html" aria-current="page">Install</a>
-      <a href="setup.html">Setup</a>
-      <a href="deploy.html">Deploy</a>
-      <a href="scale.html">Scale</a>
-      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
+      AI User Portal
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="install.html" aria-current="page">Docs</a>
+      <a class="gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal" aria-label="GitHub">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
     </nav>
   </div>
 </header>
-
-<div class="docs">
-  <aside>
-    <nav class="toc" aria-label="On this page">
-      <div class="toc-title">On this page</div>
-      <ol>
-        <li><a href="#run">Run the installer</a></li>
-        <li><a href="#what-it-does">What the installer does</a></li>
-        <li><a href="#config">Config file</a></li>
+<div class="wrap docs">
+<nav class="side" aria-label="Docs">
+  <div class="side-title">Docs</div>
+  <ul>
+    <li><a class="page" href="install.html" aria-current="page">Install and set up</a>
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#service-account">Service account</a></li>
+        <li><a href="#gateway">Gateway</a></li>
+        <li><a href="#sso">Sign-in</a></li>
+        <li><a href="#access">Workspace access</a></li>
+        <li><a href="#people">People</a></li>
         <li><a href="#update">Update</a></li>
-        <li><a href="#uninstall">Uninstall</a></li>
-        <li><a href="#manual">Manual install</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
-      </ol>
-    </nav>
-  </aside>
-
-  <main class="article">
-    <h1>Install</h1>
-    <p class="lead">One binary holds two apps. On your machine it runs the admin console, where you set up the portal. On your infrastructure it runs the developer portal, which developers sign in to.</p>
-
-    <h2 id="run">Run the installer</h2>
-    <p>Open a terminal on macOS or Linux and run:</p>
-    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh</code></pre></div>
-    <p>Your browser opens on the admin console. The first time, it shows the setup wizard. Follow the <a href="setup.html">setup guide</a> alongside it.</p>
-    <p>Keep the terminal open while you use the console. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</p>
-    <p>To pass options to the admin console, put them after <code>sh -s --</code>:</p>
-    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh -s -- --port 4200 --no-open</code></pre></div>
-
-    <h3>Supported systems</h3>
-    <div class="table-wrap"><table>
-      <thead><tr><th>System</th><th>Processors</th><th>Notes</th></tr></thead>
-      <tbody>
-        <tr><td>macOS</td><td>Apple silicon (arm64), Intel (x86_64)</td><td>The binaries are ad-hoc signed.</td></tr>
-        <tr><td>Linux</td><td>arm64 (aarch64), x86_64</td><td>Needs glibc. On Alpine Linux, run the developer portal from the Docker image instead.</td></tr>
-        <tr><td>Windows</td><td>Not supported</td><td>Install WSL and run the command in a WSL terminal.</td></tr>
-      </tbody>
-    </table></div>
-    <p>The installer needs <code>curl</code> or <code>wget</code>, and <code>shasum</code> or <code>sha256sum</code>. Both macOS and common Linux distributions include them.</p>
-
-    <h3>Installer settings</h3>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Variable</th><th>Default</th><th>Effect</th></tr></thead>
-      <tbody>
-        <tr><td><code>AIDP_VERSION</code></td><td>Latest release</td><td>Installs a specific release, for example <code>AIDP_VERSION=v1.0.42</code>.</td></tr>
-        <tr><td><code>AIDP_HOME</code></td><td><code>~/.ai-developer-portal</code></td><td>The binary goes in its <code>bin</code> folder.</td></tr>
-      </tbody>
-    </table></div>
-    <p>Set the variable for <code>sh</code>, the command that runs the installer:</p>
-    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | AIDP_VERSION=v1.0.42 sh</code></pre></div>
-
-    <h2 id="what-it-does">What the installer does</h2>
-    <ol>
-      <li>Detects your operating system and processor.</li>
-      <li>Downloads <code>ai-developer-portal-&lt;darwin|linux&gt;-&lt;arm64|x64&gt;</code> and <code>SHA256SUMS</code> from the project's <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases">GitHub releases</a> to a temporary folder.</li>
-      <li>Compares the binary's SHA-256 checksum with the one in <code>SHA256SUMS</code>. If they differ, it stops and installs nothing.</li>
-      <li>Installs the binary to <code>~/.ai-developer-portal/bin/ai-developer-portal</code>. When it creates <code>~/.ai-developer-portal</code>, only your user account can open it.</li>
-      <li>Starts <code>ai-developer-portal admin</code> with any options you passed.</li>
-    </ol>
-    <p>The admin console then:</p>
-    <ol>
-      <li>Listens on <code>127.0.0.1:4100</code>. If that port is busy, it tries 4101 up to 4199.</li>
-      <li>Creates a one-time code and prints a link such as <code>http://127.0.0.1:4100/?k=&lt;code&gt;</code> in the terminal.</li>
-      <li>Opens that link in your browser, unless you passed <code>--no-open</code> or set <code>AIDP_NO_OPEN=1</code>. On Linux it uses <code>xdg-open</code>; if no browser opens, copy the link from the terminal.</li>
-      <li>Prints a new link each time you press <kbd>Enter</kbd> in the terminal. Use it to open the console in another browser.</li>
-    </ol>
-
-    <h3>How the console is protected</h3>
-    <p>The console holds your service account and SSO secrets, so it accepts only you:</p>
-    <ul>
-      <li>It listens on <code>127.0.0.1</code>, so other machines on your network cannot connect.</li>
-      <li>The link works once. When the page opens, it trades the code for a session token and removes the code from the address bar. A copy of the link, for example in your browser history, does not work after that.</li>
-      <li>The page keeps the session token in the browser storage of <code>127.0.0.1:&lt;port&gt;</code>, which pages from other ports and sites cannot read, and sends it with every request. The console does not use cookies, because a browser sends cookies for <code>127.0.0.1</code> to every program on this machine that listens there.</li>
-      <li>Session tokens last until the console stops. After a restart, open the new link.</li>
-      <li>It refuses requests addressed to any host name other than <code>127.0.0.1</code> or <code>localhost</code>. This blocks web pages that try to reach it through DNS rebinding.</li>
-      <li>It accepts changes only as JSON from its own pages.</li>
-    </ul>
-
-    <h3>Commands</h3>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Command</th><th>What it does</th></tr></thead>
-      <tbody>
-        <tr><td><code>ai-developer-portal admin</code></td><td>Starts the admin console. Options: <code>--port N</code> (default 4100), <code>--no-open</code>, <code>--config PATH</code>.</td></tr>
-        <tr><td><code>ai-developer-portal</code> or <code>ai-developer-portal serve</code></td><td>Starts the developer portal, configured from environment variables. This is what runs on your infrastructure. See <a href="deploy.html#reference">environment variables</a>.</td></tr>
-        <tr><td><code>ai-developer-portal --version</code></td><td>Prints the version.</td></tr>
-        <tr><td><code>ai-developer-portal help</code></td><td>Lists the commands and options.</td></tr>
-      </tbody>
-    </table></div>
-    <p>The installer does not change your <code>PATH</code>. To start the console later, run:</p>
-    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>~/.ai-developer-portal/bin/ai-developer-portal admin</code></pre></div>
-
-    <h2 id="config">Config file</h2>
-    <p>The admin console saves your setup in <code>~/.ai-developer-portal/config.json</code>. The folder is readable only by you (mode 700) and so is the file (mode 600). The console writes the file in full on every save, so an interrupted save leaves the previous version in place.</p>
-    <p>To use another file, start the console with <code>--config PATH</code> or set <code>AIDP_CONFIG=PATH</code>. This lets you keep separate setups, for example one for staging and one for production. The folder must belong to you, and other users must not be able to write to it, so a shared folder such as <code>/tmp</code> is refused.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Section</th><th>Holds</th><th>Set in</th></tr></thead>
-      <tbody>
-        <tr><td><code>scm</code></td><td>Service account client ID, client secret and TSG ID</td><td><a href="setup.html#service-account">Service account</a></td></tr>
-        <tr><td><code>gateway</code></td><td>Gateway URL and portal name</td><td><a href="setup.html#gateway">Gateway</a></td></tr>
-        <tr><td><code>portal</code></td><td>The developer portal's address and its session secret</td><td><a href="setup.html#sso">Sign-in</a></td></tr>
-        <tr><td><code>sso</code></td><td>Issuer, client ID, client secret and groups claim</td><td><a href="setup.html#sso">Sign-in</a></td></tr>
-        <tr><td><code>access</code></td><td>Which groups see which workspace</td><td><a href="setup.html#access">Workspace access</a></td></tr>
-        <tr><td><code>directory</code></td><td>Email address to SCM user ID map</td><td><a href="setup.html#people">People</a></td></tr>
-        <tr><td><code>steps</code>, <code>setupDone</code>, <code>deploy</code></td><td>Which steps passed their check, and the last deployment check</td><td>The console</td></tr>
-      </tbody>
-    </table></div>
-    <div class="note"><p><strong>The file holds secrets.</strong> Keep it out of source control and shared folders. If you back it up, store the copy where you keep other credentials.</p></div>
-    <p>The developer portal does not read this file. It reads the environment variables that the admin console generates from it on the <a href="deploy.html">Deploy</a> page. After you change the setup, generate the files again and redeploy.</p>
-
-    <h2 id="update">Update</h2>
-    <ol>
-      <li>Stop the running console with <kbd>Ctrl</kbd>+<kbd>C</kbd> in its terminal.</li>
-      <li>Run the install command again. It replaces the binary and keeps your config file.
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh</code></pre></div></li>
-    </ol>
-    <p>Releases are listed on the <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases">releases page</a>. Updating the admin console does not update a deployed developer portal; see <a href="deploy.html#update">Update the developer portal</a>.</p>
-
-    <h2 id="uninstall">Uninstall</h2>
-    <ol>
-      <li>Stop the admin console with <kbd>Ctrl</kbd>+<kbd>C</kbd>.</li>
-      <li>Delete the folder. This removes the binary and the config file with its secrets.
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>rm -rf ~/.ai-developer-portal</code></pre></div></li>
-      <li>Remove any developer portal you deployed. It keeps running without the admin console.</li>
-      <li>If nothing else uses them, delete the service account in Strata Cloud Manager and the OIDC app in your identity provider.</li>
-    </ol>
-
-    <h2 id="manual">Manual install</h2>
-    <p>Use this when you cannot pipe a script to <code>sh</code>, or want to inspect each step.</p>
-    <ol>
-      <li>Pick the file for your machine:
-        <div class="table-wrap"><table>
-          <thead><tr><th>Machine</th><th>File</th></tr></thead>
-          <tbody>
-            <tr><td>macOS, Apple silicon</td><td><code>ai-developer-portal-darwin-arm64</code></td></tr>
-            <tr><td>macOS, Intel</td><td><code>ai-developer-portal-darwin-x64</code></td></tr>
-            <tr><td>Linux, arm64</td><td><code>ai-developer-portal-linux-arm64</code></td></tr>
-            <tr><td>Linux, x86_64</td><td><code>ai-developer-portal-linux-x64</code></td></tr>
-          </tbody>
-        </table></div></li>
-      <li>Download it with <code>SHA256SUMS</code> and check the checksum. On Linux, use <code>sha256sum -c</code> in place of <code>shasum -a 256 -c</code>.
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>FILE=ai-developer-portal-darwin-arm64
-BASE=https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download
-curl -fLO "$BASE/$FILE"
-curl -fLO "$BASE/SHA256SUMS"
-grep " $FILE\$" SHA256SUMS | shasum -a 256 -c</code></pre></div>
-        The last command prints <code>OK</code> when the file is intact.</li>
-      <li>Install it and start the admin console:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>mkdir -p ~/.ai-developer-portal/bin
-chmod 700 ~/.ai-developer-portal
-install -m 755 "$FILE" ~/.ai-developer-portal/bin/ai-developer-portal
-~/.ai-developer-portal/bin/ai-developer-portal admin</code></pre></div></li>
-    </ol>
-    <p>If you download the file with a web browser on macOS, the system may refuse to open it. Remove the download flag with <code>xattr -d com.apple.quarantine ai-developer-portal-darwin-arm64</code> and try again.</p>
-
-    <h2 id="troubleshooting">Troubleshooting</h2>
-    <div class="table-wrap"><table>
-      <thead><tr><th>You see</th><th>Cause and fix</th></tr></thead>
-      <tbody>
-        <tr><td>"Windows is not supported"</td><td>Install WSL and run the command in a WSL terminal.</td></tr>
-        <tr><td>"This operating system is not supported" or "This processor is not supported"</td><td>Builds exist for macOS and Linux on arm64 and x86_64. Use another machine for the admin console.</td></tr>
-        <tr><td>"Could not download ..."</td><td>Your machine cannot reach github.com, or the release in <code>AIDP_VERSION</code> does not exist. Check the tag on the <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases">releases page</a>. Behind a proxy, set <code>HTTPS_PROXY</code> before you run the command.</td></tr>
-        <tr><td>"The checksum ... does not match SHA256SUMS"</td><td>The download was cut short or changed on the way. Nothing was installed. Run the command again. If it keeps failing, use the <a href="#manual">manual install</a> on another network.</td></tr>
-        <tr><td>The browser does not open</td><td>Copy the link printed in the terminal into your browser. It contains <code>?k=</code> followed by the code.</td></tr>
-        <tr><td>A page asks you to open the link from your terminal</td><td>This browser has no valid session. Each link works once, and sessions end when the console stops. Press <kbd>Enter</kbd> in the console's terminal and open the new link it prints. If the console was started without a terminal to read from, stop it and start it again.</td></tr>
-        <tr><td>The console starts on a port other than 4100</td><td>Port 4100 was busy, so it took the next free port up to 4199. Use the link it prints, or pick a port with <code>--port</code>.</td></tr>
-        <tr><td>"The admin console answers only on 127.0.0.1 and localhost."</td><td>You used another host name for this machine. Open the exact link from the terminal.</td></tr>
-        <tr><td>"This request came from another site, so the admin console refused it."</td><td>A page from another origin tried to change the setup. Use the console in its own tab, opened from the terminal link.</td></tr>
-        <tr><td>"Other users can write to the config folder ..." or "The config folder ... belongs to another user."</td><td>The console will not save secrets in a folder that someone else can change. Run <code>chmod 700</code> on the folder, or choose a folder in your home directory with <code>--config</code>.</td></tr>
-        <tr><td>The binary exits at once on Linux with a loader error</td><td>The system has no glibc, as on Alpine Linux. Run the admin console on another machine.</td></tr>
-        <tr><td>The console stops when you close the terminal</td><td>This is expected. Start it again with <code>~/.ai-developer-portal/bin/ai-developer-portal admin</code>. Your setup is kept in the config file.</td></tr>
-      </tbody>
-    </table></div>
-
-    <div class="next"><a href="index.html">Overview</a><a href="setup.html">Next: Setup</a></div>
-  </main>
+      </ul>
+    </li>
+    <li><a class="page" href="deploy.html">Deploy and scale</a>
+      <ul>
+        <li><a href="deploy.html#docker">Docker</a></li>
+        <li><a href="deploy.html#kubernetes">Kubernetes</a></li>
+        <li><a href="deploy.html#linux">Linux</a></li>
+        <li><a href="deploy.html#try-locally">Try it on this machine</a></li>
+        <li><a href="deploy.html#check">Check your deployment</a></li>
+        <li><a href="deploy.html#scale">Scale</a></li>
+        <li><a href="deploy.html#reference">Reference</a></li>
+      </ul>
+    </li>
+  </ul>
+</nav>
+<main class="prose">
+<h1>Install and set up</h1>
+<div class="cmd">
+  <pre><span class="ps" aria-hidden="true">$</span>curl -fsSL <span class="nw">https://paloaltonetworks.github.io/</span><wbr><span class="nw">ai-gateway-dev-portal/install.sh</span> <span class="nw">| sh</span></pre>
+  <button class="copy" type="button" aria-label="Copy the install command" data-copy="curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg>
+    <span>Copy</span>
+  </button>
 </div>
+<p class="lead">Run it on macOS or Linux. It opens the admin console in your browser, where you set up the user portal.</p>
+
+<h2 id="install">Install</h2>
+<ul>
+  <li>macOS on Apple silicon or Intel. Linux on arm64 or x86_64 with glibc. On Windows, run it in WSL.</li>
+  <li>Keep the terminal open while you use the console. <kbd>Ctrl</kbd>+<kbd>C</kbd> stops it.</li>
+  <li>The link the console prints works once. Press <kbd>Enter</kbd> in the terminal for a new one.</li>
+</ul>
+<p>To start the console again later:</p>
+<div class="code"><pre>~/.ai-user-portal/bin/ai-user-portal admin</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
+<h3>Options</h3>
+<p>Put console options after <code>sh -s --</code>:</p>
+<div class="code"><pre>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh \
+  | sh -s -- --port 4200</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<div class="table"><table>
+  <tr><th>Option</th><th>Effect</th></tr>
+  <tr><td><code>--port N</code></td><td>Listen on port N. Default: the first free port from 4100 to 4199.</td></tr>
+  <tr><td><code>--no-open</code></td><td>Do not open the browser. Same as <code>AIUP_NO_OPEN=1</code>.</td></tr>
+  <tr><td><code>--config PATH</code></td><td>Save the setup in another file, for example one per environment. Same as <code>AIUP_CONFIG=PATH</code>.</td></tr>
+  <tr><td><code>AIUP_VERSION</code></td><td>Install a specific release. End the command with <code>| AIUP_VERSION=v1.1.20 sh</code>.</td></tr>
+  <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
+</table></div>
+
+<h3>Where your setup is saved</h3>
+<p>In <code>~/.ai-user-portal/config.json</code>, readable only by you. It holds secrets, so keep it out of source control.</p>
+
+<h3>Before you start</h3>
+<div class="table"><table>
+  <tr><th>You need</th><th>For</th></tr>
+  <tr><td>A Strata Cloud Manager service account with a role on each AI Gateway workspace to show</td><td><a href="#service-account">Service account</a></td></tr>
+  <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
+  <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
+  <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
+  <tr><td>The group names that should see each workspace, if you limit access by group</td><td><a href="#access">Workspace access</a></td></tr>
+</table></div>
+<p>You can stop at any step and pick up later.</p>
+
+<h2 id="service-account">Service account</h2>
+<p>The user portal reads AI Gateway through one Strata Cloud Manager service account.</p>
+<ol>
+  <li>In Strata Cloud Manager, open <strong>System Settings &gt; Identity &amp; Access &gt; Add Identity</strong> and choose <strong>Service Account</strong>.</li>
+  <li>Copy the client ID and secret. The TSG ID is the number in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</li>
+  <li>Give the account a role on each workspace the portal should show.</li>
+  <li>Enter the three values and click <strong>Check</strong>, then <strong>Continue</strong>. When you edit this step later, leave the secret empty to keep the saved one.</li>
+</ol>
+<p>Check that every workspace you expect is listed.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Strata Cloud Manager did not accept this client ID and secret."</td><td>Copy both again, without spaces at either end. If the secret was reset, use the new one.</td></tr>
+  <tr><td>"Strata Cloud Manager refused the TSG ID. ..."</td><td>Use the digits between <code>@</code> and <code>.iam.panserviceaccount.com</code> in the client ID.</td></tr>
+  <tr><td>"Could not reach Strata Cloud Manager: ..."</td><td>Check your network, VPN or proxy. The console must reach <code>auth.apps.paloaltonetworks.com</code> and <code>api.sase.paloaltonetworks.com</code>.</td></tr>
+  <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check the account's roles in Strata Cloud Manager.</td></tr>
+  <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. ..."</td><td>Give it a role on each workspace, then check again.</td></tr>
+</table></div>
+
+<h2 id="gateway">Gateway</h2>
+<p>Enter the gateway URL your applications send model requests to, for example <code>https://gateway.example.com/v1</code>. The portal shows it in its code samples and never calls it. It must start with <code>https://</code>, except for localhost.</p>
+<p><strong>Portal name</strong> appears in the user portal's header and browser tab. The default is AI User Portal.</p>
+<p>The check passes if the URL answers at all.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Could not reach ... from this machine: ..."</td><td>Check the URL. If the gateway is on a network your machine is not on, click <strong>Save without checking</strong>.</td></tr>
+</table></div>
+
+<h2 id="sso">Sign-in</h2>
+<p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see. Their groups decide which workspaces they see.</p>
+<h3>Portal address</h3>
+<p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>: scheme and host only, no path. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
+<h3>Create the app in your identity provider</h3>
+<ol>
+  <li>Create a web application that signs users in with OpenID Connect and keeps a client secret. Not a single-page or native app.</li>
+  <li>Allow the authorization code grant. The portal uses PKCE and sends the secret in a Basic header (<code>client_secret_basic</code>).</li>
+  <li>Add the redirect URI from the console. To try the portal on your machine, also add <code>http://localhost:3000/auth/callback</code>.</li>
+  <li>Allow the scopes <code>openid email profile</code>, and put the user's email and groups in the ID token.</li>
+  <li>Assign the people or groups who may sign in.</li>
+  <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> unless your provider uses another name.</li>
+</ol>
+<p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>. Add a <code>groups</code> claim to the ID token on that server, filtered to the groups you will use.</p>
+<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. If sign-in names are not emails, add the <code>email</code> optional claim.</p>
+<h3>What the console checks</h3>
+<p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Could not reach your SSO provider at ..."</td><td>Check the issuer URL, your network and VPN.</td></tr>
+  <tr><td>"Your SSO provider answered HTTP ..." or "... did not return an OpenID configuration."</td><td>The issuer is wrong. <code>&lt;issuer&gt;/.well-known/openid-configuration</code> should return JSON.</td></tr>
+  <tr><td>"The OpenID configuration at ... has no authorization_endpoint or token_endpoint."</td><td>Use the issuer URL of the app's authorization server.</td></tr>
+  <tr><td>"Your SSO provider calls itself ..., but you entered ..."</td><td>Copy the first value in the message into <strong>Issuer URL</strong>.</td></tr>
+  <tr><td>"Your SSO provider did not accept this client ID and secret."</td><td>Copy both again. Check that the secret has not expired.</td></tr>
+</table></div>
+<p>If you change the address later, update the redirect URI in your identity provider too.</p>
+
+<h2 id="access">Workspace access</h2>
+<p>Choose who sees which workspace.</p>
+<div class="table"><table>
+  <tr><th>Choice</th><th>Effect</th></tr>
+  <tr><td>Everyone sees every workspace</td><td>No group rules.</td></tr>
+  <tr><td>Groups per workspace</td><td>Type the groups that may see each workspace, or tick <strong>Everyone</strong>. A workspace with no groups is hidden.</td></tr>
+</table></div>
+<p>Group values must match the groups claim exactly, including case. People see changes to their groups at their next sign-in.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"The service account cannot reach the workspace ..."</td><td>Reload the page and choose again.</td></tr>
+</table></div>
+
+<h2 id="people">People</h2>
+<p>Optional. It lets the portal show each developer their own API keys.</p>
+<p>A user key belongs to an SCM user ID, and Strata Cloud Manager cannot look up that ID from an email address. The portal first looks for the person in the workspace's member list, then in the list you build here.</p>
+<ol>
+  <li>The console lists everyone who holds a user key, with their SCM user ID and workspaces.</li>
+  <li>Type the email each person signs in with next to their ID.</li>
+  <li>For someone with no key yet, click <strong>Add a person</strong> and enter their SCM user ID.</li>
+  <li>Click <strong>Save and continue</strong>, or skip and come back from <strong>Settings</strong>.</li>
+</ol>
+<p>After you add people, generate the files again and redeploy.</p>
+<h3>Finish setup</h3>
+<p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
+
+<h2 id="update">Update</h2>
+<p>Stop the console, then run the install command again. It replaces the binary and keeps your setup.</p>
+<p>Updating the console does not update a deployed user portal. See <a href="deploy.html#reference">Update a deployment</a>.</p>
+<h3>Uninstall</h3>
+<p>Stop the console and delete <code>~/.ai-user-portal</code>, which also removes your saved secrets. A deployed user portal keeps running.</p>
+<div class="code"><pre>rm -rf ~/.ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3>Install and console</h3>
+<div class="table"><table>
+  <tr><th>You see</th><th>Fix</th></tr>
+  <tr><td>"Could not download ..."</td><td>Your machine cannot reach github.com, or the release in <code>AIUP_VERSION</code> does not exist. Behind a proxy, set <code>HTTPS_PROXY</code>.</td></tr>
+  <tr><td>"The checksum ... does not match SHA256SUMS"</td><td>The download was cut short. Nothing was installed. Run the command again.</td></tr>
+  <tr><td>"Windows is not supported."</td><td>Run the command in a WSL terminal.</td></tr>
+  <tr><td>The browser does not open</td><td>Copy the link from the terminal.</td></tr>
+  <tr><td>A page asks you to open the link from your terminal</td><td>Links work once, and sessions end when the console stops. Press <kbd>Enter</kbd> in the terminal for a new link.</td></tr>
+  <tr><td>"The admin console answers only on 127.0.0.1 and localhost."</td><td>Open the exact link from the terminal.</td></tr>
+  <tr><td>"Other users can write to the config folder ..."</td><td>Run <code>chmod 700</code> on the folder, or choose one in your home directory with <code>--config</code>.</td></tr>
+  <tr><td>The binary exits at once on Linux</td><td>The system has no glibc, as on Alpine. Use another machine for the console.</td></tr>
+</table></div>
+<h3>User portal</h3>
+<div class="table"><table>
+  <tr><th>Developers see</th><th>Fix</th></tr>
+  <tr><td>"Sign-in expired. Try again."</td><td>The browser address differs from <code>PUBLIC_URL</code>, sign-in took over 10 minutes, or replicas have different <code>SESSION_SECRET</code> values.</td></tr>
+  <tr><td>"Sign-in failed. Try again."</td><td>Check the client secret and redirect URI. The portal's log has the provider's answer.</td></tr>
+  <tr><td>"Your sign-in provider did not answer. Try again later."</td><td>The portal cannot reach <code>OIDC_ISSUER</code>. Check its network and proxy.</td></tr>
+  <tr><td>"Your SSO account has no email address"</td><td>Add the <code>email</code> claim in your identity provider.</td></tr>
+  <tr><td>"Your SSO email address is not verified"</td><td>Verify the email in your identity provider.</td></tr>
+  <tr><td>"No workspace yet"</td><td>Their groups match nothing in <a href="#access">Workspace access</a>, or the ID token has no groups claim.</td></tr>
+  <tr><td>"... is not matched to a gateway user in ... yet."</td><td>Add the person in <a href="#people">People</a> and redeploy.</td></tr>
+  <tr><td>"Could not load your data. Try again later."</td><td>Strata Cloud Manager refused the service account or did not answer. The log names the failing call.</td></tr>
+</table></div>
+
+<p class="next"><a href="deploy.html">Deploy and scale <span aria-hidden="true">&rarr;</span></a></p>
+</main>
+</div>
+<footer class="foot">
+  <div class="wrap">
+    <span>AI User Portal</span>
+  </div>
+</footer>
 </body>
 </html>

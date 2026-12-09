@@ -10,12 +10,12 @@ RUN apk add --no-cache libstdc++ libgcc \
  && addgroup -S -g 10001 portal \
  && adduser -S -D -H -u 10001 -G portal -s /sbin/nologin portal
 # Owned by root, so the portal user cannot modify its own binary.
-COPY --from=build /portal /usr/local/bin/portal
+COPY --from=build /portal /usr/local/bin/ai-user-portal
 ENV NODE_ENV=production PORT=3000
 # Numeric UID:GID so Kubernetes runAsNonRoot can verify the user is not root.
 USER 10001:10001
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
-# No arguments: the developer portal (the admin console runs on the admin's own machine).
-CMD ["portal"]
+# No arguments: the user portal (the admin console runs on the admin's own machine).
+CMD ["ai-user-portal"]

@@ -3,274 +3,228 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deploy · AI Developer Portal</title>
-<meta name="description" content="Deploy the AI Developer Portal with Docker, Kubernetes or systemd on Linux, using the files the admin console generates, then check the deployment.">
+<title>Deploy and scale · AI User Portal</title>
+<meta name="description" content="Deploy the AI User Portal with Docker, Kubernetes or Linux, check it and scale it.">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="styles.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
 <script src="site.js" defer></script>
 </head>
-<body>
+<body class="page-docs">
 <header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
-    <nav class="topnav" aria-label="Main">
-      <a href="install.html">Install</a>
-      <a href="setup.html">Setup</a>
-      <a href="deploy.html" aria-current="page">Deploy</a>
-      <a href="scale.html">Scale</a>
-      <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
+      AI User Portal
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="install.html" aria-current="page">Docs</a>
+      <a class="gh" href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal" aria-label="GitHub">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
     </nav>
   </div>
 </header>
-
-<div class="docs">
-  <aside>
-    <nav class="toc" aria-label="On this page">
-      <div class="toc-title">On this page</div>
-      <ol>
-        <li><a href="#overview">Before you deploy</a></li>
+<div class="wrap docs">
+<nav class="side" aria-label="Docs">
+  <div class="side-title">Docs</div>
+  <ul>
+    <li><a class="page" href="install.html">Install and set up</a>
+      <ul>
+        <li><a href="install.html#install">Install</a></li>
+        <li><a href="install.html#service-account">Service account</a></li>
+        <li><a href="install.html#gateway">Gateway</a></li>
+        <li><a href="install.html#sso">Sign-in</a></li>
+        <li><a href="install.html#access">Workspace access</a></li>
+        <li><a href="install.html#people">People</a></li>
+        <li><a href="install.html#update">Update</a></li>
+        <li><a href="install.html#troubleshooting">Troubleshooting</a></li>
+      </ul>
+    </li>
+    <li><a class="page" href="deploy.html" aria-current="page">Deploy and scale</a>
+      <ul>
         <li><a href="#docker">Docker</a></li>
         <li><a href="#kubernetes">Kubernetes</a></li>
-        <li><a href="#linux">Linux with systemd</a></li>
+        <li><a href="#linux">Linux</a></li>
         <li><a href="#try-locally">Try it on this machine</a></li>
         <li><a href="#check">Check your deployment</a></li>
-        <li><a href="#tls">HTTPS</a></li>
-        <li><a href="#reference">Environment variables</a></li>
-        <li><a href="#update">Update</a></li>
-        <li><a href="#troubleshooting">Troubleshooting</a></li>
-      </ol>
-    </nav>
-  </aside>
+        <li><a href="#scale">Scale</a></li>
+        <li><a href="#reference">Reference</a></li>
+      </ul>
+    </li>
+  </ul>
+</nav>
+<main class="prose">
+<h1>Deploy and scale</h1>
+<p class="lead">The user portal runs on your infrastructure, where developers can reach it. After setup, the admin console's <strong>Deploy</strong> page generates its files and commands for Docker, Kubernetes or Linux.</p>
+<p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>
+<p>Every target runs the same program on port 3000, from this image:</p>
+<div class="code"><pre>ghcr.io/paloaltonetworks/ai-user-portal:latest</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 
-  <main class="article">
-    <h1>Deploy</h1>
-    <p class="lead">The developer portal is a separate app from the admin console. It runs on your infrastructure, where developers can reach it, and the admin console writes its deployment files from your saved setup.</p>
+<h2 id="docker">Docker</h2>
+<ol>
+  <li>On the Deploy page, choose <strong>Docker</strong> and download <code>portal.env</code>. Copy it to the host.</li>
+  <li>In the same folder on the host, start the portal:
+    <div class="code"><pre>chmod 600 portal.env
+docker run -d --name ai-user-portal --restart unless-stopped \
+  -p 3000:3000 --env-file portal.env \
+  ghcr.io/paloaltonetworks/ai-user-portal:latest</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Check the log with <code>docker logs ai-user-portal</code>. If a setting is wrong, the portal exits with a message that names it.</li>
+  <li>Put HTTPS in front of port 3000. If the proxy runs on the same host, publish with <code>-p 127.0.0.1:3000:3000</code> instead.</li>
+</ol>
+<p>Docker reads each value in <code>portal.env</code> as written, so do not add quotes when you edit it.</p>
 
-    <h2 id="overview">Before you deploy</h2>
-    <ol>
-      <li>Finish the <a href="setup.html">setup wizard</a>. The admin portal opens on its <strong>Deploy</strong> page.</li>
-      <li>Choose where the portal will run: <strong>Docker on one host</strong>, <strong>Kubernetes</strong> or <strong>Linux server with systemd</strong>.</li>
-      <li>Download the generated files and run the commands the page shows. Each file and command has a <strong>Copy</strong> button.</li>
-      <li>Serve the portal over HTTPS at the address you entered in setup. See <a href="#tls">HTTPS</a>.</li>
-      <li>Run <a href="#check">Check your deployment</a>.</li>
-    </ol>
-    <div class="note"><p><strong>The generated files hold secrets.</strong> They contain the service account secret, the SSO client secret and the session secret. The preview on the Deploy page masks them until you click <strong>Show secrets</strong>; downloads contain the real values. Keep the files out of version control and delete local copies when you are done.</p></div>
-    <p>Every target runs the same program. The container image is <code>ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest</code>, and the Linux binaries are on the <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases">releases page</a>. The portal listens on port 3000 and answers <code>GET /healthz</code> with <code>{"ok":true,"app":"developer-portal","version":"..."}</code>.</p>
-    <p>The redirect URI registered in your identity provider must be the portal's address followed by <code>/auth/callback</code>. The Deploy page shows it as a reminder.</p>
+<h2 id="kubernetes">Kubernetes</h2>
+<p>You need <code>kubectl</code> access that can create a namespace, and an ingress controller.</p>
+<ol>
+  <li>On the Deploy page, choose <strong>Kubernetes</strong> and download <code>portal.yaml</code>. Set replicas under <strong>Scale</strong>.</li>
+  <li>Check the ingress class. If <code>kubectl get ingressclass</code> shows no default class, uncomment <code>ingressClassName</code> in <code>portal.yaml</code> and set it to your controller's class, for example <code>nginx</code>. Without it the rollout succeeds but the address gets no answer.</li>
+  <li>Create the TLS secret <code>ai-user-portal-tls</code> in the <code>ai-user-portal</code> namespace, or let cert-manager create it. See <a href="#reference">HTTPS</a>.</li>
+  <li>Apply the file and wait for the rollout:
+    <div class="code"><pre>kubectl apply -f portal.yaml
+kubectl -n ai-user-portal rollout status deploy/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Point the portal's DNS name at your ingress controller.</li>
+</ol>
+<p>Pods run as non-root and meet the restricted Pod Security profile.</p>
 
-    <!-- ── Docker ── -->
-    <h2 id="docker">Docker</h2>
-    <p>Use this to run one portal container on a host with Docker.</p>
-    <ol>
-      <li>On the Deploy page, choose <strong>Docker on one host</strong> and download <code>portal.env</code>.</li>
-      <li>Copy <code>portal.env</code> to the host and make it readable only by you:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>chmod 600 portal.env</code></pre></div></li>
-      <li>In the same folder on the host, start the portal:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>docker run -d --name ai-developer-portal --restart unless-stopped -p 3000:3000 --env-file portal.env ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest</code></pre></div></li>
-      <li>Check that it started: <code>docker logs ai-developer-portal</code>. If a setting is missing or invalid, the portal exits with a message that names it, and Docker keeps restarting it. <code>docker ps</code> then shows the container as Restarting.</li>
-      <li>Put HTTPS in front of port 3000. If the TLS proxy runs on the same host, change <code>-p 3000:3000</code> to <code>-p 127.0.0.1:3000:3000</code> so the plain HTTP port is not open to the network.</li>
-    </ol>
-    <p><code>portal.env</code> has one <code>NAME=value</code> per line. Docker reads each value literally, so values are not quoted. Do not add quotes when you edit it.</p>
-    <div class="codeblock"><div class="codeblock-hd"><span>portal.env (shortened)</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>SCM_CLIENT_ID=portal@&lt;tsg_id&gt;.iam.panserviceaccount.com
-SCM_CLIENT_SECRET=&lt;secret&gt;
-SCM_TSG_ID=&lt;tsg_id&gt;
-GATEWAY_URL=https://gateway.example.com/v1
-PORTAL_NAME=AI Developer Portal
-PUBLIC_URL=https://ai-portal.example.com
-SESSION_SECRET=&lt;generated&gt;
-OIDC_ISSUER=https://sso.example.com
-OIDC_CLIENT_ID=&lt;client id&gt;
-OIDC_CLIENT_SECRET=&lt;secret&gt;
-NODE_ENV=production</code></pre></div>
-    <p>To run more than one host, see <a href="scale.html#replicas">Scale</a>.</p>
+<h2 id="linux">Linux</h2>
+<p>A systemd service on a Linux server with glibc, such as Ubuntu, Debian or Red Hat Enterprise Linux.</p>
+<ol>
+  <li>On the Deploy page, choose <strong>Linux</strong> and download <code>portal.env</code> and <code>ai-user-portal.service</code>. Copy both to the server.</li>
+  <li>In that folder, download the binary, check it and install it. For arm64, replace <code>x64</code> with <code>arm64</code>.
+    <div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download
+curl -fsSLO "$BASE/ai-user-portal-linux-x64" -O "$BASE/SHA256SUMS"
+grep ' ai-user-portal-linux-x64$' SHA256SUMS | sha256sum -c -
+sudo install -m 755 ai-user-portal-linux-x64 /usr/local/bin/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Install the settings, readable only by root, and start the service:
+    <div class="code"><pre>sudo install -d -m 700 /etc/ai-user-portal
+sudo install -m 600 portal.env /etc/ai-user-portal/portal.env
+sudo install -m 644 ai-user-portal.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Check it with <code>systemctl status ai-user-portal</code> and <code>journalctl -u ai-user-portal</code>.</li>
+  <li>Put HTTPS in front of port 3000.</li>
+</ol>
 
-    <!-- ── Kubernetes ── -->
-    <h2 id="kubernetes">Kubernetes</h2>
-    <p>Use this to run the portal in a Kubernetes cluster. You need <code>kubectl</code> access that can create a namespace, and an ingress controller.</p>
-    <ol>
-      <li>On the Deploy page, choose <strong>Kubernetes</strong>, set the number of replicas (default 2) and download <code>portal.yaml</code>.</li>
-      <li>Create the TLS certificate secret <code>ai-developer-portal-tls</code> in the <code>ai-developer-portal</code> namespace, or let cert-manager create it. See <a href="#tls">HTTPS</a>.</li>
-      <li>Apply the file and wait for the rollout:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>kubectl apply -f portal.yaml
-kubectl -n ai-developer-portal rollout status deploy/ai-developer-portal</code></pre></div></li>
-      <li>Point the DNS name of the portal's address at your ingress controller.</li>
-    </ol>
-    <h3>What portal.yaml contains</h3>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Object</th><th>Details</th></tr></thead>
-      <tbody>
-        <tr><td>Namespace</td><td><code>ai-developer-portal</code></td></tr>
-        <tr><td>Secret</td><td>Every environment variable from <a href="#reference">the reference</a>, as <code>stringData</code></td></tr>
-        <tr><td>Deployment</td><td>The image, the number of replicas you chose, all variables from the Secret, port 3000, readiness and liveness probes on <code>/healthz</code>. Runs as user 10001 with a read-only root filesystem, the <code>RuntimeDefault</code> seccomp profile, no privilege escalation and all capabilities dropped, which meets the Pod Security <code>restricted</code> profile. Requests 100m CPU and 128Mi memory, limited to 500m and 256Mi.</td></tr>
-        <tr><td>Service</td><td>ClusterIP, port 80 to the pods' port 3000</td></tr>
-        <tr><td>Ingress</td><td>Host taken from the portal's address, TLS from the secret <code>ai-developer-portal-tls</code>, and a commented-out <code>ingressClassName</code>. If the address is an IP address or <code>localhost</code>, the Ingress has no host and no TLS section, because Kubernetes accepts only a DNS name as an Ingress host.</td></tr>
-      </tbody>
-    </table></div>
-    <p>An ingress controller handles the Ingress only if the Ingress names the controller's class, or if the cluster has a default IngressClass. Before you apply the file:</p>
-    <ol>
-      <li>Run <code>kubectl get ingressclass -o yaml</code>.</li>
-      <li>If one class has the annotation <code>ingressclass.kubernetes.io/is-default-class: "true"</code>, apply the file as it is.</li>
-      <li>Otherwise, in <code>portal.yaml</code>, uncomment <code>ingressClassName</code> and set it to your controller's class, the NAME column of <code>kubectl get ingressclass</code>. For example, ingress-nginx installed with its Helm chart defaults creates the class <code>nginx</code> and does not mark it as the default.</li>
-    </ol>
-    <p>Without a class the Ingress is accepted, the rollout finishes, and the portal's address still gets no answer or the controller's 404 page.</p>
-    <p>For autoscaling and a disruption budget, see <a href="scale.html#autoscale">Scale</a>.</p>
+<h2 id="try-locally">Try it on this machine</h2>
+<p>Before you deploy, the Deploy page can run the user portal on your machine with your saved setup, so you see what developers will see.</p>
+<ol>
+  <li>Click <strong>Try it on this machine</strong>. The portal starts on <code>127.0.0.1</code>, on the first free port from 3000 to 3010.</li>
+  <li>Add the local redirect URI the page shows to your SSO app, for example <code>http://localhost:3000/auth/callback</code>.</li>
+  <li>Open the portal and sign in. Click <strong>Stop</strong> when you are done. It also stops with the console.</li>
+</ol>
+<p>It uses the real service account, so it shows real workspaces and keys, and only you can reach it. If you change the setup while it runs, stop and start it again.</p>
+<div class="table"><table>
+  <tr><th>The page says</th><th>Fix</th></tr>
+  <tr><td>"Ports 3000 to 3010 are all in use on this machine. ..."</td><td>Stop a program that uses one of them.</td></tr>
+  <tr><td>"... could not start with the saved setup: ..."</td><td>The message names the setting to fix in <strong>Settings</strong>.</td></tr>
+</table></div>
 
-    <!-- ── Linux ── -->
-    <h2 id="linux">Linux with systemd</h2>
-    <p>Use this to run the portal as a system service on a Linux server with systemd and glibc, for example Ubuntu, Debian or Red Hat Enterprise Linux.</p>
-    <ol>
-      <li>On the Deploy page, choose <strong>Linux server with systemd</strong> and download <code>portal.env</code> and <code>ai-developer-portal.service</code>. Copy both to the server.</li>
-      <li>In the folder with the two files, download the binary for the server's processor, check it against the release's <code>SHA256SUMS</code> and install it. For an x86_64 server:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>curl -fsSL -O https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download/ai-developer-portal-linux-x64 -O https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download/SHA256SUMS &amp;&amp; grep ' ai-developer-portal-linux-x64$' SHA256SUMS | sha256sum -c - &amp;&amp; sudo install -m 755 ai-developer-portal-linux-x64 /usr/local/bin/ai-developer-portal</code></pre></div>
-        For an arm64 server, use <code>ai-developer-portal-linux-arm64</code> in place of <code>ai-developer-portal-linux-x64</code>, all three times. <code>sha256sum</code> prints <code>OK</code> when the file is intact. If it prints <code>FAILED</code>, nothing is installed; download it again.</li>
-      <li>Install the settings file, readable only by root. <code>install</code> creates it with mode 600, so other users cannot read it at any point:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>sudo install -d -m 700 /etc/ai-developer-portal &amp;&amp; sudo install -m 600 portal.env /etc/ai-developer-portal/portal.env</code></pre></div></li>
-      <li>Install and start the service:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>sudo install -m 644 ai-developer-portal.service /etc/systemd/system/ai-developer-portal.service &amp;&amp; sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now ai-developer-portal</code></pre></div></li>
-      <li>Check that it is running with <code>systemctl status ai-developer-portal</code>. Read its log with <code>journalctl -u ai-developer-portal</code>.</li>
-      <li>Put HTTPS in front of port 3000. See <a href="#tls">HTTPS</a>.</li>
-    </ol>
-    <p>In this <code>portal.env</code>, each value is in single quotes, which systemd keeps as written. For that reason setup refuses values that contain a single quote or a line break.</p>
-    <p>The unit reads <code>/etc/ai-developer-portal/portal.env</code>, sets <code>PORT=3000</code> and starts <code>/usr/local/bin/ai-developer-portal</code>. It runs under a temporary system user (<code>DynamicUser=yes</code>) with <code>NoNewPrivileges</code>, <code>ProtectSystem=strict</code>, <code>ProtectHome</code> and <code>PrivateTmp</code>, and restarts on failure.</p>
+<h2 id="check">Check your deployment</h2>
+<p>On the Deploy page, enter the deployed portal's address and click <strong>Check</strong>. The checks run from your machine and do not sign in, so sign in once yourself after they pass.</p>
+<div class="table"><table>
+  <tr><th>Check</th><th>Passes when</th><th>If it fails</th></tr>
+  <tr><td>Portal is up</td><td><code>/healthz</code> answers 200 and names the user portal.</td><td>The portal is not running, DNS is wrong, or the proxy does not forward to port 3000. Read the portal's log.</td></tr>
+  <tr><td>Sign-in is wired</td><td><code>/auth/login</code> redirects to your identity provider with the saved client ID and redirect URI.</td><td>The deployment has old settings. Generate the files again and redeploy.</td></tr>
+  <tr><td>Address matches</td><td>The address you checked matches the one saved in setup.</td><td>Change the address in Sign-in, update the redirect URI in your identity provider, then redeploy.</td></tr>
+</table></div>
 
-    <!-- ── Try locally ── -->
-    <h2 id="try-locally">Try it on this machine</h2>
-    <p>The <strong>Try it on this machine</strong> card on the Deploy page starts the developer portal inside the admin console, so you can see what developers will see before you deploy.</p>
-    <ol>
-      <li>Click <strong>Start the developer portal</strong>. The portal starts on <code>127.0.0.1</code>, on the first port from 3000 to 3010 that is free on both <code>127.0.0.1</code> and <code>::1</code>, with your saved setup.</li>
-      <li>Add the local redirect URI the card shows to your SSO app, for example <code>http://localhost:3000/auth/callback</code>. Without it, your identity provider refuses the sign-in.</li>
-      <li>Click <strong>Open the developer portal</strong> and sign in.</li>
-      <li>Click <strong>Stop</strong> when you are done. The portal also stops when the admin console exits.</li>
-    </ol>
-    <p>If the card says "Ports 3000 to 3010 are all in use on this machine.", stop a program that uses one of them. If it says "The developer portal could not start with the saved setup", the rest of the message names the setting to fix in setup.</p>
-    <p>The local portal uses <code>http://localhost:&lt;port&gt;</code> as its address and the real service account, so it shows real workspaces and keys. Only you can reach it, because it listens on <code>127.0.0.1</code>. It signs its sessions with a new secret each time it starts, so a sign-in on the local portal is never valid on your deployed portal.</p>
-    <p>The local portal keeps the settings it started with. If you change the setup while it runs, the card says so. Click <strong>Stop</strong>, then <strong>Start the developer portal</strong>, to use the new settings.</p>
+<h2 id="scale">Scale</h2>
+<p>Run more replicas. Sessions live in signed cookies, so any replica serves any request and the load balancer needs no sticky sessions. All replicas must share one <code>SESSION_SECRET</code>; the generated files already do.</p>
+<h3>Replicas</h3>
+<ul>
+  <li><strong>Kubernetes:</strong> set the replicas under <strong>Scale</strong> on the Deploy page, or run <code>kubectl -n ai-user-portal scale deploy/ai-user-portal --replicas=3</code>.</li>
+  <li><strong>Docker or Linux:</strong> run the same <code>portal.env</code> on each host, behind one load balancer that terminates HTTPS and checks <code>/healthz</code>.</li>
+</ul>
+<p>Run at least 2 replicas on different nodes or hosts, so one can stop while the other serves.</p>
+<h3>Autoscaling on Kubernetes</h3>
+<p>The <strong>Scale</strong> section of the Deploy page generates <code>hpa.yaml</code>, a CPU autoscaler, and <code>pdb.yaml</code>, a disruption budget that keeps one pod running through node drains. Set the minimum (default 2), maximum (default 6) and CPU target (default 70%).</p>
+<div class="code"><pre>kubectl apply -f hpa.yaml -f pdb.yaml
+kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>The autoscaler needs the metrics server: <code>kubectl top pods -n ai-user-portal</code> should print usage.</p>
+<h3>Limits</h3>
+<p>Each replica calls Strata Cloud Manager on its own and caches results for up to a minute, so more replicas mean more calls. If Strata Cloud Manager rate-limits them, developers see "Could not load your data" and the log shows <code>-&gt; 429</code>. Lower the maximum replicas.</p>
+<h3>Rotate a secret</h3>
+<ol>
+  <li>Create the new secret in Strata Cloud Manager or your identity provider.</li>
+  <li>In the console, open <strong>Settings</strong>, edit the step and enter the new secret.</li>
+  <li>Generate the files again, apply them and restart every replica. Then remove the old secret.</li>
+</ol>
+<p>Pods read their settings only at start. A new <code>SESSION_SECRET</code> signs everyone out: change <code>portal.sessionSecret</code> in the config file while the console is stopped, then redeploy and restart all replicas together.</p>
 
-    <!-- ── Check ── -->
-    <h2 id="check">Check your deployment</h2>
-    <p>The <strong>Check your deployment</strong> card on the Deploy page tests a deployed portal from your machine. Enter its address (the default is the address from setup) and click <strong>Run checks</strong>. Each check waits up to 10 seconds. The last result is saved and shown when you come back.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Check</th><th>Passes when</th><th>If it fails</th></tr></thead>
-      <tbody>
-        <tr><td>Portal is up</td><td><code>GET &lt;address&gt;/healthz</code> returns 200 with JSON naming the app <code>developer-portal</code>.</td><td>The portal is not running, DNS does not point at it, or the HTTPS proxy does not forward to port 3000. Read the portal's log. If the message says the address is an admin console, enter the developer portal's address instead.</td></tr>
-        <tr><td>Sign-in is wired</td><td><code>GET &lt;address&gt;/auth/login</code> redirects (302) to your identity provider's authorization endpoint with the saved SSO client ID and <code>redirect_uri</code> set to <code>&lt;address&gt;/auth/callback</code>.</td><td>The deployed portal has old or different SSO settings, or a different <code>PUBLIC_URL</code>. Generate the files again and redeploy.</td></tr>
-        <tr><td>PUBLIC_URL matches</td><td>The address you checked has the same origin as the address saved in setup.</td><td>Sign-in fails until <code>PUBLIC_URL</code> and the SSO app's redirect URI both use the address developers open. Change the address in <a href="setup.html#sso">Sign-in</a>, update the redirect URI in your identity provider, then redeploy.</td></tr>
-      </tbody>
-    </table></div>
-    <p>The checks do not sign in. After they pass, open the portal and sign in once yourself.</p>
-
-    <!-- ── TLS ── -->
-    <h2 id="tls">HTTPS</h2>
-    <p>The portal serves plain HTTP on port 3000. Developers must reach it over HTTPS at exactly the address in <code>PUBLIC_URL</code>: the redirect URI is built from it, and when it starts with <code>https://</code> the portal marks its cookies <code>Secure</code>.</p>
-    <p>Terminate TLS in front of the portal with one of these:</p>
-    <ul>
-      <li><strong>Kubernetes</strong>: the Ingress in <code>portal.yaml</code> expects the certificate in the secret <code>ai-developer-portal-tls</code>. Create it from files you have:
-        <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>kubectl -n ai-developer-portal create secret tls ai-developer-portal-tls --cert=fullchain.pem --key=privkey.pem</code></pre></div>
-        Or let cert-manager issue it by adding its annotation to the Ingress.</li>
-      <li><strong>A load balancer</strong> from your cloud provider, forwarding to port 3000 on each host.</li>
-      <li><strong>A reverse proxy</strong> on the same host. For example, this Caddy configuration obtains a certificate and forwards to the portal:
-        <div class="codeblock"><div class="codeblock-hd"><span>Caddyfile</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>ai-portal.example.com {
+<h2 id="reference">Reference</h2>
+<h3>Environment variables</h3>
+<p>The console writes these into <code>portal.env</code> or <code>portal.yaml</code>. Change them by hand only if you must.</p>
+<div class="table"><table>
+  <tr><th>Variable</th><th>Value</th></tr>
+  <tr><td><code>SCM_CLIENT_ID</code></td><td>Service account client ID. Required.</td></tr>
+  <tr><td><code>SCM_CLIENT_SECRET</code></td><td>Service account secret. Required.</td></tr>
+  <tr><td><code>SCM_TSG_ID</code></td><td>The tenant's TSG ID. Required.</td></tr>
+  <tr><td><code>GATEWAY_URL</code></td><td>The gateway URL shown in code samples. Required.</td></tr>
+  <tr><td><code>PORTAL_NAME</code></td><td>Name in the header and browser tab. Default AI User Portal.</td></tr>
+  <tr><td><code>PUBLIC_URL</code></td><td>The portal's HTTPS address, no path. The redirect URI is this plus <code>/auth/callback</code>.</td></tr>
+  <tr><td><code>SESSION_SECRET</code></td><td>Signs session cookies. At least 32 characters, the same on every replica.</td></tr>
+  <tr><td><code>OIDC_ISSUER</code></td><td>Your identity provider's issuer URL.</td></tr>
+  <tr><td><code>OIDC_CLIENT_ID</code></td><td>The SSO app's client ID.</td></tr>
+  <tr><td><code>OIDC_CLIENT_SECRET</code></td><td>The SSO app's client secret.</td></tr>
+  <tr><td><code>OIDC_GROUPS_CLAIM</code></td><td>ID token claim with the user's groups. Default <code>groups</code>.</td></tr>
+  <tr><td><code>OIDC_SCOPES</code></td><td>Scopes requested at sign-in. Default <code>openid email profile</code>.</td></tr>
+  <tr><td><code>WORKSPACE_GROUPS</code></td><td class="w">JSON map from workspace ID or name to groups, for example <code>{"&lt;workspace id&gt;":["data-team"],"&lt;another id&gt;":["*"]}</code>. <code>"*"</code> means everyone who signs in. Unset: everyone sees every workspace.</td></tr>
+  <tr><td><code>USER_DIRECTORY</code></td><td class="w">JSON map from email to SCM user ID, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. See <a href="install.html#people">People</a>.</td></tr>
+  <tr><td><code>USER_DIRECTORY_FILE</code></td><td>Path to a JSON file with the same content. Read when <code>USER_DIRECTORY</code> is unset.</td></tr>
+  <tr><td><code>SESSION_HOURS</code></td><td>Session length. Default 8.</td></tr>
+  <tr><td><code>DOCS_URL</code></td><td>A link to your internal developer docs, shown in the portal.</td></tr>
+  <tr><td><code>PORT</code></td><td>Listen port. Default 3000.</td></tr>
+  <tr><td><code>NODE_ENV</code></td><td><code>production</code>. Turns off the development sign-in.</td></tr>
+  <tr><td><code>SCM_AUTH_URL</code>, <code>AIGW_API_BASE_URL</code>, <code>WORKSPACE_API_URL</code></td><td>Override the Strata Cloud Manager endpoints. For testing.</td></tr>
+  <tr><td><code>DEV_LOGIN_EMAIL</code>, <code>DEV_LOGIN_GROUPS</code></td><td>Local development only: sign everyone in as this email. Refused in production.</td></tr>
+</table></div>
+<p>If a setting is missing or invalid, the portal exits at start with a message that names it, for example "SCM_CLIENT_ID is required" or "SESSION_SECRET must be at least 32 characters". Generate the files again and redeploy.</p>
+<h3>HTTPS</h3>
+<p>The portal serves plain HTTP. Terminate TLS in front of it at exactly the address in <code>PUBLIC_URL</code>, and use <code>/healthz</code> as the health check. On Kubernetes, create the Ingress certificate from your files:</p>
+<div class="code"><pre>kubectl -n ai-user-portal create secret tls ai-user-portal-tls \
+  --cert=fullchain.pem --key=privkey.pem</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>On one host, a reverse proxy such as Caddy obtains a certificate for you:</p>
+<div class="code"><pre>ai-portal.example.com {
     reverse_proxy 127.0.0.1:3000
-}</code></pre></div></li>
-    </ul>
-    <p>Use <code>/healthz</code> for the load balancer's or proxy's health check.</p>
-
-    <!-- ── Reference ── -->
-    <h2 id="reference">Environment variables</h2>
-    <p>The developer portal reads its settings from environment variables. <strong>The admin console writes them for you</strong> into <code>portal.env</code> or <code>portal.yaml</code>; this table is for reference and for changes you make by hand. Variables marked "No" are optional and have working defaults.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Variable</th><th>Written by the console</th><th>Value</th></tr></thead>
-      <tbody>
-        <tr><td><code>SCM_CLIENT_ID</code></td><td>Yes</td><td>Service account client ID. Required.</td></tr>
-        <tr><td><code>SCM_CLIENT_SECRET</code></td><td>Yes (secret)</td><td>Service account client secret. Required.</td></tr>
-        <tr><td><code>SCM_TSG_ID</code></td><td>Yes</td><td>The tenant's TSG ID. Required.</td></tr>
-        <tr><td><code>GATEWAY_URL</code></td><td>Yes</td><td>The gateway URL developers call, shown in code samples. Required.</td></tr>
-        <tr><td><code>PORTAL_NAME</code></td><td>Yes</td><td>Name shown in the portal's header, sign-in page and browser tab. Default <code>AI Developer Portal</code>.</td></tr>
-        <tr><td><code>PUBLIC_URL</code></td><td>Yes</td><td>The portal's HTTPS address, with no path. The redirect URI is this plus <code>/auth/callback</code>.</td></tr>
-        <tr><td><code>SESSION_SECRET</code></td><td>Yes (secret)</td><td>Signs session cookies. At least 32 characters. Every replica must use the same value. To make one by hand: <code>openssl rand -base64 48</code>.</td></tr>
-        <tr><td><code>OIDC_ISSUER</code></td><td>Yes</td><td>Your identity provider's issuer URL.</td></tr>
-        <tr><td><code>OIDC_CLIENT_ID</code></td><td>Yes</td><td>The SSO app's client ID.</td></tr>
-        <tr><td><code>OIDC_CLIENT_SECRET</code></td><td>Yes (secret)</td><td>The SSO app's client secret.</td></tr>
-        <tr><td><code>OIDC_GROUPS_CLAIM</code></td><td>When not <code>groups</code></td><td>ID token claim that holds the user's groups. Default <code>groups</code>.</td></tr>
-        <tr><td><code>WORKSPACE_GROUPS</code></td><td>In group mode</td><td class="wrap">JSON map from workspace to the groups that see it, for example <code>{"&lt;workspace id&gt;":["data-team"],"&lt;workspace id&gt;":["*"]}</code>. A workspace may also be named by its name. <code>"*"</code> means everyone who signs in. Unset: everyone sees every workspace.</td></tr>
-        <tr><td><code>USER_DIRECTORY</code></td><td>When not empty</td><td class="wrap">JSON map from email to SCM user ID, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. See <a href="setup.html#people">People</a>.</td></tr>
-        <tr><td><code>NODE_ENV</code></td><td>Yes</td><td><code>production</code>. Turns off the local development sign-in.</td></tr>
-        <tr><td><code>SCM_AUTH_URL</code></td><td>Only when overridden</td><td>SCM token endpoint. Default <code>https://auth.apps.paloaltonetworks.com/oauth2/access_token</code>. For testing.</td></tr>
-        <tr><td><code>AIGW_API_BASE_URL</code></td><td>Only when overridden</td><td>AI Gateway management API base. Default <code>https://api.apps.paloaltonetworks.com/ai_gw</code>. For testing.</td></tr>
-        <tr><td><code>WORKSPACE_API_URL</code></td><td>Only when overridden</td><td>SCM Workspace Service. Default <code>https://api.sase.paloaltonetworks.com/airs/workspace/v1</code>. For testing.</td></tr>
-        <tr><td><code>PORT</code></td><td>No</td><td>Port the portal listens on. Default 3000. The image and the systemd unit set it to 3000.</td></tr>
-        <tr><td><code>OIDC_SCOPES</code></td><td>No</td><td>Scopes requested at sign-in. Default <code>openid email profile</code>.</td></tr>
-        <tr><td><code>SESSION_HOURS</code></td><td>No</td><td>How long a session lasts. Default 8.</td></tr>
-        <tr><td><code>USER_DIRECTORY_FILE</code></td><td>No</td><td>Path to a JSON file with the same content as <code>USER_DIRECTORY</code>. Read only when <code>USER_DIRECTORY</code> is unset.</td></tr>
-        <tr><td><code>DOCS_URL</code></td><td>No</td><td>A link to your internal developer docs, shown in the portal.</td></tr>
-        <tr><td><code>DEV_LOGIN_EMAIL</code>, <code>DEV_LOGIN_GROUPS</code></td><td>No</td><td>Local development only: signs everyone in as this email without SSO. The portal refuses to start with <code>DEV_LOGIN_EMAIL</code> when <code>NODE_ENV</code> is <code>production</code>.</td></tr>
-      </tbody>
-    </table></div>
-    <p>The portal checks its settings when it starts and exits with a message if one is wrong:</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Message</th><th>Fix</th></tr></thead>
-      <tbody>
-        <tr><td>"SCM_CLIENT_ID is required" (or another variable)</td><td>The variable is missing from the environment. Check that the file was passed with <code>--env-file</code>, <code>envFrom</code> or <code>EnvironmentFile</code>.</td></tr>
-        <tr><td>"SESSION_SECRET must be at least 32 characters"</td><td>Generate the files again on the Deploy page, or set a longer value.</td></tr>
-        <tr><td>"Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)"</td><td>Finish the <a href="setup.html#sso">Sign-in</a> step and generate the files again.</td></tr>
-        <tr><td>"WORKSPACE_GROUPS must be JSON" or "USER_DIRECTORY must be JSON"</td><td>The value was changed by hand and is no longer valid JSON. Generate the files again.</td></tr>
-        <tr><td>"DEV_LOGIN_EMAIL is not allowed in production"</td><td>Remove <code>DEV_LOGIN_EMAIL</code>.</td></tr>
-      </tbody>
-    </table></div>
-
-    <!-- ── Update ── -->
-    <h2 id="update">Update</h2>
-    <h3>New settings</h3>
-    <p>After you change the setup in the admin console, generate the files again on the Deploy page and apply them:</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Target</th><th>Apply new settings</th></tr></thead>
-      <tbody>
-        <tr><td>Docker</td><td>Replace <code>portal.env</code>, then <code>docker rm -f ai-developer-portal</code> and run the <code>docker run</code> command again.</td></tr>
-        <tr><td>Kubernetes</td><td><code>kubectl apply -f portal.yaml</code>, then <code>kubectl -n ai-developer-portal rollout restart deploy/ai-developer-portal</code>. Pods read the Secret only when they start.</td></tr>
-        <tr><td>Linux</td><td><code>sudo install -m 600 portal.env /etc/ai-developer-portal/portal.env</code>, then <code>sudo systemctl restart ai-developer-portal</code>.</td></tr>
-      </tbody>
-    </table></div>
-    <p>Changing <code>SESSION_SECRET</code> signs everyone out. The console creates the session secret once, in the Sign-in step, and reuses it in every file it generates after that.</p>
-    <h3>New version</h3>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Target</th><th>Move to the latest release</th></tr></thead>
-      <tbody>
-        <tr><td>Docker</td><td><code>docker pull ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest</code>, then <code>docker rm -f ai-developer-portal</code> and run the <code>docker run</code> command again.</td></tr>
-        <tr><td>Kubernetes</td><td><code>kubectl -n ai-developer-portal rollout restart deploy/ai-developer-portal</code>. With the <code>latest</code> tag, new pods pull the current image.</td></tr>
-        <tr><td>Linux</td><td>Run the command from <a href="#linux">step 2</a> again, then <code>sudo systemctl restart ai-developer-portal</code>. <code>install</code> replaces the file, so this works while the old version runs.</td></tr>
-      </tbody>
-    </table></div>
-    <p>To control when updates happen, replace <code>latest</code> with a release tag such as <code>v1.0.42</code>. Every release is published as an image tag and on the <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases">releases page</a>. <code>GET /healthz</code> reports the running version.</p>
-
-    <!-- ── Troubleshooting ── -->
-    <h2 id="troubleshooting">Troubleshooting</h2>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Developers see</th><th>Cause and fix</th></tr></thead>
-      <tbody>
-        <tr><td>"Login expired. Go back and try again."</td><td>The address in the browser differs from <code>PUBLIC_URL</code>, the sign-in took longer than 10 minutes, or replicas use different values of <code>SESSION_SECRET</code>.</td></tr>
-        <tr><td>"SSO login failed"</td><td>The identity provider refused the code exchange or returned an ID token for another client. The portal's log has the provider's answer. Check the client secret and the redirect URI.</td></tr>
-        <tr><td>"Your SSO account has no email address"</td><td>The ID token has no <code>email</code>, <code>preferred_username</code> or <code>upn</code> containing <code>@</code>. Add the email claim in your identity provider.</td></tr>
-        <tr><td>"Your SSO email address is not verified"</td><td>The provider marks the email as unverified. Verify it there.</td></tr>
-        <tr><td>"Your sign-in is not mapped to any workspace"</td><td>The person's groups match nothing in <a href="setup.html#access">Workspace access</a>, or the ID token has no groups claim.</td></tr>
-        <tr><td>"We can't show your keys in this workspace yet"</td><td>The portal does not know the person's SCM user ID. Add them in <a href="setup.html#people">People</a> and redeploy.</td></tr>
-        <tr><td>"The management plane is unavailable. Try again later."</td><td>The service account was refused or SCM did not answer. The portal's log has the failing call and its status. Check the secret and the workspace roles in <a href="setup.html#service-account">Service account</a>.</td></tr>
-      </tbody>
-    </table></div>
-
-    <div class="next"><a href="setup.html">Previous: Setup</a><a href="scale.html">Next: Scale</a></div>
-  </main>
+}</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<h3>Update a deployment</h3>
+<p>After you change the setup, generate the files again on the Deploy page. To move to a new release, keep the files and restart.</p>
+<div class="table"><table>
+  <tr><th>Target</th><th>New settings</th><th>New release</th></tr>
+  <tr><td>Docker</td><td>Replace <code>portal.env</code>, then <code>docker rm -f ai-user-portal</code> and run <code>docker run</code> again.</td><td><code>docker pull</code> the image first, then the same.</td></tr>
+  <tr><td>Kubernetes</td><td><code>kubectl apply -f portal.yaml</code>, then restart the rollout.</td><td>Restart the rollout. It pulls <code>latest</code>.</td></tr>
+  <tr><td>Linux</td><td>Install the new <code>portal.env</code> in <code>/etc/ai-user-portal/</code>, then <code>sudo systemctl restart ai-user-portal</code>.</td><td>Repeat step 2 of <a href="#linux">Linux</a>, then restart.</td></tr>
+</table></div>
+<p>To restart the rollout on Kubernetes:</p>
+<div class="code"><pre>kubectl -n ai-user-portal rollout restart deploy/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>To choose when updates happen, replace <code>latest</code> with a release tag such as <code>v1.1.20</code>. <code>/healthz</code> reports the running version.</p>
+<h3>From a v1.0 release</h3>
+<p>v1.0 releases used the name <code>ai-developer-portal</code>, and their image gets no updates. Remove the old deployment, then deploy the new files.</p>
+<div class="table"><table>
+  <tr><th>Target</th><th>Remove the old deployment</th></tr>
+  <tr><td>Docker</td><td class="w"><code>docker rm -f ai-developer-portal</code></td></tr>
+  <tr><td>Kubernetes</td><td class="w"><code>kubectl delete namespace ai-developer-portal</code>, then create the TLS secret again in <code>ai-user-portal</code>.</td></tr>
+  <tr><td>Linux</td><td class="w">Run the commands below.</td></tr>
+</table></div>
+<div class="code"><pre>sudo systemctl disable --now ai-developer-portal
+sudo rm /etc/systemd/system/ai-developer-portal.service
+sudo rm /usr/local/bin/ai-developer-portal
+sudo rm -r /etc/ai-developer-portal
+sudo systemctl daemon-reload</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+</main>
 </div>
+<footer class="foot">
+  <div class="wrap">
+    <span>AI User Portal</span>
+  </div>
+</footer>
 </body>
 </html>

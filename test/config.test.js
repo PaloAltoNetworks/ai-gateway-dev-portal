@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  defaultConfigPath, emptyConfig, loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE,
+  defaultConfigPath, moveOldConfig, emptyConfig, loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE,
   ConfigError, text, httpsUrl, origin, isEmail, isGroupName, envSafe,
 } from '../config.js';
 import { createApp } from '../server.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aidp-config-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-config-'));
 
 // A finished setup, as the admin console would save it.
 const full = (over = {}) => {
@@ -24,16 +24,32 @@ const full = (over = {}) => {
 };
 const envMap = cfg => Object.fromEntries(configToEnv(cfg).map(e => [e.name, e]));
 
-test('defaultConfigPath is $AIDP_CONFIG, else ~/.ai-developer-portal/config.json', () => {
-  assert.equal(defaultConfigPath({ AIDP_CONFIG: '/x/y.json' }), '/x/y.json');
-  assert.equal(defaultConfigPath({}), path.join(os.homedir(), '.ai-developer-portal', 'config.json'));
+test('defaultConfigPath is $AIUP_CONFIG, else ~/.ai-user-portal/config.json', () => {
+  assert.equal(defaultConfigPath({ AIUP_CONFIG: '/x/y.json' }), '/x/y.json');
+  assert.equal(defaultConfigPath({}), path.join(os.homedir(), '.ai-user-portal', 'config.json'));
+});
+
+test('the setup from before the rename moves to ~/.ai-user-portal once, and never over a newer one', () => {
+  const home = tmp(), from = path.join(home, '.ai-developer-portal', 'config.json'), to = path.join(home, '.ai-user-portal', 'config.json');
+  assert.equal(moveOldConfig(home), null, 'nothing to move');
+  saveConfig(from, full({ gateway: { url: 'https://gateway.example.com/v1', portalName: 'AI Developer Portal' } }));
+  assert.deepEqual(moveOldConfig(home), { from, to });
+  assert.ok(!fs.existsSync(from));
+  assert.equal(fs.statSync(to).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(to)).mode & 0o777, 0o700);
+  const moved = loadConfig(to);
+  assert.equal(moved.scm.clientSecret, 'scm-secret');
+  assert.equal(moved.gateway.portalName, 'AI User Portal', 'the old default name follows the new one');
+  saveConfig(from, full());
+  assert.equal(moveOldConfig(home), null, 'an existing new setup is never replaced');
+  assert.ok(fs.existsSync(from));
 });
 
 test('a missing config file loads as an empty setup', () => {
   const c = loadConfig(path.join(tmp(), 'none.json'));
   assert.deepEqual(c, emptyConfig());
   assert.equal(c.setupDone, false);
-  assert.equal(c.gateway.portalName, 'AI Developer Portal');
+  assert.equal(c.gateway.portalName, 'AI User Portal');
 });
 
 test('saveConfig writes a 0600 file in a 0700 directory, and tightens a file that was looser', () => {
@@ -76,7 +92,7 @@ test('loadConfig fills sections missing from an older file and refuses a broken 
   assert.throws(() => loadConfig(file), /not valid JSON/);
 });
 
-test('configToEnv lists the developer portal variables in order, secrets marked', () => {
+test('configToEnv lists the user portal variables in order, secrets marked', () => {
   const env = configToEnv(full());
   assert.deepEqual(env.map(e => e.name), ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL', 'PORTAL_NAME', 'PUBLIC_URL',
     'SESSION_SECRET', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'WORKSPACE_GROUPS', 'USER_DIRECTORY', 'NODE_ENV']);
@@ -98,12 +114,12 @@ test('configToEnv leaves out what is not needed and adds endpoint overrides only
   assert.deepEqual([m.SCM_AUTH_URL.value, m.AIGW_API_BASE_URL.value, m.WORKSPACE_API_URL.value], Object.values(c.endpoints));
 });
 
-test('createApp(envObject(cfg)) starts the developer portal', async () => {
+test('createApp(envObject(cfg)) starts the user portal', async () => {
   const server = createApp(envObject(full()));
   await new Promise(r => server.listen(0, r));
   try {
     const r = await fetch(`http://localhost:${server.address().port}/healthz`);
-    assert.equal((await r.json()).app, 'developer-portal');
+    assert.equal((await r.json()).app, 'user-portal');
   } finally { server.close(); }
 });
 
@@ -114,7 +130,7 @@ test('docker: portal.env takes values literally, with no quotes, and the docker 
   assert.ok(lines.includes('OIDC_CLIENT_SECRET=sso"secret\\x'));
   assert.ok(lines.includes('WORKSPACE_GROUPS={"ws-data":["data-team","*"]}'));
   assert.ok(lines.every(l => /^[A-Z_]+=/.test(l) && !/^[A-Z_]+='/.test(l)));
-  assert.equal(commands[0].command, `docker run -d --name ai-developer-portal --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}`);
+  assert.equal(commands[0].command, `docker run -d --name ai-user-portal --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}`);
 });
 
 test('linux: portal.env single-quotes every value, plus a hardened systemd unit and install commands', () => {
@@ -123,18 +139,18 @@ test('linux: portal.env single-quotes every value, plus a hardened systemd unit 
   const lines = env.content.split('\n').filter(l => l && !l.startsWith('#'));
   assert.ok(lines.every(l => /^[A-Z_]+='[^']*'$/.test(l)), lines.join('\n'));
   assert.ok(lines.includes(`OIDC_CLIENT_SECRET='sso"secret\\x'`));
-  const unit = files.find(f => f.name === 'ai-developer-portal.service');
+  const unit = files.find(f => f.name === 'ai-user-portal.service');
   assert.equal(unit.secret, false);
-  for (const s of ['EnvironmentFile=/etc/ai-developer-portal/portal.env', 'ExecStart=/usr/local/bin/ai-developer-portal', 'DynamicUser=yes',
+  for (const s of ['EnvironmentFile=/etc/ai-user-portal/portal.env', 'ExecStart=/usr/local/bin/ai-user-portal', 'DynamicUser=yes',
     'Restart=on-failure', 'Environment=PORT=3000', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes']) {
     assert.ok(unit.content.includes(s), s);
   }
   const all = commands.map(c => c.command).join('\n');
-  for (const s of ['releases/latest/download/ai-developer-portal-linux-x64', 'releases/latest/download/ai-developer-portal-linux-arm64',
-    'releases/latest/download/SHA256SUMS', "grep ' ai-developer-portal-linux-x64$' SHA256SUMS | sha256sum -c - &&",
-    'sudo install -m 755 ai-developer-portal-linux-x64 /usr/local/bin/ai-developer-portal',
-    'sudo install -d -m 700 /etc/ai-developer-portal && sudo install -m 600 portal.env /etc/ai-developer-portal/portal.env',
-    'systemctl enable --now ai-developer-portal']) {
+  for (const s of ['releases/latest/download/ai-user-portal-linux-x64', 'releases/latest/download/ai-user-portal-linux-arm64',
+    'releases/latest/download/SHA256SUMS', "grep ' ai-user-portal-linux-x64$' SHA256SUMS | sha256sum -c - &&",
+    'sudo install -m 755 ai-user-portal-linux-x64 /usr/local/bin/ai-user-portal',
+    'sudo install -d -m 700 /etc/ai-user-portal && sudo install -m 600 portal.env /etc/ai-user-portal/portal.env',
+    'systemctl enable --now ai-user-portal']) {
     assert.ok(all.includes(s), s);
   }
   // Written in place, a running binary fails with ETXTBSY; and secrets must never be copied in world-readable first.
@@ -161,7 +177,7 @@ test('kubernetes: one file with Namespace, Secret (JSON-escaped), hardened Deplo
   for (const s of ['replicas: 3', `image: ${IMAGE}`, 'runAsNonRoot: true', 'runAsUser: 10001', 'readOnlyRootFilesystem: true',
     'allowPrivilegeEscalation: false', 'drop: ["ALL"]', 'cpu: 100m', 'memory: 128Mi', 'cpu: 500m', 'memory: 256Mi',
     'readinessProbe:', 'livenessProbe:', 'path: /healthz', 'containerPort: 3000', 'secretRef:', 'targetPort: 3000', 'port: 80',
-    'type: ClusterIP', 'secretName: ai-developer-portal-tls', 'host: portal.example.com', '- portal.example.com',
+    'type: ClusterIP', 'secretName: ai-user-portal-tls', 'host: portal.example.com', '- portal.example.com',
     'seccompProfile:\n          type: RuntimeDefault', '# ingressClassName: nginx', 'ingressclass.kubernetes.io/is-default-class']) {
     assert.ok(y.includes(s), s);
   }
@@ -172,13 +188,13 @@ test('kubernetes: one file with Namespace, Secret (JSON-escaped), hardened Deplo
   }
   assert.ok(deployFiles(full(), 'kubernetes').files[0].content.includes('replicas: 2'), 'two replicas by default');
   assert.throws(() => deployFiles(full(), 'kubernetes', { replicas: 0 }), ConfigError);
-  assert.deepEqual(commands.map(c => c.command), ['kubectl apply -f portal.yaml', 'kubectl -n ai-developer-portal rollout status deploy/ai-developer-portal']);
+  assert.deepEqual(commands.map(c => c.command), ['kubectl apply -f portal.yaml', 'kubectl -n ai-user-portal rollout status deploy/ai-user-portal']);
 });
 
 test('scale: an autoscaling/v2 HPA with the chosen bounds and CPU target, and a PodDisruptionBudget', () => {
   const { files, commands } = deployFiles(full(), 'scale', { min: 3, max: 9, cpu: 60 });
   const hpa = files.find(f => f.name === 'hpa.yaml').content, pdb = files.find(f => f.name === 'pdb.yaml').content;
-  for (const s of ['apiVersion: autoscaling/v2', 'kind: HorizontalPodAutoscaler', 'kind: Deployment', 'name: ai-developer-portal',
+  for (const s of ['apiVersion: autoscaling/v2', 'kind: HorizontalPodAutoscaler', 'kind: Deployment', 'name: ai-user-portal',
     'minReplicas: 3', 'maxReplicas: 9', 'averageUtilization: 60', 'name: cpu']) assert.ok(hpa.includes(s), s);
   assert.ok(pdb.includes('kind: PodDisruptionBudget') && pdb.includes('minAvailable: 1'));
   assert.ok(files.every(f => !f.secret) && !hpa.includes('scm-secret'));

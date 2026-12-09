@@ -94,7 +94,9 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
 
   // [plane, method, path, handler(query, params, body)] → object | 404 | 403 | [status, body]
   const routes = [
+    // s.workspacesDown: the Workspace Service fails, to test the portal's stale copy of the list.
     ['workspace', 'GET', /^\/workspaces$/, (q) => {
+      if (s.workspacesDown) return [503, { message: 'Service unavailable' }];
       const limit = Number(q.get('limit')) || 20, offset = Number(q.get('offset')) || 0;
       return { workspaces: s.workspaces.slice(offset, offset + limit).map(wsRecord), total_count: s.workspaces.length, limit, offset };
     }],
@@ -155,7 +157,9 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', c => { raw += c; });
-    req.on('end', () => {
+    // s.hold: a promise that holds every answer until it settles, to test what waits on the management plane.
+    req.on('end', () => (s.hold ? s.hold.then(answer) : answer()));
+    function answer() {
       const url = new URL(req.url, 'http://mock');
       const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
 
@@ -188,7 +192,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         return send(200, out);
       }
       send(403, DENIED);   // anything else: not on SCM's allow-list
-    });
+    }
   });
 
   return new Promise(resolve => server.listen(port, () => {

@@ -1,7 +1,7 @@
-// The admin console: runs on the admin's own machine (127.0.0.1 only) from `ai-developer-portal admin`.
-// It walks them through setup with live checks, saves the answers to a local config file, shows the
-// admin portal (every workspace, key and key holder, read-only), and generates the developer portal's
-// deployment files. The developer portal itself runs elsewhere, configured by those files.
+// The admin console: runs on the admin's own machine (127.0.0.1 only) from `ai-user-portal admin`.
+// It walks them through setup with live checks, saves the answers to a local config file, and
+// generates the user portal's deployment files. Strata Cloud Manager stays the place to manage
+// workspaces, keys and members. The user portal itself runs elsewhere, configured by those files.
 //
 // It holds secrets and listens on a laptop. The link printed in the terminal carries a one-time code;
 // the page trades it for a session token (POST /api/session) and sends that token in an Authorization
@@ -11,10 +11,10 @@
 import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { createApp } from './server.js';
+import { createApp, compilePage, newNonce } from './server.js';
 import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
 import {
-  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError,
+  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME,
   text, httpsUrl, origin, isEmail, isGroupName, isUserId,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
@@ -24,14 +24,14 @@ import consoleJsx from './public/console.jsx' with { type: 'text' };
 
 export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
 const withShared = html => html.replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
-const SETUP_PAGE = withShared(setupHtml), ADMIN_PAGE = withShared(adminHtml);
+const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title></head><body style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#072535">${body}</body></html>`;
+<title>${title}</title></head><body style="font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#0B0B0D;background:#FAFAFA">${body}</body></html>`;
 // The pages hold no data (they fetch it with the session token), but they run with the console's
-// authority, so scripts come only from this origin and the pinned CDN files (with SRI in the pages), and
-// fetch can reach only this origin.
-const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline' 'unsafe-eval'",   // Babel standalone runs the page as an inline script
-  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+// authority, so scripts come only from this origin, the pinned CDN files (with SRI in the pages) and the
+// page's own inline script (this response's nonce), and fetch can reach only this origin.
+const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
+  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
 const LINK_USED = 'This link was already used, or it is from an earlier start of the console. Each link works once. Press Enter in the terminal where the console runs to print a new link, or stop the console with Ctrl+C and start it again.';
 
@@ -57,7 +57,7 @@ function netReason(err, seconds) {
   return String(err?.message || 'unknown error').replace(/\.$/, '');
 }
 const timed = (url, opts, seconds) => fetch(url, { ...opts, signal: AbortSignal.timeout(seconds * 1000) });
-// The gateway client has no timeout of its own (the developer portal relies on the platform's); setup should not hang.
+// The gateway client has no timeout of its own (the user portal relies on the platform's); setup should not hang.
 const within = (promise, seconds) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), seconds * 1000).unref?.())]);
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
@@ -66,7 +66,7 @@ const digest = s => crypto.createHash('sha256').update(String(s)).digest();
 const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && crypto.timingSafeEqual(digest(a), digest(b));
 
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-developer-portal/bin/ai-developer-portal admin' } = {}) {
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin' } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -97,7 +97,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
   };
   const listWorkspaces = async (g = gateway()) => {
-    try { return (await within(g.allWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err)); }
+    try { return (await within(g.freshWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err)); }
   };
   const needScm = () => { if (!cfg.steps.scm) fail('Set up the service account first.'); };
 
@@ -123,7 +123,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   /* ── Gateway ── */
   async function setupGateway(b) {
     const url = httpsUrl(b.url, 'Gateway URL', 'https://gateway.example.com/v1');
-    const portalName = text(b.portalName, 'Portal name', { required: false, max: 80 }) || 'AI Developer Portal';
+    const portalName = text(b.portalName, 'Portal name', { required: false, max: 80 }) || DEFAULT_NAME;
     let status = null, checked = false;
     if (!b.skipCheck) {
       // Any HTTP answer means the address is reachable; the gateway needs a key to say more.
@@ -151,7 +151,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
 
   async function setupSso(b) {
-    const publicUrl = origin(b.publicUrl, 'Developer portal address', 'https://portal.example.com');
+    const publicUrl = origin(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
     const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.sso.clientSecret;
@@ -279,34 +279,16 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
 
-  /* ── Admin portal (read-only, every workspace the service account reaches) ── */
-  async function adminApi(p) {
-    if (p === '/api/admin/me') {
-      // Deploy, Scale and Settings work from the saved setup alone, so an unreachable Strata Cloud Manager
-      // empties the workspace list (with the reason) instead of failing the whole admin portal.
-      let workspaces = [], workspacesError = null;
-      try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
-      return {
-        workspaces, workspacesError, publicUrl: cfg.portal.publicUrl, deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
-        config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
-      };
-    }
-    // Same 20 s limit as setup, so a dropped VPN shows an error with Try again instead of a skeleton.
-    const scm = async promise => {
-      try { return await within(promise, 20); } catch (err) {
-        if (err instanceof HttpError && !err.authStatus) throw err;
-        throw new Fail(502, scmError(err));
-      }
+  /* ── What Deploy and Settings need beyond /api/setup ── */
+  async function adminMe() {
+    // Deploy and Settings work from the saved setup alone, so an unreachable Strata Cloud Manager empties
+    // the workspace list (with the reason) instead of failing the page.
+    let workspaces = [], workspacesError = null;
+    try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
+    return {
+      workspaces, workspacesError, publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
-    const g = gateway();
-    const workspaces = (await scm(g.allWorkspaces())).map(w => ({ id: w.id, name: w.name }));
-    let m = p.match(/^\/api\/admin\/w\/([^/]+)\/(overview|keys|members)$/);
-    try { m = m && [decodeURIComponent(m[1]), m[2]]; } catch { m = null; }
-    const ws = m && workspaces.find(w => w.id === m[0]);
-    if (!ws) throw new Fail(404, 'Not found');
-    if (m[1] === 'overview') return scm(g.cached(`overview:${ws.id}:*`, 30_000, () => g.overview(ws, null, true)));
-    if (m[1] === 'keys') return scm(g.listKeys(ws, 'all'));
-    return scm(g.members(ws));
   }
 
   /* ── Deploy ── */
@@ -321,10 +303,11 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try {
       const r = await timed(`${base}/healthz`, { redirect: 'manual' }, 10);
       const j = await r.json().catch(() => null);
-      if (r.status === 200 && j?.app === 'developer-portal') return { name, ok: true, detail: `The developer portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
-      if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the developer portal you deployed.` };
-      if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the developer portal and that it started. Its logs say why it did not.` };
-      return { name, ok: false, detail: `Something answered at ${base}/healthz, but it is not the developer portal.` };
+      // developer-portal: what releases before the rename answer.
+      if (r.status === 200 && ['user-portal', 'developer-portal'].includes(j?.app)) return { name, ok: true, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+      if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
+      if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
+      return { name, ok: false, detail: `Something answered at ${base}/healthz, but it is not the user portal.` };
     } catch (err) {
       return { name, ok: false, detail: `Could not reach ${hostOf(base)} from this machine: ${netReason(err, 10)}.` };
     }
@@ -356,9 +339,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
 
   function checkPublicUrl(base) {
-    const name = 'PUBLIC_URL matches';
+    const name = 'Address matches';
     if (base === cfg.portal.publicUrl) return { name, ok: true, detail: `${base} is the address saved in setup.` };
-    return { name, ok: false, detail: `You checked ${base}, but setup saved ${cfg.portal.publicUrl} as the developer portal address. Sign-in will fail at ${base} until PUBLIC_URL and the redirect URI in your SSO app both use this address. Change the address in setup, then deploy the new files.` };
+    return { name, ok: false, detail: `You checked ${base}, but setup saved ${cfg.portal.publicUrl} as the user portal address. Sign-in will fail at ${base} until PUBLIC_URL and the redirect URI in your SSO app both use this address. Change the address in setup, then deploy the new files.` };
   }
 
   async function deployCheck(b) {
@@ -374,7 +357,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok, checks };
   }
 
-  /* ── The developer portal on this machine, to try before deploying ── */
+  /* ── The user portal on this machine, to try before deploying ── */
   // It is built once from the setup as it was at Start; stale tells the page that a later save changed it.
   let local = null;
   const localKey = () => JSON.stringify(envObject(cfg));
@@ -395,10 +378,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       // A throwaway session secret: the preview's cookie is not Secure and reaches every localhost port, so it
       // must not be a session the deployed portal (which uses the saved secret) would accept.
       try { app = createApp({ ...envObject(cfg), SESSION_SECRET: crypto.randomBytes(48).toString('base64url'), PUBLIC_URL: url, PORT: String(p), NODE_ENV: 'development' }); } catch (err) {
-        fail(`The developer portal could not start with the saved setup: ${String(err.message).replace(/\.$/, '')}.`);
+        fail(`The user portal could not start with the saved setup: ${String(err.message).replace(/\.$/, '')}.`);
       }
       const listening = await new Promise(resolve => { app.once('error', () => resolve(false)); app.listen(p, '127.0.0.1', () => resolve(true)); });
-      if (listening) { local = { server: app, url, key: localKey() }; return localState(); }
+      if (listening) { local = { server: app, url, key: localKey() }; app.warm(); return localState(); }
     }
     fail('Ports 3000 to 3010 are all in use on this machine. Stop a program that uses one of them, then try again.');
   }
@@ -409,7 +392,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
 
   /* ── HTTP ── */
   const json = (res, status, data) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
-  const html = (res, status, body) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': CSP }); res.end(body); };
+  // render: a compiled page (nonce -> HTML), or a plain string with no script.
+  const html = (res, status, render) => {
+    const nonce = newNonce();
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': csp(nonce) });
+    res.end(typeof render === 'function' ? render(nonce) : render);
+  };
   const bearer = req => String(req.headers.authorization || '').match(/^Bearer ([\w-]{20,200})$/)?.[1];
   const readBody = req => new Promise((resolve, reject) => {
     if (Number(req.headers['content-length']) > BODY_LIMIT) return reject(new Fail(413, 'The request is too large.'));
@@ -441,7 +429,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // drops it from the address bar and trades it at /api/session.
     if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
     if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
-    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#49004B">Go to the admin console</a></p>'));
+    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#3451E0">Go to the admin console</a></p>'));
 
     const authed = sessions.has(digest(bearer(req) ?? '').toString('base64'));
     if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.' });
@@ -489,7 +477,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         if (body.action === 'stop') return stopLocal();
         fail('Choose start or stop.');
       },
-    }[route] || (req.method === 'GET' && p.startsWith('/api/admin/') && (() => adminApi(p)));
+      'GET /api/admin/me': () => adminMe(),
+    }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first' });
     return json(res, 200, await afterSetup());

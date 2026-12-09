@@ -1,40 +1,39 @@
 // One binary, two apps:
-//   ai-developer-portal [serve]   the developer portal, configured by environment variables (Docker CMD, systemd)
-//   ai-developer-portal admin     the admin console on this machine: setup, admin portal, deployment files
+//   ai-user-portal [serve]   the user portal, configured by environment variables (Docker CMD, systemd)
+//   ai-user-portal admin     the admin console on this machine: setup and deployment files
 import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import pkg from './package.json' with { type: 'json' };
 import { createApp } from './server.js';
 import { createAdminConsole, DOCS_BASE } from './admin.js';
-import { defaultConfigPath } from './config.js';
+import { defaultConfigPath, moveOldConfig } from './config.js';
 
-const HELP = `AI Developer Portal ${pkg.version}
+const HELP = `AI User Portal ${pkg.version}
 
 Usage:
-  ai-developer-portal admin [--port N] [--no-open] [--config PATH]
-      Start the admin console on this machine (http://127.0.0.1:4100 by default).
-      Use it to set up the portal and to get the files that deploy the
-      developer portal on your servers.
-        --port N        Use port N. Without it, the first free port from 4100 to 4199.
-        --no-open       Do not open the browser. AIDP_NO_OPEN=1 does the same.
-        --config PATH   Where to save the setup. Default: $AIDP_CONFIG, else
-                        ~/.ai-developer-portal/config.json
+  ai-user-portal admin [--port N] [--no-open] [--config PATH]
+      Start the admin console on this machine, to set up and deploy the user portal.
+        --port N        Port to use. Default: the first free port from 4100.
+        --no-open       Do not open the browser. AIUP_NO_OPEN=1 does the same.
+        --config PATH   Where to save the setup. Default: $AIUP_CONFIG, else
+                        ~/.ai-user-portal/config.json
 
-  ai-developer-portal [serve]
-      Start the developer portal. It reads its settings from environment variables,
-      which the admin console generates.
+  ai-user-portal [serve]
+      Start the user portal. It reads the environment variables the admin console generates.
 
-  ai-developer-portal --version
-  ai-developer-portal help
+  ai-user-portal --version
 
-Guide: ${DOCS_BASE}install.html
+Docs: ${DOCS_BASE}install.html
 `;
 
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
+const tilde = p => (p.startsWith(os.homedir() + '/') ? `~${p.slice(os.homedir().length)}` : p);
 // How to start this console again: the compiled binary's own path, or bun from a source checkout.
 const SELF = /\$bunfs|~BUN/.test(import.meta.url) ? process.execPath : 'bun main.js';
 
 function parseAdminArgs(args) {
-  const o = { open: process.env.AIDP_NO_OPEN !== '1' };
+  const o = { open: process.env.AIUP_NO_OPEN !== '1' };
   for (let i = 0; i < args.length; i++) {
     const a = args[i], [flag, inline] = a.startsWith('--') && a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a];
     const value = () => inline ?? args[++i] ?? die(`${flag} needs a value.\n\n${HELP}`, 2);
@@ -71,6 +70,12 @@ function onStop(stop) {
 
 async function admin(args) {
   const o = parseAdminArgs(args);
+  if (!o.config && !process.env.AIUP_CONFIG) {
+    try {
+      const moved = moveOldConfig();
+      if (moved) console.log(`Moved your setup from ${tilde(path.dirname(moved.from))} to ${tilde(path.dirname(moved.to))}.`);
+    } catch (err) { die(`Could not move your setup to ~/.ai-user-portal: ${err.message}`); }
+  }
   const configPath = o.config || defaultConfigPath();
   const token = crypto.randomBytes(32).toString('base64url');
   const startCommand = `${SELF} admin${o.config ? ` --config ${/^[\w./~-]+$/.test(o.config) ? o.config : `'${o.config.replace(/'/g, `'\\''`)}'`}` : ''}`;
@@ -86,32 +91,23 @@ async function admin(args) {
   // The link works once, so a copy left in a process list or browser history is useless after use.
   // With a terminal to read from, Enter prints a fresh one (for another browser, or after a cleared session).
   const interactive = !!process.stdin.isTTY;
-  console.log(`AI Developer Portal admin console ${pkg.version}
-
-Open this link in your browser to use the console:
-
-  ${link(token)}
-
-The link works once. ${interactive ? 'To open the console in another browser, press Enter here for a new link.'
-    : 'For a new link, stop the console and start it again.'}
-Your setup is saved in ${configPath}
-Keep this terminal open while you use the console. Press Ctrl+C to stop it.
-To start it again later, run: ${startCommand}`);
+  console.log(`AI User Portal ${pkg.version}\n\n  ${link(token)}\n\n${interactive ? 'Press Enter for a new link, Ctrl+C to stop.' : 'Press Ctrl+C to stop.'}`);
   if (interactive) {
     process.stdin.setEncoding('utf8');
-    process.stdin.on('data', () => console.log(`\nNew link. It works once, and the previous unused link no longer works:\n\n  ${link(server.newLaunchCode())}\n`));
+    process.stdin.on('data', () => console.log(`  ${link(server.newLaunchCode())}\n`));
   }
   if (o.open) openBrowser(link(token));
-  onStop(() => { console.log('\nStopping the admin console.'); server.stopLocal(); server.close(); });
+  onStop(() => { console.log(''); server.stopLocal(); server.close(); });
 }
 
 async function serve() {
   let server;
-  try { server = createApp(process.env); } catch (err) { die(`The developer portal cannot start: ${err.message}`); }
+  try { server = createApp(process.env); } catch (err) { die(`The user portal cannot start: ${err.message}`); }
   const port = Number(process.env.PORT) || 3000;
   const err = await listen(server, port);
-  if (err) die(`The developer portal cannot listen on port ${port}: ${err.message}`);
-  console.log(`Developer portal ${pkg.version} listening on :${port}`);
+  if (err) die(`The user portal cannot listen on port ${port}: ${err.message}`);
+  console.log(`AI User Portal ${pkg.version} listening on :${port}`);
+  server.warm();
   onStop(() => server.close());
 }
 

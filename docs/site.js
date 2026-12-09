@@ -1,34 +1,59 @@
-// Copy buttons on code blocks and the in-page nav highlight. The site works without this script.
-document.addEventListener('DOMContentLoaded', () => {
-  const copy = (btn, text) => navigator.clipboard.writeText(text.trimEnd()).then(() => {
-    const was = btn.textContent;
-    btn.textContent = 'Copied';
-    setTimeout(() => { btn.textContent = was; }, 1500);
-  });
-  for (const block of document.querySelectorAll('.codeblock, .copybox')) {
-    const btn = block.querySelector('.copy-btn');
-    const code = block.querySelector('pre');
-    if (!btn || !code) continue;
-    if (!navigator.clipboard) { btn.hidden = true; continue; }
-    btn.addEventListener('click', () => copy(btn, code.innerText));
+// Copy buttons, the sidebar highlight and old anchors from earlier releases. The site works without it.
+(() => {
+  // Links from earlier releases of the apps point to anchors that moved.
+  const LEGACY = {
+    'install.html': { run: 'install', 'what-it-does': 'install', config: 'install', manual: 'install', uninstall: 'update' },
+    'deploy.html': { overview: 'docker', tls: 'reference', update: 'reference', troubleshooting: 'install.html#troubleshooting' },
+  };
+  const here = location.pathname.split('/').pop() || 'index.html';
+  const to = (LEGACY[here] || {})[location.hash.slice(1)];
+  if (to) {
+    if (to.includes('.html')) location.replace(to);
+    else history.replaceState(null, '', '#' + to);
   }
 
-  // Mark the section being read in the left nav.
-  const links = [...document.querySelectorAll('.toc a[href^="#"]')];
-  const sections = links.map(a => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
-  if (!sections.length) return;
-  const mark = () => {
-    // The current section is the last heading that has scrolled past the top third of the window.
-    const line = window.innerHeight / 3;
-    let cur = sections[0];
-    for (const s of sections) if (s.getBoundingClientRect().top <= line) cur = s;
-    links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + cur.id));
+  const flash = (btn, label, text) => {
+    btn.classList.add('done');
+    if (label) label.textContent = text;
+    setTimeout(() => { btn.classList.remove('done'); if (label) label.textContent = 'Copy'; }, 1600);
   };
-  let queued = false;
-  window.addEventListener('scroll', () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; mark(); });
-  }, { passive: true });
-  mark();
-});
+
+  const ready = () => {
+    if (to && !to.includes('.html')) document.getElementById(to)?.scrollIntoView();
+
+    // The install command: the button carries the exact text.
+    for (const btn of document.querySelectorAll('.copy[data-copy]')) {
+      btn.addEventListener('click', async () => {
+        const label = btn.querySelector('span');
+        try { await navigator.clipboard.writeText(btn.dataset.copy); flash(btn, label, 'Copied'); }
+        catch { getSelection().selectAllChildren(btn.parentElement.querySelector('pre')); flash(btn, label, /Mac|iPhone|iPad/.test(navigator.platform) ? 'Press ⌘C' : 'Press Ctrl+C'); }
+      });
+    }
+    // Code blocks in the docs: copy the block's text.
+    for (const btn of document.querySelectorAll('.code .copy-icon')) {
+      const pre = btn.parentElement.querySelector('pre');
+      if (!navigator.clipboard) { btn.hidden = true; continue; }
+      btn.addEventListener('click', () => navigator.clipboard.writeText(pre.innerText.trimEnd()).then(() => flash(btn)));
+    }
+
+    // Mark the section being read in the sidebar.
+    const links = [...document.querySelectorAll('.side a[aria-current] + ul a')];
+    const sections = links.map(a => document.getElementById(a.hash.slice(1))).filter(Boolean);
+    if (!sections.length) return;
+    const mark = () => {
+      const line = innerHeight / 3;
+      let cur = sections[0];
+      for (const s of sections) if (s.getBoundingClientRect().top <= line) cur = s;
+      for (const a of links) a.classList.toggle('active', a.hash === '#' + cur.id);
+    };
+    let queued = false;
+    addEventListener('scroll', () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; mark(); });
+    }, { passive: true });
+    mark();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+  else ready();
+})();

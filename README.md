@@ -1,56 +1,45 @@
-# AI Developer Portal
+# AI User Portal
 
-Developers sign in with your SSO and see their Prisma AIRS AI Gateway workspaces, their own API keys, their usage and the models they can use. The portal is read-only: it sends only GET requests to the management APIs.
-
-## Install
+Developers sign in with your SSO and see their Prisma AIRS AI Gateway workspaces, API keys, usage and models. It only reads from Strata Cloud Manager.
 
 ```sh
 curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh
 ```
 
-This downloads the binary for macOS or Linux, verifies its checksum and opens the admin console in your browser.
+The command installs the `ai-user-portal` binary on macOS or Linux and opens the admin console.
 
-## Admin console and developer portal
+## Two apps, one binary
 
-| App | Runs on | Started with | Configured by |
-|---|---|---|---|
-| Admin console | Your machine, `127.0.0.1:4100` | `ai-developer-portal admin` | The setup wizard, saved in `~/.ai-developer-portal/config.json` |
-| Developer portal | Your infrastructure, port 3000 | `ai-developer-portal` (or the container image) | Environment variables the admin console generates |
+| App | Runs on | Start it with |
+|---|---|---|
+| Admin console | Your machine, `127.0.0.1:4100` | `ai-user-portal admin` |
+| User portal | Your infrastructure, port 3000 | `ai-user-portal`, or the image `ghcr.io/paloaltonetworks/ai-user-portal` |
 
-The admin console runs the setup wizard, then becomes the admin portal: it generates the developer portal's deployment files (Docker, Kubernetes, systemd), checks a deployed portal, and shows the workspaces, keys and members the service account can reach.
+The admin console runs Setup, saves it in `~/.ai-user-portal/config.json`, and generates the user portal's deployment files on its Deploy page.
 
 ## Docs
 
-- [Install](https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.html): the installer, the config file, updates
-- [Setup](https://paloaltonetworks.github.io/ai-gateway-dev-portal/setup.html): each wizard step and its errors
-- [Deploy](https://paloaltonetworks.github.io/ai-gateway-dev-portal/deploy.html): Docker, Kubernetes, Linux, HTTPS and every environment variable
-- [Scale](https://paloaltonetworks.github.io/ai-gateway-dev-portal/scale.html): replicas, autoscaling, secret rotation
+- [Install and set up](https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.html)
+- [Deploy and scale](https://paloaltonetworks.github.io/ai-gateway-dev-portal/deploy.html)
 
-The site's source is in [docs/](docs/). What the management APIs do on a live tenant is recorded in [API-FINDINGS.md](API-FINDINGS.md).
+The site's source is in [docs/](docs/). `node .github/scripts/check-pages.mjs` checks it.
 
 ## Local development
 
-Needs [Bun](https://bun.sh) 1.4+. Both commands run against a mock management plane and need no credentials:
+Needs [Bun](https://bun.sh) 1.4+. Both apps run against a mock management plane and need no credentials.
 
 ```sh
-bun run dev          # developer portal at http://localhost:3000, signed in without SSO
-bun run dev:admin    # admin console at http://127.0.0.1:4100 with a stub SSO provider; prints the setup answers
-bun test             # includes test/flow.test.js, the whole admin journey end to end
+bun run dev          # user portal at http://localhost:3000, signed in without SSO
+bun run dev:admin    # admin console at http://127.0.0.1:4100 with a stub SSO provider
+bun test
 ```
 
-`dev/live.js` runs the developer portal against a real tenant with a development sign-in. `node .github/scripts/check-pages.mjs` checks the docs site.
+`dev/live.js` runs the user portal against a real tenant with a development sign-in. [API-FINDINGS.md](API-FINDINGS.md) records what the management APIs do on a live tenant.
 
 ## Releases
 
-Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml):
+Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml). It runs the tests, builds `ai-user-portal-<darwin|linux>-<arm64|x64>` with `SHA256SUMS`, publishes release `v<major.minor>.<run number>`, and pushes the image for `linux/amd64` and `linux/arm64`. Major and minor come from `package.json`.
 
-1. `bun test`.
-2. Builds `main.js` into binaries for `darwin-arm64`, `darwin-x64`, `linux-arm64` and `linux-x64` (macOS builds are ad-hoc signed).
-3. Publishes GitHub release `v<major.minor>.<run number>` with the binaries and `SHA256SUMS`, marked latest. The installer downloads from it.
-4. Pushes `ghcr.io/paloaltonetworks/ai-gateway-dev-portal` for `linux/amd64` and `linux/arm64`, tagged `latest` and with the version.
+A new image package on GitHub starts private. An organization admin must set it to Public once in the package settings, or pulls without credentials fail.
 
-A manual run of the workflow from a branch other than `main` runs the tests and builds, and publishes nothing.
-
-The first image push creates the `ai-gateway-dev-portal` package on GitHub, and new organization packages are private. An organization admin must set the package's visibility to Public once, in the package settings. Until then the last step of the image job fails, and `docker run` and Kubernetes cannot pull the image without credentials.
-
-Major and minor come from `package.json`; change them there. The workflow writes the full version into `package.json` before it builds. Changes to `docs/` deploy the site through [pages.yml](.github/workflows/pages.yml).
+Changes to `docs/` deploy the site through [pages.yml](.github/workflows/pages.yml).

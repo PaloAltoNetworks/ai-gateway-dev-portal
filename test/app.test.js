@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createApp } from '../server.js';
+import { createApp, compilePage } from '../server.js';
 import { createGateway, gatewayConfigFromEnv } from '../gateway.js';
 
 let mock;
@@ -59,10 +59,10 @@ test('API needs a session', async () => {
 
 test('/healthz names the app and its version, for the admin console\'s deploy check', async () => {
   const r = await fetch(`${sarah.base}/healthz`);
-  assert.deepEqual(await r.json(), { ok: true, app: 'developer-portal', version: (await import('../package.json')).default.version });
+  assert.deepEqual(await r.json(), { ok: true, app: 'user-portal', version: (await import('../package.json')).default.version });
 });
 
-test('the developer portal has no admin portal: /admin and /api/admin/* are 404, before any management call', async () => {
+test('the user portal has no admin pages: /admin and /api/admin/* are 404, before any management call', async () => {
   for (const p of ['/admin', '/admin/', '/api/admin/me', '/api/admin/w/ws-data/keys', '/api/admin/w/ws-data/members', '/api/admin/w/ws-data/overview']) {
     const before = mock.state.calls.length;
     assert.equal((await sarah.page(p)).status, 404, p);
@@ -70,7 +70,7 @@ test('the developer portal has no admin portal: /admin and /api/admin/* are 404,
   }
 });
 
-/* ── Developer portal: read-only, nothing admin ── */
+/* ── User portal: read-only, nothing admin ── */
 
 test('/api/me lists the person\'s workspaces and whether the portal can find their keys, and nothing admin', async () => {
   const { status, body } = await diane.call('GET', '/api/me');
@@ -89,13 +89,162 @@ test('/api/me lists the person\'s workspaces and whether the portal can find the
   assert.deepEqual(Object.keys(other.workspaces[0]).sort(), ['id', 'member', 'name', 'slug']);
 });
 
-test('the developer portal page carries no admin code', async () => {
+test('the user portal page carries no admin code', async () => {
   const html = await (await sarah.page('/')).text();
-  for (const s of ['/api/admin', 'MembersPage', 'AdminBadge', 'adminConsole', 'ADMIN_GROUPS', 'Members', 'Service', 'admin portal', 'admin.html', 'Both portals']) {
+  for (const s of ['/api/admin', 'MembersPage', 'AdminBadge', 'adminConsole', 'ADMIN_GROUPS', 'Members', 'admin portal', 'admin.html', 'Both portals']) {
     assert.ok(!html.includes(s), `found ${s}`);
   }
-  for (const s of ['Getting Started', 'Overview', 'API Keys', 'Catalog']) assert.ok(html.includes(`'${s}'`), `missing ${s}`);
-  assert.ok(!html.includes('My API Keys') && !html.includes('My workspace') && !html.includes('My Overview'));
+  assert.ok(html.includes('/api/me') && !html.includes('/* @shared */'));
+});
+
+/* ── The page: compiled at startup, a CSP nonce per response ── */
+
+// Inline scripts the browser runs (not src= files, not data blocks such as application/json).
+export const inlineScripts = html => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+  .filter(m => !/\bsrc=/.test(m[1]) && !/\btype="(?!text\/javascript"|module")/.test(m[1]));
+const scanJs = new Bun.Transpiler({ loader: 'js' });
+
+test('the page is plain JavaScript: no Babel in the browser, no text/babel, no imports', async () => {
+  const html = await (await sarah.page('/')).text();
+  assert.ok(!/text\/babel/i.test(html), 'text/babel left in the page');
+  assert.ok(!/@babel\/standalone|babel(\.min)?\.js/i.test(html), 'the Babel CDN file is still loaded');
+  const scripts = inlineScripts(html);
+  assert.ok(scripts.length >= 1);
+  for (const [, , code] of scripts) {
+    assert.equal(scanJs.scan(code).imports.length, 0);
+  }
+  assert.ok(scripts.some(([, , code]) => code.includes('React.createElement')));
+});
+
+test('a CSP with a fresh nonce on every response, matching every inline script', async () => {
+  const seen = new Set();
+  for (let i = 0; i < 2; i++) {
+    const r = await sarah.page('/');
+    const csp = r.headers.get('content-security-policy');
+    const nonce = csp.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
+    assert.ok(nonce, csp);
+    seen.add(nonce);
+    for (const d of ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`, "connect-src 'self'", "frame-ancestors 'none'",
+      'font-src https://fonts.gstatic.com data:', "img-src 'self' data:"]) assert.ok(csp.includes(d), d);
+    assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
+    const html = await r.text();
+    for (const [, attrs] of inlineScripts(html)) assert.ok(attrs.includes(` nonce="${nonce}"`), attrs);
+  }
+  assert.equal(seen.size, 2, 'the nonce must change per response');
+});
+
+test('the page is gzipped for browsers that accept it', async () => {
+  const r = await fetch(`${sarah.base}/`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(r.headers.get('content-encoding'), 'gzip');
+  assert.ok((await r.text()).includes('React.createElement'));
+});
+
+test('compilePage: JSX and fragments become React.createElement, the Babel tag goes, other scripts get the nonce', () => {
+  const render = compilePage(`<head>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-x" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js" integrity="sha384-y" crossorigin="anonymous"></script>
+<script type="application/json" id="d">{"a":1}</script>
+<script>window.x = 1;</script>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const A = () => <><b className="x">hi</b>{'<\\/script>'}</>;
+ReactDOM.createRoot(document.getElementById('root')).render(<A />);
+</script></body>`);
+  const html = render('abc');
+  assert.ok(!html.includes('babel'));
+  assert.ok(html.includes('react.production.min.js'));
+  assert.ok(html.includes('<script type="application/json" id="d">{"a":1}</script>'), 'data blocks stay as they are, without a nonce');
+  assert.ok(html.includes('<script nonce="abc">window.x = 1;</script>'));
+  assert.ok(html.includes('React.createElement(React.Fragment') && /React\.createElement\("b", \{\s*className: "x"\s*\}, "hi"\)/.test(html));
+  assert.equal((html.match(/<\/script>/g) || []).length, 4, 'a </script> inside a string must not end the script early');
+  assert.equal((html.match(/nonce="abc"/g) || []).length, 2);
+  assert.notEqual(render('def'), html);
+  assert.throws(() => compilePage('<script type="text/babel">import x from "y"; x();</script>'), /import/);
+});
+
+/* ── Warm-up and the workspace list ── */
+
+test('warm-up mints the token and loads the workspaces, so the first /api/me needs no workspace calls', async () => {
+  const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'diane.kowalski@example.com' });
+  const base = await listen(server);
+  await server.warm();
+  const n = mock.state.calls.length, tokens = mock.state.tokenRequests;
+  const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
+  const r = await fetch(`${base}/api/me`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(callsSince(n), [], 'the first /api/me waited on the management plane');
+  assert.equal(mock.state.tokenRequests, tokens);
+});
+
+test('after a quiet minute, /api/me answers from the warmed copies while they refresh behind it', async () => {
+  const server = createApp({ ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'diane.kowalski@example.com' });
+  const base = await listen(server);
+  await server.warm();
+  const login = await fetch(`${base}/auth/login`, { redirect: 'manual' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const realNow = Date.now;
+  Date.now = () => realNow() + 61_000;   // past every one-minute cache, the session still valid
+  try {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    // Hold every management call: an answer now can only come from the copies.
+    mock.state.hold = gate;
+    const r = await Promise.race([
+      fetch(`${base}/api/me`, { headers: { cookie } }).then(x => x.status),
+      new Promise(r => setTimeout(() => r('waited'), 1000)),
+    ]);
+    release();
+    mock.state.hold = null;
+    assert.equal(r, 200, '/api/me waited on a workspace call');
+  } finally {
+    Date.now = realNow;
+    mock.state.hold = null;
+  }
+});
+
+test('warm-up with Strata Cloud Manager down logs and carries on; the portal still serves', async () => {
+  const server = createApp({ ...validEnv(), SCM_AUTH_URL: 'http://127.0.0.1:9/token', AIGW_API_BASE_URL: 'http://127.0.0.1:9/ai_gw', WORKSPACE_API_URL: 'http://127.0.0.1:9/ws' });
+  const base = await listen(server);
+  await assert.doesNotReject(server.warm());
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
+  assert.equal((await fetch(`${base}/`)).status, 200);
+});
+
+test('the workspace list is served stale while one request refreshes it, and a failed refresh keeps the copy', async () => {
+  const gw = createGateway(gatewayConfigFromEnv(mock.env));
+  const listCalls = () => mock.state.calls.filter(c => c.plane === 'workspace' && c.path === '/workspaces').length;
+  const first = await gw.allWorkspaces();
+  const realNow = Date.now;
+  let offset = 0;
+  Date.now = () => realNow() + offset;
+  try {
+    const n = listCalls();
+    assert.equal(await gw.allWorkspaces(), first, 'fresh: from memory');
+    assert.equal(listCalls(), n);
+
+    offset = 120_000;   // past the minute: the old copy at once, one refresh behind it
+    mock.state.workspaces[0].name = 'Quant Research 2';
+    const [a, b] = await Promise.all([gw.allWorkspaces(), gw.allWorkspaces()]);
+    assert.equal(a, first);
+    assert.equal(b, first);
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(listCalls(), n + 1, 'one refresh for both requests');
+    assert.equal((await gw.allWorkspaces())[0].name, 'Quant Research 2');
+
+    offset = 240_000;
+    mock.state.workspacesDown = true;
+    const stale = await gw.allWorkspaces();
+    assert.equal(stale[0].name, 'Quant Research 2', 'served while the refresh fails');
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal((await gw.allWorkspaces())[0].name, 'Quant Research 2', 'a failed refresh keeps the copy');
+
+    offset = 2 * 3_600_000;   // too old to serve: wait for the Workspace Service, and say it failed
+    await assert.rejects(gw.allWorkspaces());
+  } finally {
+    Date.now = realNow;
+    mock.state.workspacesDown = false;
+    mock.state.workspaces[0].name = 'Quant Research';
+  }
 });
 
 test('WORKSPACE_GROUPS limits workspaces by IdP group; no group means no workspace', async () => {
@@ -166,11 +315,12 @@ test('overview counts the person\'s own usage from the logs list', async () => {
   assert.equal(mine.status, 200);
   const q = lastCall('GET', '/logs').query;
   assert.ok(q.timeOfGenerationMin && q.timeOfGenerationMax && q.workspace_id === 'ws-data');
-  const all = await createGateway(gatewayConfigFromEnv(mock.env)).overview({ id: 'ws-data' }, null, true);
-  assert.ok(mine.body.requests > 0 && mine.body.requests < all.requests);
+  const now = Date.now();
+  const all = await createGateway(gatewayConfigFromEnv(mock.env)).logs({ id: 'ws-data' }, now - 30 * 86_400_000, now);
+  assert.ok(mine.body.requests > 0 && mine.body.requests < all.records.length);
   assert.equal(mine.body.requests, mine.body.series.reduce((s, p) => s + p.requests, 0));
   assert.ok(Math.abs(mine.body.spend - mine.body.requests * 0.25) < 1e-9);
-  // The developer portal has no workspace-wide view, whatever the query says.
+  // The user portal has no workspace-wide view, whatever the query says.
   const tried = await sarah.call('GET', '/api/w/ws-data/overview?scope=workspace');
   assert.equal(tried.body.requests, mine.body.requests);
 });
@@ -184,12 +334,12 @@ test('catalog lists enabled models as @provider/model with USD per 1M tokens, an
   assert.equal(body.mcpServers.length, 2);
 });
 
-test('admin routes do not exist in the developer portal API', async () => {
+test('admin routes do not exist in the user portal API', async () => {
   for (const p of ['/api/w/ws-data/members', '/api/w/ws-data/keys/k9e0', '/api/w/ws-data/refresh']) {
     assert.equal((await sarah.call('GET', p)).status, 404, p);
   }
   const all = (await sarah.call('GET', '/api/w/ws-data/keys?scope=all')).body;
-  assert.ok(all.every(k => k.user_id === 'u-sarah'), 'scope=all must not widen the developer portal');
+  assert.ok(all.every(k => k.user_id === 'u-sarah'), 'scope=all must not widen the user portal');
 });
 
 test('overview hides trends on partial data, and never shows the workspace total', async () => {
@@ -199,7 +349,7 @@ test('overview hides trends on partial data, and never shows the workspace total
     const mine = (await fresh.call('GET', '/api/w/ws-data/overview')).body;
     assert.equal(mine.requestsPrev, null);
     assert.equal(mine.partial, true);
-    assert.ok(!('totalInWorkspace' in mine), 'the workspace total is admin-only');
+    assert.ok(!('totalInWorkspace' in mine), 'the workspace total is not shown');
   } finally { mock.state.logsBeyondPage = 0; }
 });
 
@@ -224,7 +374,7 @@ test('startup refuses a missing required variable', () => {
 });
 
 test('startup refuses WORKSPACE_GROUPS that is not JSON', () => {
-  assert.throws(() => createApp(validEnv({ WORKSPACE_GROUPS: 'DevPortal=ml' })), /WORKSPACE_GROUPS must be JSON/);
+  assert.throws(() => createApp(validEnv({ WORKSPACE_GROUPS: 'ws-data=ml-team' })), /WORKSPACE_GROUPS must be JSON/);
 });
 
 test('startup needs SESSION_SECRET of at least 32 characters', () => {

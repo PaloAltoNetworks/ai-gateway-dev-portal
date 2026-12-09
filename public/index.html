@@ -2,99 +2,74 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Developer Portal</title>
-
+<meta name="color-scheme" content="light dark">
+<title>AI User Portal</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233451E0'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M8 15.5a8 8 0 0 1 16 0V27h-3.2a4.8 4.8 0 0 0-9.6 0H8ZM16 13a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4Z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css">
-<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js"></script>
+<!-- The loading screen: plain HTML and CSS in #root, painted before any script loads. React replaces it. -->
 <style>
-  body { margin:0; background:#FAFAFA; }
-  ::-webkit-scrollbar { width:8px; height:8px; }
-  ::-webkit-scrollbar-thumb { background:#D9D9D9; border-radius:4px; }
-  ::-webkit-scrollbar-track { background:transparent; }
-  /* Card headers with an action button wrap instead of squeezing the title. */
-  .dp-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
-  .dp-card > .ant-card-head { min-height: 56px; }
-  .dp-card > .ant-card-head .ant-card-head-title { white-space: normal; flex: 1 1 auto; }
-  .dp-card > .ant-card-head .ant-card-extra { margin-inline-start: auto; }
-  @media (max-width: 767px) { .dp-card > .ant-card-head { padding: 0 16px; } }
+  html, body { margin: 0; background: #FAFAFA; }
+  @media (prefers-color-scheme: dark) { html, body { background: #0B0B0D; } }
+  .sk { --sk-bg:#FAFAFA; --sk-panel:#FFFFFF; --sk-line:#E7E7EA; --sk-block:#F0F0F2; --sk-mark:#3451E0;
+        position: fixed; inset: 0; display: grid; grid-template-columns: 232px 1fr; background: var(--sk-bg); }
+  @media (prefers-color-scheme: dark) { .sk { --sk-bg:#0B0B0D; --sk-panel:#141417; --sk-line:#26262B; --sk-block:#1C1C20; --sk-mark:#7C94FF; } }
+  .sk-side { background: var(--sk-panel); border-right: 1px solid var(--sk-line); padding: 22px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .sk-mark { width: 22px; height: 22px; color: var(--sk-mark); flex: none; }
+  /* The 1080px content column plus the 28px padding on each side, as in the page. */
+  .sk-main { width: 100%; max-width: 1136px; margin: 0 auto; box-sizing: border-box; padding: 32px 28px; }
+  .sk-col { max-width: 760px; display: flex; flex-direction: column; }
+  .sk-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 16px; margin-top: 28px; }
+  .sk-step i { width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--sk-line); background: var(--sk-panel); }
+  .sk-step div { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+  .sk b { display: block; border-radius: 6px; background: var(--sk-block); animation: sk 1.6s ease-in-out infinite alternate; }
+  @keyframes sk { to { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .sk b { animation: none; } }
+  @media (max-width: 991px) { .sk { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; } .sk-side { flex-direction: row; align-items: center; padding: 0 16px 0 56px; border-right: 0; border-bottom: 1px solid var(--sk-line); } .sk-side b { display: none; } }
+  @media (max-width: 767px) { .sk-main { padding: 24px 16px; } .sk-step { column-gap: 12px; margin-top: 24px; } }
 </style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root">
+  <div class="sk" aria-busy="true" aria-label="Loading">
+    <div class="sk-side">
+      <svg class="sk-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg>
+      <b style="height:36px;margin-top:10px"></b>
+      <b style="height:12px;width:70%;margin-top:14px"></b><b style="height:12px;width:55%"></b><b style="height:12px;width:62%"></b><b style="height:12px;width:48%"></b>
+    </div>
+    <div class="sk-main"><div class="sk-col">
+      <b style="height:28px;width:180px"></b><b style="height:14px;width:240px;max-width:70%;margin-top:12px"></b>
+      <div class="sk-step" style="margin-top:36px"><i></i><div><b style="height:16px;width:160px"></b><b style="height:14px;width:260px;max-width:90%"></b></div></div>
+      <div class="sk-step"><i></i><div><b style="height:16px;width:160px"></b><b style="height:190px"></b></div></div>
+    </div></div>
+  </div>
+</div>
 
-<!-- The developer portal. No build step: server.js inlines public/shared.jsx at the marker below. -->
+<!-- Pinned with Subresource Integrity, after #root so the loading screen paints while they download.
+     Recharts is loaded as Recharts.js, the file in the package; jsDelivr's .min.js is generated on request,
+     so its hash is not stable. To change a version, update the hash too (sha384 of the npm package file). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js" integrity="sha384-/AfDwVDXNopzPvhxMPQ11y1OCpR6mVkWx47qzSwIiquvxkcMkZddEzDNtIOtfCpk" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.13.3/umd/Recharts.js" integrity="sha384-c99CDh0hsiVYMPgUBEuSCRm4J9PJNhisjlG05RHF/TP4vpKK1cqnhaulDYdmZuha" crossorigin="anonymous"></script>
+
+<!-- The user portal. server.js inlines public/shared.jsx at the marker below and compiles the JSX once
+     at startup, so the browser runs plain JavaScript. -->
 <script type="text/babel">
 /* @shared */
 
-/* Developer portal: read-only. Getting Started, Overview, API Keys and Catalog for the signed-in person,
+/* User portal: read-only. Getting started, Overview, API keys and Catalog for the signed-in person,
    in whichever of their workspaces they pick. It never shows admin data and never writes. */
 
-/* ── Getting Started ────────────────────────────────────────────────────── */
-const GsStep = ({ index, total, title, description, done, active, locked, children }) => {
-  const mobile = useIsMobile();
-  return (
-  <Flex gap={mobile ? 12 : 16} align="stretch">
-    <Flex vertical align="center" style={{ flex: 'none', width: 32 }}>
-      <div style={{ width: 32, height: 32, borderRadius: 16, flex: 'none', fontWeight: 700, fontSize: 13,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: done ? DP.success : active ? DP.primary : DP.surface,
-                    color: done || active ? '#fff' : DP.textDim,
-                    border: done || active ? 'none' : `1px solid ${DP.border}` }}>
-        {done ? <icons.CheckOutlined /> : index}
-      </div>
-      {index < total && <div style={{ flex: 1, width: 2, minHeight: 28, marginTop: 4,
-                                       background: done ? DP.success : DP.border }} />}
-    </Flex>
-    <div style={{ flex: 1, minWidth: 0, paddingBottom: 24 }}>
-      <div style={{ fontSize: 15, fontWeight: 700, color: DP.text }}>{title}</div>
-      <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, marginBottom: 12 }}>{description}</div>
-      <Card bordered style={{ borderColor: DP.border, opacity: locked ? 0.55 : 1,
-                              pointerEvents: locked ? 'none' : 'auto' }} bodyStyle={{ padding: mobile ? 16 : 20 }}>
-        {children}
-      </Card>
-    </div>
-  </Flex>
-  );
-};
-
-const NextStepCard = ({ icon, iconBg, iconColor, title, desc, link, href, onClick }) => (
-  <Card bordered hoverable onClick={href ? () => window.open(href, '_blank', 'noopener') : onClick}
-    style={{ borderColor: DP.border, height: '100%' }} bodyStyle={{ padding: 20 }}>
-    <Flex vertical gap={10} style={{ height: '100%' }}>
-      <IconChip icon={icon} bg={iconBg} color={iconColor} size={36} radius={9} fontSize={17} />
-      <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>{title}</div>
-      <div style={{ fontSize: 12.5, color: DP.textMuted, flex: 1, lineHeight: 1.5 }}>{desc}</div>
-      <Flex align="center" gap={6} style={{ fontSize: 12.5, fontWeight: 600, color: DP.primary }}>
-        {link} {href ? <icons.ExportOutlined style={{ fontSize: 11 }} /> : <icons.ArrowRightOutlined style={{ fontSize: 11 }} />}
-      </Flex>
-    </Flex>
-  </Card>
-);
-
-const GuideCard = ({ grad, pill, title, desc, href }) => (
-  <Card bordered hoverable={!!href} onClick={href ? () => window.open(href, '_blank', 'noopener') : undefined}
-    style={{ borderColor: DP.border, height: '100%', overflow: 'hidden' }} bodyStyle={{ padding: 0 }}>
-    <div style={{ height: 84, background: grad }} />
-    <div style={{ padding: 16 }}>
-      <Tag style={{ marginBottom: 8 }}>{pill}</Tag>
-      <div style={{ fontSize: 13.5, fontWeight: 700, color: DP.text }}>{title}</div>
-      <div style={{ fontSize: 12, color: DP.textMuted, marginTop: 4, lineHeight: 1.5 }}>{desc}</div>
-    </div>
-  </Card>
-);
-
+/* ── Getting started ────────────────────────────────────────────────────── */
 const GetStartedPage = ({ ws, me, onNavigate }) => {
   const { config } = me;
-  const mobile = useIsMobile();
   const keys = useApi(`/api/w/${ws.id}/keys`);
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
   const [reqState, setReqState] = useState('idle');   // idle | listening | done
@@ -112,156 +87,59 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
   }, [reqState, ws.id]);
 
   const keyCount = keys.data?.length || 0;
-  const step1Done = keyCount > 0, step2Done = reqState === 'done';
-  const stepsDone = (step1Done ? 1 : 0) + (step2Done ? 1 : 0);
-  const pct = Math.round((stepsDone / 2) * 100);
+  const hasKey = keyCount > 0;
   const model = catalog.data?.models[0]?.id || '@provider/model';
   const curl = `curl ${config.gatewayUrl}/chat/completions \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${model}",
-    "messages": [{ "role": "user", "content": "Hello from the developer portal!" }]
+    "messages": [{ "role": "user", "content": "Hello" }]
   }'`;
 
+  const keyStep = keys.error ? (
+    <Flex align="center" gap={12} wrap="wrap">
+      <Text style={{ color: C.ink2 }}>Could not load your keys: {keys.error.message}</Text>
+      <Button size="small" onClick={keys.reload}>Try again</Button>
+    </Flex>
+  ) : keys.data === undefined ? <Sk h={16} w={260} />
+    : hasKey ? (
+      <Flex align="center" gap={12} wrap="wrap">
+        <Text style={{ color: C.ink }}>You have {keyCount} key{keyCount === 1 ? '' : 's'} in {ws.name}.</Text>
+        <Button size="small" onClick={() => onNavigate('keys')}>View keys</Button>
+      </Flex>
+    ) : <Text style={{ color: C.ink2 }}>{ws.member ? 'Ask your admin for a key. It shows up under API keys.'
+      : `${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`}</Text>;
+
+  const requestStep = (
+    <>
+      <CodeBlock>{curl}</CodeBlock>
+      <Flex align="center" gap={12} wrap="wrap">
+        {reqState === 'done' ? (
+          <>
+            <Flex align="center" gap={8}><icons.CheckCircleOutlined style={{ color: C.success }} /><Text style={{ color: C.ink }}>Request received.</Text></Flex>
+            <Button size="small" onClick={() => onNavigate('overview')}>View overview</Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={() => setReqState('listening')} loading={reqState === 'listening'}>
+              {reqState === 'listening' ? 'Waiting for your request' : 'Check for my request'}</Button>
+            {reqState === 'listening' && <Text style={{ color: C.muted }}>Send it from your app or terminal.</Text>}
+          </>
+        )}
+      </Flex>
+    </>
+  );
+
   return (
-    <Flex vertical gap={20}>
-      <div style={{ borderRadius: 12, border: `1px solid ${DP.border}`, overflow: 'hidden',
-                    background: `linear-gradient(120deg, ${DP.primarySoft} 0%, #F3ECF5 52%, ${DP.surface} 100%)` }}>
-        <Flex justify="space-between" align="center" gap={mobile ? 16 : 24} wrap="wrap" style={{ padding: mobile ? 20 : 28 }}>
-          <div style={{ maxWidth: 640, flex: '1 1 280px', minWidth: 0 }}>
-            <div style={{ fontSize: mobile ? 19 : 22, fontWeight: 800, color: DP.text, letterSpacing: '-0.01em' }}>
-              👋 Hi {(me.user.name || me.user.email).split(/[ @]/)[0]}, welcome to the {config.portalName}
-            </div>
-            <div style={{ fontSize: 13.5, color: DP.textMuted, marginTop: 8, lineHeight: 1.55 }}>
-              Make your first governed AI request in {ws.name} in two steps. Model access, rate limits and
-              guardrails are already set up for you.
-            </div>
-            {config.docsUrl && (
-              <Space size={20} style={{ marginTop: 16 }} wrap>
-                <Button type="link" href={config.docsUrl} target="_blank" icon={<icons.ReadOutlined />}
-                  style={{ padding: 0, height: 'auto' }}>Developer docs</Button>
-              </Space>
-            )}
-          </div>
-          <Flex vertical={!mobile} align="center" gap={mobile ? 12 : 6} style={{ flex: 'none' }}>
-            <Progress type="circle" percent={pct} size={mobile ? 64 : 96} strokeColor={DP.primary} trailColor={DP.chartGrid}
-              format={p => <span style={{ fontSize: mobile ? 15 : 20, fontWeight: 700, color: DP.text }}>{p}%</span>} />
-            <Text style={{ fontSize: 12, color: DP.textMuted }}>{stepsDone} of 2 steps complete</Text>
-          </Flex>
-        </Flex>
-      </div>
-
-      <div>
-        <GsStep index={1} total={2} title="Have an API key" done={step1Done} active={!step1Done}
-          description="Every request to the gateway is authenticated with an API key.">
-          {keys.error ? (
-            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-              <Text type="warning" style={{ fontSize: 13 }}>Could not load your API keys: {keys.error.message}</Text>
-              <Button onClick={keys.reload}>Try again</Button>
-            </Flex>
-          ) : keys.data === undefined ? <Skeleton active paragraph={{ rows: 1 }} />
-          : step1Done ? (
-            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-              <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-                <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16, flex: 'none' }} />
-                <Text strong style={{ fontSize: 14 }}>You have {keyCount} API key{keyCount === 1 ? '' : 's'} in {ws.name}</Text>
-              </Flex>
-              <Button onClick={() => onNavigate('keys')}>View API keys</Button>
-            </Flex>
-          ) : (
-            <Flex vertical gap={4}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>You don't have an API key in {ws.name} yet</div>
-              <div style={{ fontSize: 12.5, color: DP.textMuted, maxWidth: 560, lineHeight: 1.5 }}>
-                {ws.member ? 'Ask your admin for one. It will show up under API Keys.'
-                  : `We can't match ${me.user.email} to an AI Gateway identity in this workspace yet, so we can't show your keys. Ask your admin.`}
-              </div>
-            </Flex>
-          )}
-        </GsStep>
-
-        <GsStep index={2} total={2} title="Make your first request" done={step2Done}
-          active={step1Done && !step2Done} locked={!step1Done}
-          description="Call the gateway from your app, then confirm it in your usage.">
-          <Flex vertical gap={14}>
-            <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-              {reqState === 'done' ? (
-                <Flex align="center" gap={8}>
-                  <icons.CheckCircleFilled style={{ color: DP.success, fontSize: 16 }} />
-                  <Text strong style={{ fontSize: 13.5 }}>Request received</Text>
-                </Flex>
-              ) : reqState === 'listening' ? (
-                <Flex align="center" gap={8}>
-                  <Spin size="small" />
-                  <Text style={{ fontSize: 12.5, color: DP.textMuted }}>Listening for requests from your app…</Text>
-                </Flex>
-              ) : (
-                <Text style={{ fontSize: 12.5, color: DP.textMuted }}>Send a request with your key to finish setup.</Text>
-              )}
-              {reqState !== 'done' && (
-                <Button type="link" size="small" style={{ padding: 0, height: 'auto' }}
-                  onClick={() => setReqState('done')}>Skip this step</Button>
-              )}
-            </Flex>
-            <CodeBlock label="POST /v1/chat/completions">{curl}</CodeBlock>
-            <Flex gap={8} wrap="wrap">
-              <Button icon={<icons.PlayCircleOutlined />} loading={reqState === 'listening'}
-                onClick={() => setReqState('listening')}>Check for my request</Button>
-              <Button type="primary" icon={<icons.CopyOutlined />} onClick={() => copy(curl)}>Copy to integrate</Button>
-            </Flex>
-            {reqState === 'done' && (
-              <div style={{ borderRadius: 10, border: `1px solid ${DP.border}`, padding: 16,
-                            background: `linear-gradient(120deg, ${DP.primarySoft}, #F3ECF5)` }}>
-                <Flex align="center" gap={12} wrap="wrap">
-                  <IconChip icon={<icons.CheckOutlined />} bg={DP.success} color="#fff" size={32} radius={16} fontSize={15} />
-                  <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: DP.text }}>The request worked</div>
-                    <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, lineHeight: 1.5 }}>
-                      Your requests count toward your usage. See spend and requests in Overview.
-                    </div>
-                  </div>
-                  <Button type="primary" style={{ flex: 'none' }} onClick={() => onNavigate('overview')}>View overview →</Button>
-                </Flex>
-              </div>
-            )}
-          </Flex>
-        </GsStep>
-      </div>
-
-      <div>
-        <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Next steps</div>
-        <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2, marginBottom: 14 }}>
-          Know what you can use and what you spend.
-        </div>
-        <Row gutter={[16, 16]}>
-          <Col xs={24} md={8}><NextStepCard icon={<icons.AppstoreOutlined />} iconBg="#F3E8FF" iconColor="#7733FF"
-            title="Explore governed models" link="View catalog" onClick={() => onNavigate('catalog')}
-            desc="Every model and MCP server you can use in this workspace, with pricing." /></Col>
-          <Col xs={24} md={8}><NextStepCard icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success}
-            title="Track your spend" link="View overview" onClick={() => onNavigate('overview')}
-            desc="Your requests and cost over the last 30 days." /></Col>
-          <Col xs={24} md={8}><NextStepCard icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary}
-            title="Check your keys" link="View API keys" onClick={() => onNavigate('keys')}
-            desc="Each key's rate limit, monthly budget, expiry and status." /></Col>
-        </Row>
-      </div>
-
-      {config.docsUrl && (
-        <div>
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: DP.text }}>Guides</div>
-            <div style={{ fontSize: 12.5, color: DP.textMuted, marginTop: 2 }}>Recipes to get you going.</div>
-          </div>
-          <Row gutter={[16, 16]}>
-            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E0F6FA, #D8EFDA)" pill="Recipe" href={config.docsUrl}
-              title="Summarize a document" desc="Call the gateway to summarize a long document in a single request." /></Col>
-            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #E8ECFF, #F3E8FF)" pill="Recipe" href={config.docsUrl}
-              title="Batch document extraction" desc="Extract structured fields from PDFs at scale while respecting rate limits." /></Col>
-            <Col xs={24} md={8}><GuideCard grad="linear-gradient(120deg, #FFF2E0, #FDE8ED)" pill="Guide" href={config.docsUrl}
-              title="Add fallbacks & retries" desc="Keep your app resilient when a provider is slow or unavailable." /></Col>
-          </Row>
-        </div>
-      )}
+    <Flex vertical gap={32} style={{ maxWidth: 760 }}>
+      <PageHeader title={`Hi ${(me.user.name || me.user.email).split(/[ @]/)[0]}`}
+        description={`Make your first request in ${ws.name}.`}
+        extra={config.docsUrl && <a className="aiup-link" href={config.docsUrl} target="_blank" rel="noopener noreferrer">Developer docs <span aria-hidden="true">&rarr;</span></a>} />
+      <StepList items={[
+        { title: 'Get an API key', done: hasKey, body: keyStep },
+        { title: 'Send a request', done: reqState === 'done', locked: !hasKey, body: requestStep },
+      ]} />
     </Flex>
   );
 };
@@ -270,27 +148,28 @@ const GetStartedPage = ({ ws, me, onNavigate }) => {
 const OverviewPage = ({ ws }) => {
   const overview = useApi(`/api/w/${ws.id}/overview`);
   const keys = useApi(`/api/w/${ws.id}/keys`);
-  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : '…';
+  const [metric, setMetric] = useState('requests');
+  const activeKeys = keys.data ? keys.data.filter(k => k.status === 'active').length : null;
   const mobile = useIsMobile();
   return (
     <Flex vertical gap={16}>
-      <PageHeader icon={<icons.DashboardOutlined />} title="Overview"
-        description={`Your requests and cost in ${ws.name} over the last 30 days.`} />
-      <Loaded state={overview}>{o => (
-        <Flex vertical gap={16}>
-          {o.partial && <Alert type="info" showIcon message="Based on the most recent requests in this workspace. Older requests may not be counted." />}
-          <Row gutter={[16, 16]}>
-            <Col xs={24} md={8}><StatTile label="Spend (30d)" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30d"
-              icon={<icons.DollarOutlined />} iconBg={DP.successSoft} iconColor={DP.success} /></Col>
-            <Col xs={24} md={8}><StatTile label="Requests (30d)" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30d"
-              icon={<icons.SwapOutlined />} iconBg={DP.infoSoft} iconColor={DP.info} /></Col>
-            <Col xs={24} md={8}><StatTile label="Active API keys" value={activeKeys}
-              sub="in this workspace" icon={<icons.KeyOutlined />} iconBg={DP.primarySoft} iconColor={DP.primary} /></Col>
+      <PageHeader title="Overview" description={`${ws.name}, last 30 days.`} />
+      <Loaded state={overview} rows={6}>{o => (
+        <Flex vertical gap={16} style={{ marginTop: 8 }}>
+          {o.partial && <Alert type="info" showIcon message="Based on the most recent requests. Older ones may be missing." />}
+          <Row gutter={[12, 12]}>
+            <Col xs={24} md={8}><StatTile label="Spend" value={fmtUsd(o.spend)} trend={fmtTrend(o.spend, o.spendPrev)} sub="vs. prior 30 days" /></Col>
+            <Col xs={24} md={8}><StatTile label="Requests" value={fmtCompact(o.requests)} trend={fmtTrend(o.requests, o.requestsPrev)} sub="vs. prior 30 days" /></Col>
+            <Col xs={24} md={8}><StatTile label="Active keys" value={activeKeys ?? <Sk h={24} w={40} style={{ marginTop: 3 }} />}
+              sub={keys.data ? `of ${keys.data.length}` : null} /></Col>
           </Row>
-          <SectionCard title="Requests & cost, last 30 days">
-            <div style={{ padding: mobile ? '16px 12px' : 20 }}>
-              {o.series.length ? <CostChart data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
-                : <Empty description="No requests in the last 30 days" />}
+          <SectionCard title={metric === 'cost' ? 'Spend per day' : 'Requests per day'}
+            extra={<Segmented size="small" value={metric} onChange={setMetric}
+              options={[{ label: 'Requests', value: 'requests' }, { label: 'Spend', value: 'cost' }]} />}>
+            <div style={{ padding: mobile ? '4px 12px 16px' : '4px 20px 20px' }}>
+              {o.series.length ? <UsageChart metric={metric}
+                data={o.series.map(p => ({ ...p, date: dayjs(p.timestamp).format('MMM D'), cost: +p.cost.toFixed(2) }))} />
+                : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No requests in the last 30 days" />}
             </div>
           </SectionCard>
         </Flex>
@@ -299,79 +178,79 @@ const OverviewPage = ({ ws }) => {
   );
 };
 
-/* ── API Keys (read-only) ───────────────────────────────────────────────── */
+/* ── API keys (read-only) ───────────────────────────────────────────────── */
 const ApiKeysPage = ({ ws, me }) => {
   const keys = useApi(`/api/w/${ws.id}/keys`);
-  const dim = t => <Text style={{ color: DP.textDim }}>{t}</Text>;
+  const dim = t => <Text style={{ color: C.muted }}>{t}</Text>;
   const columns = [
     { title: 'Name', dataIndex: 'name', render: (v, r) => (
-        <Flex vertical gap={4}><Text strong>{v}</Text>
-          <Tooltip title="Only the start and end of a key are shown. The full key is shown once, when it is created.">
-            <Text style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textDim, cursor: 'default' }}>{r.key}</Text>
+        <Flex vertical gap={2}><Text style={{ color: C.ink, fontWeight: 500 }}>{v}</Text>
+          <Tooltip title="Only the start and end of a key are shown.">
+            <Text style={{ fontFamily: C.mono, fontSize: 12, color: C.muted, cursor: 'default' }}>{r.key}</Text>
           </Tooltip>
         </Flex>) },
     { title: 'Environment', dataIndex: 'env', render: v => v || dim('None') },
-    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Workspace default') },
+    { title: 'Rate limit', dataIndex: 'rate_limit', render: rl => rl ? `${fmtNum(rl.value)} ${rl.unit}` : dim('Default') },
     { title: 'Monthly budget', dataIndex: 'usage_limit', render: ul =>
         !ul ? dim('No limit') : ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens` },
     { title: 'Expires', dataIndex: 'expires_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Never') },
-    { title: 'Created', dataIndex: 'created_at', render: v => v ? dayjs(v).format('MMM D, YYYY') : dim('Unknown') },
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s} /> },
   ];
   return (
     <Flex vertical gap={16}>
-      <PageHeader icon={<icons.KeyOutlined />} title="API Keys" description={`Your AI Gateway API keys in ${ws.name}.`} />
-      {!ws.member && <Alert type="info" showIcon message="We can't show your keys in this workspace yet"
-        description={`We can't match ${me.user.email} to an AI Gateway identity in ${ws.name}. Ask your admin.`} />}
-      <SectionCard title="Your API keys">
+      <PageHeader title="API keys" description={`Your keys in ${ws.name}.`} />
+      {!ws.member && <Alert type="info" showIcon style={{ marginTop: 8 }}
+        message={`${me.user.email} is not matched to a gateway user in ${ws.name} yet. Ask your admin.`} />}
+      <div style={{ marginTop: 8 }}>
         <Loaded state={keys}>{data => (
-          <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
-            emptyText={<Empty description={`No API keys in ${ws.name}`} />} />
+          <SectionCard>
+            <ResponsiveTable dataSource={data} columns={columns} rowKey="id"
+              emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`No keys in ${ws.name}`} />} />
+          </SectionCard>
         )}</Loaded>
-      </SectionCard>
+      </div>
     </Flex>
   );
 };
 
 /* ── Catalog (read-only registry) ───────────────────────────────────────── */
-/* ── Catalog (read-only registry) ───────────────────────────────────────── */
-const price = v => v == null ? <Text style={{ color: DP.textDim }}>Not listed</Text> : fmtUsd(v);
+const price = v => v == null ? <Text style={{ color: C.muted }}>Not listed</Text> : fmtUsd(v);
 
 const ModelsTable = ({ models }) => {
   const cols = [
-    { title: 'Model', dataIndex: 'id', render: v => <Text copyable style={{ fontFamily: DP.fontMono, fontSize: 12.5, fontWeight: 600 }}>{v}</Text> },
-    { title: 'Provider', dataIndex: 'provider', render: v => <Tag>{v}</Tag> },
-    { title: 'Input / 1M tokens', dataIndex: 'input', align: 'right', render: price },
-    { title: 'Output / 1M tokens', dataIndex: 'output', align: 'right', render: price },
-    { title: 'Status', dataIndex: 'id', key: 's', render: () => <StatusTag status="available" /> },
+    { title: 'Model', dataIndex: 'id', render: v => <Text copyable style={{ fontFamily: C.mono, fontSize: 12.5, color: C.ink }}>{v}</Text> },
+    { title: 'Provider', dataIndex: 'provider', render: v => <Tag bordered={false}>{v}</Tag> },
+    { title: 'Input, per 1M tokens', dataIndex: 'input', align: 'right', render: price },
+    { title: 'Output, per 1M tokens', dataIndex: 'output', align: 'right', render: price },
   ];
-  return <SectionCard title={`${models.length} governed models`}>
-    <ResponsiveTable dataSource={models} columns={cols} rowKey="id" /></SectionCard>;
+  return <SectionCard><ResponsiveTable dataSource={models} columns={cols} rowKey="id"
+    emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No models" />} /></SectionCard>;
 };
 
 const McpTable = ({ servers }) => {
   const cols = [
-    { title: 'Server', dataIndex: 'name', render: (v, r) => (
-        <Flex vertical gap={2}><Text strong>{v}</Text>
-          <Text style={{ fontSize: 12, color: DP.textMuted }}>{r.description}</Text></Flex>) },
-    { title: 'Auth', dataIndex: 'auth_type', render: v => v ? <Tag>{v}</Tag> : null },
+    { title: 'Name', dataIndex: 'name', render: (v, r) => (
+        <Flex vertical gap={2}><Text style={{ color: C.ink, fontWeight: 500 }}>{v}</Text>
+          {r.description && <Text style={{ fontSize: 13, color: C.muted }}>{r.description}</Text>}</Flex>) },
+    { title: 'Auth', dataIndex: 'auth_type', render: v => v ? <Tag bordered={false}>{v}</Tag> : null },
     { title: 'Gateway URL', dataIndex: 'url', render: v => (
-        <Text copyable={!!v} style={{ fontFamily: DP.fontMono, fontSize: 12, color: DP.textMuted }}>{v}</Text>) },
+        <Text copyable={!!v} style={{ fontFamily: C.mono, fontSize: 12, color: C.ink2 }}>{v}</Text>) },
     { title: 'Status', dataIndex: 'status', render: s => <StatusTag status={s === 'active' ? 'available' : s} /> },
   ];
-  return <SectionCard title={`${servers.length} MCP servers`}>
-    <ResponsiveTable dataSource={servers} columns={cols} rowKey="slug" /></SectionCard>;
+  return <SectionCard><ResponsiveTable dataSource={servers} columns={cols} rowKey="slug"
+    emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No MCP servers" />} /></SectionCard>;
 };
 
-const CatalogPage = ({ ws, me }) => {
+const CatalogPage = ({ ws }) => {
   const [tab, setTab] = useState('models');
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
+  const count = n => (catalog.data ? ` ${n}` : '');
   return (
     <Flex vertical gap={16}>
-      <PageHeader icon={<icons.AppstoreOutlined />} title="Catalog"
-        description={`The models and MCP servers you can use in ${ws.name}.`} />
-      <Segmented value={tab} onChange={setTab} size="large" style={{ alignSelf: 'flex-start' }}
-        options={[{ label: 'Models', value: 'models' }, { label: 'MCP servers', value: 'mcp' }]} />
+      <PageHeader title="Catalog" description={`What you can use in ${ws.name}.`} />
+      <Segmented value={tab} onChange={setTab} style={{ alignSelf: 'flex-start', marginTop: 8 }}
+        options={[{ label: `Models${count(catalog.data?.models.length)}`, value: 'models' },
+          { label: `MCP servers${count(catalog.data?.mcpServers.length)}`, value: 'mcp' }]} />
       <Loaded state={catalog}>{c => tab === 'models' ? <ModelsTable models={c.models} /> : <McpTable servers={c.mcpServers} />}</Loaded>
     </Flex>
   );
@@ -379,12 +258,37 @@ const CatalogPage = ({ ws, me }) => {
 
 /* ── App ────────────────────────────────────────────────────────────────── */
 const NAV = [
-  { key: 'start', label: 'Getting Started', icon: <icons.RocketOutlined /> },
-  { key: 'overview', label: 'Overview', icon: <icons.DashboardOutlined /> },
-  { key: 'keys', label: 'API Keys', icon: <icons.KeyOutlined /> },
+  { key: 'start', label: 'Getting started', icon: <icons.ArrowRightOutlined /> },
+  { key: 'overview', label: 'Overview', icon: <icons.BarChartOutlined /> },
+  { key: 'keys', label: 'API keys', icon: <icons.KeyOutlined /> },
   { key: 'catalog', label: 'Catalog', icon: <icons.AppstoreOutlined /> },
 ];
 const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
+
+/* The same frame as the loading screen in #root, while /api/me answers. */
+const PortalSkeleton = () => {
+  const desktop = Grid.useBreakpoint().lg ?? window.innerWidth >= DRAWER_BELOW;
+  const mobile = useIsMobile();
+  return (
+    <div aria-busy="true" aria-label="Loading" style={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: desktop ? '232px 1fr' : '1fr', alignContent: 'start' }}>
+      {desktop ? <Flex vertical gap={12} style={{ background: C.surface, borderRight: `1px solid ${C.line}`, padding: '22px 20px', minHeight: '100vh', boxSizing: 'border-box' }}>
+        <Mark /><Sk h={36} style={{ marginTop: 10 }} />{[70, 55, 62, 48].map((w, i) => <Sk key={i} w={`${w}%`} style={i ? null : { marginTop: 14 }} />)}
+      </Flex> : <Flex align="center" style={{ height: 56, padding: '0 16px 0 56px', background: C.surface, borderBottom: `1px solid ${C.line}` }}><Mark /></Flex>}
+      {/* Getting started, the first page after sign-in: title, line, then two numbered steps. */}
+      <div style={{ width: '100%', maxWidth: 1136, margin: '0 auto', padding: mobile ? '24px 16px' : '32px 28px', boxSizing: 'border-box' }}>
+        <Flex vertical style={{ maxWidth: 760 }}>
+          <Sk h={28} w={180} /><Sk h={14} w={240} style={{ maxWidth: '70%', marginTop: 12 }} />
+          {[[260, 14], [null, 190]].map(([w, h], i) => (
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: mobile ? 12 : 16, marginTop: i ? (mobile ? 24 : 28) : 36 }}>
+              <span style={{ width: 28, height: 28, borderRadius: '50%', boxSizing: 'border-box', border: `1px solid ${C.line}`, background: C.surface }} />
+              <Flex vertical gap={10} style={{ paddingTop: 6 }}><Sk h={16} w={160} /><Sk h={h} w={w || '100%'} style={w ? { maxWidth: '90%' } : null} /></Flex>
+            </div>
+          ))}
+        </Flex>
+      </div>
+    </div>
+  );
+};
 
 function App() {
   const { me, error, reload } = useMe('/api/me');
@@ -394,10 +298,10 @@ function App() {
 
   let body;
   if (error) body = <LoadError message={error} onRetry={reload} />;
-  else if (me === undefined) body = <Centered><Spin size="large" /></Centered>;
-  else if (!me) body = <LoginScreen portalName={document.title} title="Sign in to your workspace" loginHref="/auth/login" />;
+  else if (me === undefined) body = <PortalSkeleton />;
+  else if (!me) body = <LoginScreen portalName={document.title} loginHref="/auth/login" />;
   else if (!ws) body = <Centered><Result status="403" title="No workspace yet"
-    subTitle="Your sign-in is not mapped to any workspace. Ask your admin to add you to the right group." /></Centered>;
+    subTitle="Your sign-in is not mapped to a workspace. Ask your admin." /></Centered>;
   else {
     const Page = PAGES[active] || GetStartedPage;
     body = (
@@ -407,7 +311,7 @@ function App() {
       </Shell>
     );
   }
-  return <ConfigProvider theme={LIGHT_THEME}><AntApp>{body}</AntApp></ConfigProvider>;
+  return <AppRoot>{body}</AppRoot>;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
