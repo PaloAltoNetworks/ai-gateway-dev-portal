@@ -1,0 +1,404 @@
+// The admin console's saved setup, and everything generated from it: the developer portal's
+// environment variables and its deployment files. Pure apart from loadConfig/saveConfig, so it is
+// easy to test. The admin console (admin.js) is the only writer.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+export const IMAGE = 'ghcr.io/paloaltonetworks/ai-gateway-dev-portal:latest';
+export const RELEASES = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download';
+const NS = 'ai-developer-portal';
+
+export class ConfigError extends Error {}
+const fail = msg => { throw new ConfigError(msg); };
+
+export const defaultConfigPath = (env = process.env) => env.AIDP_CONFIG || path.join(os.homedir(), '.ai-developer-portal', 'config.json');
+
+export const emptyConfig = () => ({
+  version: 1,
+  scm: { clientId: '', clientSecret: '', tsgId: '' },
+  gateway: { url: '', portalName: 'AI Developer Portal' },
+  portal: { publicUrl: '', sessionSecret: '' },
+  sso: { issuer: '', clientId: '', clientSecret: '', groupsClaim: 'groups' },
+  access: { mode: 'everyone', workspaceGroups: {} },
+  directory: {},
+  endpoints: {},
+  steps: {},
+  setupDone: false,
+  deploy: { lastCheck: null },
+});
+
+// Missing file: an empty setup. Known sections are merged over the defaults, so an older file still loads.
+export function loadConfig(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return emptyConfig(); throw e; }
+  let saved;
+  try { saved = JSON.parse(text); } catch { fail(`The config file at ${file} is not valid JSON. Fix it or delete it, then start again.`); }
+  const cfg = emptyConfig();
+  for (const [k, v] of Object.entries(saved || {})) {
+    cfg[k] = v && typeof v === 'object' && !Array.isArray(v) && cfg[k] && typeof cfg[k] === 'object' ? { ...cfg[k], ...v } : v;
+  }
+  return cfg;
+}
+
+// The file holds secrets: the directory is 0700, the file 0600, and it is replaced in one rename so a
+// crash never leaves half a file. The folder must be one that only this user can change: another user
+// who can write there could plant the temp file or swap the config. The temp file has a random name
+// and is created with O_EXCL, so the write never lands in a file or symlink someone else put there.
+export function saveConfig(file, cfg) {
+  const dir = path.dirname(path.resolve(file));
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  checkPrivateDir(dir);
+  const tmp = path.join(dir, `.${path.basename(file)}.${crypto.randomBytes(8).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, 'wx', 0o600);
+  try { fs.writeFileSync(fd, JSON.stringify(cfg, null, 2) + '\n'); fs.fchmodSync(fd, 0o600); } catch (e) {
+    fs.closeSync(fd); fs.rmSync(tmp, { force: true }); throw e;
+  }
+  fs.closeSync(fd);
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
+// Owned by this user and not writable by others. The default folder is tightened to 0700 if it was
+// looser; a folder the admin chose is left alone and refused, since it may be shared on purpose.
+function checkPrivateDir(dir) {
+  if (typeof process.getuid !== 'function') return;
+  const st = fs.statSync(dir);
+  if (st.uid !== process.getuid()) fail(`The config folder ${dir} belongs to another user. Choose a folder in your home directory with --config.`);
+  if (st.mode & 0o022) {
+    if (dir === path.dirname(defaultConfigPath({}))) fs.chmodSync(dir, 0o700);
+    else fail(`Other users can write to the config folder ${dir}, so the console will not save secrets there. Run chmod 700 on it, or choose a folder only you can write to with --config.`);
+  }
+}
+
+/* ── Validation (used by admin.js on everything the admin types) ── */
+
+const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const isLocalHost = hostname => LOCAL.has(hostname);
+
+// Values end up in an env file (docker), single-quoted in a systemd EnvironmentFile and in a YAML
+// Secret. A single quote or a line break would break the systemd file, so neither is allowed anywhere.
+export const envSafe = v => typeof v === 'string' && !/['\r\n]/.test(v);
+export function text(v, label, { required = true, max = 2000 } = {}) {
+  const s = typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : v == null ? '' : fail(`${label} must be text.`);
+  if (!s && required) fail(`${label} is required.`);
+  if (!envSafe(s)) fail(`${label} cannot contain a single quote or a line break.`);
+  if (s.length > max) fail(`${label} is too long.`);
+  return s;
+}
+
+// https, or http for this machine only. Returns the URL without a trailing slash.
+export function httpsUrl(v, label, example) {
+  const s = text(v, label);
+  let u;
+  try { u = new URL(s); } catch { fail(`${label} is not a URL. Enter it in full, for example ${example}.`); }
+  if (u.username || u.password) fail(`${label} cannot contain a user name or password.`);
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && isLocalHost(u.hostname)))) {
+    fail(`${label} must start with https:// (http:// is allowed only for localhost), for example ${example}.`);
+  }
+  return s.replace(/\/+$/, '');
+}
+
+// An origin: scheme, host and optional port. No path, query or fragment; a trailing slash is dropped.
+export function origin(v, label, example) {
+  const s = httpsUrl(v, label, example);
+  const u = new URL(s);
+  if ((u.pathname !== '/' && u.pathname !== '') || u.search || u.hash || s.endsWith('?') || s.endsWith('#')) {
+    fail(`${label} must be the address alone, without a path, for example ${example}.`);
+  }
+  return u.origin;
+}
+
+export const isEmail = v => typeof v === 'string' && /^[^\s@'"<>,;]+@[^\s@'"<>,;]+\.[^\s@'"<>,;]+$/.test(v) && v.length <= 254;
+export const isGroupName = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 256 && !/['"\r\n]/.test(v);
+export const isUserId = v => typeof v === 'string' && /^[^\s'"]{1,200}$/.test(v);
+
+/* ── The developer portal's environment ── */
+
+const compact = o => JSON.stringify(o);
+// Ordered, as they appear in every generated file. secret: masked in previews, kept out of logs.
+export function configToEnv(cfg) {
+  const e = [], add = (name, value, secret = false) => e.push({ name, value: value == null ? '' : String(value), secret });
+  add('SCM_CLIENT_ID', cfg.scm.clientId);
+  add('SCM_CLIENT_SECRET', cfg.scm.clientSecret, true);
+  add('SCM_TSG_ID', cfg.scm.tsgId);
+  add('GATEWAY_URL', cfg.gateway.url);
+  add('PORTAL_NAME', cfg.gateway.portalName || 'AI Developer Portal');
+  add('PUBLIC_URL', cfg.portal.publicUrl);
+  add('SESSION_SECRET', cfg.portal.sessionSecret, true);
+  add('OIDC_ISSUER', cfg.sso.issuer);
+  add('OIDC_CLIENT_ID', cfg.sso.clientId);
+  add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
+  if (cfg.sso.groupsClaim && cfg.sso.groupsClaim !== 'groups') add('OIDC_GROUPS_CLAIM', cfg.sso.groupsClaim);
+  if (cfg.access.mode === 'groups') add('WORKSPACE_GROUPS', compact(cfg.access.workspaceGroups || {}));
+  if (Object.keys(cfg.directory || {}).length) add('USER_DIRECTORY', compact(cfg.directory));
+  const ep = cfg.endpoints || {};
+  if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);
+  if (ep.controlUrl) add('AIGW_API_BASE_URL', ep.controlUrl);
+  if (ep.workspaceUrl) add('WORKSPACE_API_URL', ep.workspaceUrl);
+  add('NODE_ENV', 'production');
+  return e;
+}
+
+// The same, as an env object for createApp(). Unset values are left out, as they would be in a real environment.
+export const envObject = cfg => Object.fromEntries(configToEnv(cfg).filter(v => v.value !== '').map(v => [v.name, v.value]));
+
+/* ── Deployment files ── */
+
+const yamlStr = v => JSON.stringify(String(v));   // JSON strings are valid YAML double-quoted scalars
+const hostOf = cfg => { try { return new URL(cfg.portal.publicUrl).hostname; } catch { return 'portal.example.com'; } };
+// An Ingress host must be a DNS name: Kubernetes rejects an IP address, and localhost means nothing in a cluster.
+const ingressHost = host => !(net.isIP(host.replace(/^\[|\]$/g, '')) || host === 'localhost');
+const int = (v, def, lo, hi, label) => {
+  const n = v == null || v === '' ? def : Number(v);
+  if (!Number.isInteger(n) || n < lo || n > hi) fail(`${label} must be a whole number from ${lo} to ${hi}.`);
+  return n;
+};
+
+function assertEnvSafe(env) {
+  for (const { name, value } of env) if (!envSafe(value)) fail(`${name} contains a single quote or a line break, which the generated files cannot hold. Change it in setup.`);
+}
+
+const header = lines => lines.map(l => `# ${l}`).join('\n') + '\n';
+
+function dockerEnv(env) {
+  // docker --env-file takes each value literally, quotes included, so nothing is quoted.
+  return header(['AI Developer Portal settings, generated by the admin console.', 'Keep this file private: it holds secrets.'])
+    + env.map(v => `${v.name}=${v.value}`).join('\n') + '\n';
+}
+
+function systemdEnv(env) {
+  // systemd's EnvironmentFile keeps single-quoted values as they are (no escapes, no expansion).
+  return header(['AI Developer Portal settings, generated by the admin console.', 'Keep this file private: it holds secrets. Install it with mode 600.'])
+    + env.map(v => `${v.name}='${v.value}'`).join('\n') + '\n';
+}
+
+function kubernetes(cfg, env, replicas) {
+  const host = hostOf(cfg), named = ingressHost(host);
+  return `${header(['AI Developer Portal on Kubernetes, generated by the admin console.', 'The Secret holds credentials: keep this file private and out of version control.'])}apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${NS}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+type: Opaque
+stringData:
+${env.map(v => `  ${v.name}: ${yamlStr(v.value)}`).join('\n')}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+  labels:
+    app: ${NS}
+spec:
+  replicas: ${replicas}
+  selector:
+    matchLabels:
+      app: ${NS}
+  template:
+    metadata:
+      labels:
+        app: ${NS}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: ${IMAGE}
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: ${NS}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+spec:
+  type: ClusterIP
+  selector:
+    app: ${NS}
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+---
+# An ingress controller handles this Ingress only if it names the controller's class, or if the cluster
+# has a default IngressClass. Run kubectl get ingressclass -o yaml. If no class has the annotation
+# ingressclass.kubernetes.io/is-default-class: "true", uncomment ingressClassName below and set it to
+# your controller's class (NAME in kubectl get ingressclass).${named ? `
+# The TLS certificate goes in the Secret ${NS}-tls (cert-manager can create it).` : `
+# The developer portal address (${host}) is not a DNS name, and an Ingress host must be one, so this
+# Ingress has no host and no TLS section. Change the address in setup to a DNS name to get both.`}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+spec:
+  # ingressClassName: nginx${named ? `
+  tls:
+    - hosts:
+        - ${host}
+      secretName: ${NS}-tls` : ''}
+  rules:
+    - ${named ? `host: ${host}
+      http` : 'http'}:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ${NS}
+                port:
+                  number: 80
+`;
+}
+
+const SERVICE = `[Unit]
+Description=AI Developer Portal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/ai-developer-portal/portal.env
+Environment=PORT=3000
+ExecStart=/usr/local/bin/ai-developer-portal
+DynamicUser=yes
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+`;
+
+function scale(min, max, cpu) {
+  const hpa = `${header(['Autoscaling for the AI Developer Portal, generated by the admin console.'])}apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ${NS}
+  minReplicas: ${min}
+  maxReplicas: ${max}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: ${cpu}
+`;
+  const pdb = `${header(['Keeps at least one portal replica running during node drains and upgrades.'])}apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ${NS}
+  namespace: ${NS}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: ${NS}
+`;
+  return { hpa, pdb };
+}
+
+// target: 'docker' | 'kubernetes' | 'linux' | 'scale'. Returns { files:[{name, content, secret}], commands:[{label, command}] }.
+export function deployFiles(cfg, target, opts = {}) {
+  const env = configToEnv(cfg);
+  if (target === 'docker') {
+    assertEnvSafe(env);
+    return {
+      files: [{ name: 'portal.env', content: dockerEnv(env), secret: true }],
+      commands: [{ label: 'Start the developer portal', command: `docker run -d --name ${NS} --restart unless-stopped -p 3000:3000 --env-file portal.env ${IMAGE}` }],
+    };
+  }
+  if (target === 'kubernetes') {
+    const replicas = int(opts.replicas, 2, 1, 50, 'Replicas');
+    return {
+      files: [{ name: 'portal.yaml', content: kubernetes(cfg, env, replicas), secret: true }],
+      commands: [
+        { label: 'Create the namespace, Secret, Deployment, Service and Ingress', command: 'kubectl apply -f portal.yaml' },
+        { label: 'Wait for the portal to start', command: `kubectl -n ${NS} rollout status deploy/${NS}` },
+      ],
+    };
+  }
+  if (target === 'linux') {
+    assertEnvSafe(env);
+    // Download next to the files, check it against SHA256SUMS, then install. install replaces the file
+    // (new inode), which also works while the old binary runs; writing over it in place fails with ETXTBSY.
+    const get = arch => `curl -fsSL -O ${RELEASES}/${NS}-linux-${arch} -O ${RELEASES}/SHA256SUMS && grep ' ${NS}-linux-${arch}$' SHA256SUMS | sha256sum -c - && sudo install -m 755 ${NS}-linux-${arch} /usr/local/bin/${NS}`;
+    return {
+      files: [
+        { name: 'portal.env', content: systemdEnv(env), secret: true },
+        { name: `${NS}.service`, content: SERVICE, secret: false },
+      ],
+      commands: [
+        { label: 'Download, verify and install the binary (x86-64 server)', command: get('x64') },
+        { label: 'Download, verify and install the binary (ARM64 server)', command: get('arm64') },
+        // install creates the file with mode 600, so the secrets are never readable by others, even briefly.
+        { label: 'Install the settings file, readable only by root', command: `sudo install -d -m 700 /etc/${NS} && sudo install -m 600 portal.env /etc/${NS}/portal.env` },
+        { label: 'Install and start the service', command: `sudo install -m 644 ${NS}.service /etc/systemd/system/${NS}.service && sudo systemctl daemon-reload && sudo systemctl enable --now ${NS}` },
+        { label: 'Check that it is running', command: `systemctl status ${NS}` },
+      ],
+    };
+  }
+  if (target === 'scale') {
+    const min = int(opts.min, 2, 1, 50, 'Minimum replicas');
+    const max = int(opts.max, 6, 1, 100, 'Maximum replicas');
+    const cpu = int(opts.cpu, 70, 10, 95, 'CPU target');
+    if (max < min) fail('Maximum replicas must be at least the minimum.');
+    const { hpa, pdb } = scale(min, max, cpu);
+    return {
+      files: [{ name: 'hpa.yaml', content: hpa, secret: false }, { name: 'pdb.yaml', content: pdb, secret: false }],
+      commands: [{ label: 'Apply the autoscaler and disruption budget', command: 'kubectl apply -f hpa.yaml -f pdb.yaml' }],
+    };
+  }
+  fail('Choose docker, kubernetes, linux or scale.');
+}

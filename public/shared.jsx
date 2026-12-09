@@ -1,5 +1,5 @@
 // Shared UI: theme, formatting, the API helper, building blocks and the page shell.
-// server.js inlines this file into each page. Keep it free of anything page-specific.
+// The servers inline this file into each page. Keep it free of anything page-specific.
 const { useState, useEffect, useCallback } = React;
 const {
   Alert, Avatar, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Empty, Flex, Grid,
@@ -57,9 +57,10 @@ const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(p => p[
 const copy = text => navigator.clipboard.writeText(text).then(() => message.success('Copied'));
 
 /* ── API ────────────────────────────────────────────────────────────────── */
-// The portal only reads, so the helper only GETs.
+// The portal only reads, so the helper only GETs. The developer portal's session is a cookie; the admin
+// console's pages set window.apiHeaders to send their session token instead (see console.jsx).
 const api = async path => {
-  const r = await fetch(path);
+  const r = await fetch(path, { headers: window.apiHeaders?.() || {} });
   if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
@@ -247,9 +248,24 @@ const WorkspaceSwitcher = ({ ws, workspaces, onChange }) => (
   </Dropdown>
 );
 
-/* The sidebar body, shared by the desktop Sider and the mobile Drawer. onClose shows a close button (drawer only). */
+/* The account row at the foot of the sidebar, with sign-out. Only for pages with a signed-in person. */
+const AccountMenu = ({ user }) => {
+  const a = avatarFor(user.name);
+  return (
+    <Dropdown trigger={['click']} menu={{ items: [{ key: 'out', icon: <icons.LogoutOutlined />, label: 'Sign out' }],
+      onClick: () => { window.location.href = '/auth/logout'; } }}>
+      <Flex align="center" gap={8} style={{ cursor: 'pointer', minWidth: 0 }}>
+        <Avatar style={{ background: a.bg, color: a.color, fontWeight: 700, flex: 'none' }}>{initials(user.name)}</Avatar>
+        <div style={{ minWidth: 0 }}><div style={{ fontSize: 12, fontWeight: 700 }}>{user.name}</div>
+          <div style={{ fontSize: 11, color: DP.textDim, overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.email}</div></div>
+      </Flex>
+    </Dropdown>
+  );
+};
+
+/* The sidebar body, shared by the desktop Sider and the mobile Drawer. onClose shows a close button (drawer only).
+   me.user is optional (no account row without it), and so is ws (no workspace switcher without it). */
 const SidebarContent = ({ me, ws, nav, badge, footer, onWorkspaceChange, active, onNavSelect, onClose }) => {
-  const a = avatarFor(me.user.name);
   const { portalName } = me.config;
   return (
       <Flex vertical style={{ height: '100%' }}>
@@ -260,22 +276,15 @@ const SidebarContent = ({ me, ws, nav, badge, footer, onWorkspaceChange, active,
           {onClose && <Button type="text" size="small" aria-label="Close navigation" onClick={onClose}
             icon={<icons.CloseOutlined />} style={{ color: DP.textMuted, flex: 'none' }} />}
         </Flex>
-        <div style={{ padding: '0 12px 12px' }}>
+        {ws && <div style={{ padding: '0 12px 12px' }}>
           <WorkspaceSwitcher ws={ws} workspaces={me.workspaces} onChange={onWorkspaceChange} />
-        </div>
+        </div>}
         <Menu mode="inline" selectedKeys={[active]} style={{ borderInlineEnd: 'none', flex: 1 }}
           items={nav.map(n => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => onNavSelect(key)} />
-        <Flex vertical gap={12} style={{ padding: 16, borderTop: `1px solid ${DP.border}` }}>
+        {(footer || me.user) && <Flex vertical gap={12} style={{ padding: 16, borderTop: `1px solid ${DP.border}` }}>
           {footer}
-          <Dropdown trigger={['click']} menu={{ items: [{ key: 'out', icon: <icons.LogoutOutlined />, label: 'Sign out' }],
-            onClick: () => { window.location.href = '/auth/logout'; } }}>
-            <Flex align="center" gap={8} style={{ cursor: 'pointer', minWidth: 0 }}>
-              <Avatar style={{ background: a.bg, color: a.color, fontWeight: 700, flex: 'none' }}>{initials(me.user.name)}</Avatar>
-              <div style={{ minWidth: 0 }}><div style={{ fontSize: 12, fontWeight: 700 }}>{me.user.name}</div>
-                <div style={{ fontSize: 11, color: DP.textDim, overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.email}</div></div>
-            </Flex>
-          </Dropdown>
-        </Flex>
+          {me.user && <AccountMenu user={me.user} />}
+        </Flex>}
       </Flex>
   );
 };

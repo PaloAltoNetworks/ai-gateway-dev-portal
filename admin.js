@@ -1,0 +1,510 @@
+// The admin console: runs on the admin's own machine (127.0.0.1 only) from `ai-developer-portal admin`.
+// It walks them through setup with live checks, saves the answers to a local config file, shows the
+// admin portal (every workspace, key and key holder, read-only), and generates the developer portal's
+// deployment files. The developer portal itself runs elsewhere, configured by those files.
+//
+// It holds secrets and listens on a laptop. The link printed in the terminal carries a one-time code;
+// the page trades it for a session token (POST /api/session) and sends that token in an Authorization
+// header on every API call. No cookie: browsers send cookies for 127.0.0.1 to every port on it, so any
+// other local program the admin's browser visits would receive one. Every request also needs a Host of
+// 127.0.0.1/localhost (against DNS rebinding), and writes need JSON from this origin.
+import http from 'node:http';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import { createApp } from './server.js';
+import { createGateway, gatewayConfigFromEnv, HttpError } from './gateway.js';
+import {
+  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError,
+  text, httpsUrl, origin, isEmail, isGroupName, isUserId,
+} from './config.js';
+import setupHtml from './public/setup.html' with { type: 'text' };
+import adminHtml from './public/admin.html' with { type: 'text' };
+import sharedJsx from './public/shared.jsx' with { type: 'text' };
+import consoleJsx from './public/console.jsx' with { type: 'text' };
+
+export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
+const withShared = html => html.replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
+const SETUP_PAGE = withShared(setupHtml), ADMIN_PAGE = withShared(adminHtml);
+const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title></head><body style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#072535">${body}</body></html>`;
+// The pages hold no data (they fetch it with the session token), but they run with the console's
+// authority, so scripts come only from this origin and the pinned CDN files (with SRI in the pages), and
+// fetch can reach only this origin.
+const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline' 'unsafe-eval'",   // Babel standalone runs the page as an inline script
+  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
+const LINK_USED = 'This link was already used, or it is from an earlier start of the console. Each link works once. Press Enter in the terminal where the console runs to print a new link, or stop the console with Ctrl+C and start it again.';
+
+const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People' };
+const REQUIRED_STEPS = ['scm', 'gateway', 'sso', 'access'];
+const BODY_LIMIT = 64 * 1024;
+const newSecret = () => crypto.randomBytes(32).toString('base64url');
+
+// A refusal with a sentence for the browser. Setup checks answer {ok:false, error, ...extra}.
+class Fail extends Error {
+  constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
+}
+const fail = (message, extra) => { throw new Fail(400, message, extra); };
+
+// Plain words for why a request never got an answer.
+function netReason(err, seconds) {
+  const code = String(err?.code || err?.cause?.code || '');
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return `no answer within ${seconds} seconds`;
+  if (/ConnectionRefused|ECONNREFUSED/i.test(code)) return 'the connection was refused';
+  if (/ENOTFOUND|EAI_AGAIN|DNS/i.test(code)) return 'the host name could not be found';
+  if (/CERT|SSL|TLS/i.test(code)) return `its TLS certificate was not accepted (${code})`;
+  if (/ECONNRESET|ConnectionClosed/i.test(code)) return 'the connection was closed';
+  return String(err?.message || 'unknown error').replace(/\.$/, '');
+}
+const timed = (url, opts, seconds) => fetch(url, { ...opts, signal: AbortSignal.timeout(seconds * 1000) });
+// The gateway client has no timeout of its own (the developer portal relies on the platform's); setup should not hang.
+const within = (promise, seconds) => Promise.race([promise, new Promise((_, reject) =>
+  setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), seconds * 1000).unref?.())]);
+const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
+const digest = s => crypto.createHash('sha256').update(String(s)).digest();
+// Compare digests, so neither the length nor the content of the code leaks through timing.
+const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && crypto.timingSafeEqual(digest(a), digest(b));
+
+// token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-developer-portal/bin/ai-developer-portal admin' } = {}) {
+  if (!configPath) throw new Error('configPath is required');
+  let launchCode = token || newSecret();
+  // Session tokens handed out for used codes, kept as digests. They last until the console stops.
+  const sessions = new Set();
+  let cfg = loadConfig(configPath);
+  let server;
+  const portOf = () => port || server.address()?.port;
+
+  // One gateway client for the saved service account, rebuilt only when what it depends on changes,
+  // so its token and caches survive unrelated saves.
+  let gw = null, gwKey = '';
+  const gatewayKey = c => JSON.stringify([c.scm, c.endpoints, c.directory]);
+  const gateway = () => {
+    if (!gw || gwKey !== gatewayKey(cfg)) { gw = createGateway(gatewayConfigFromEnv(envObject(cfg))); gwKey = gatewayKey(cfg); }
+    return gw;
+  };
+  const draft = () => structuredClone(cfg);
+  const save = next => { saveConfig(configPath, next); cfg = next; };
+  const now = () => new Date().toISOString();
+  const redirectUri = () => (cfg.portal.publicUrl ? `${cfg.portal.publicUrl}/auth/callback` : null);
+
+  /* ── Service account ── */
+  const scmError = err => {
+    if (err.authStatus === 401 || err.authStatus === 403) return 'Strata Cloud Manager did not accept this client ID and secret.';
+    if (err.authStatus === 400) return 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.';
+    if (err.authStatus) return `Strata Cloud Manager could not sign the service account in (HTTP ${err.authStatus}). Try again in a few minutes.`;
+    if (err instanceof HttpError) return 'The service account signed in, but Strata Cloud Manager would not list its workspaces. Check its roles, then check again.';
+    return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
+  };
+  const listWorkspaces = async (g = gateway()) => {
+    try { return (await within(g.allWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err)); }
+  };
+  const needScm = () => { if (!cfg.steps.scm) fail('Set up the service account first.'); };
+
+  async function setupScm(b) {
+    const clientId = text(b.clientId, 'Client ID');
+    // The client ID is <name>@<tsg>.iam.panserviceaccount.com, so the TSG ID can come from it.
+    const tsgId = text(b.tsgId, 'TSG ID', { required: false }) || clientId.match(/@(\d+)\./)?.[1] || '';
+    if (!tsgId) fail('TSG ID is required.');
+    if (!/^\d{1,20}$/.test(tsgId)) fail('The TSG ID is a number, for example 1234567890.');
+    const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.scm.clientSecret;
+    if (!clientSecret) fail('Client secret is required.');
+    const next = draft();
+    next.scm = { clientId, clientSecret, tsgId };
+    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(envObject(next))));
+    if (!workspaces.length) {
+      fail('The service account signed in, but it has no role on any AI Gateway workspace. Give it a role on the workspaces the portal should show, then check again.');
+    }
+    next.steps.scm = now();
+    save(next);
+    return { ok: true, workspaces };
+  }
+
+  /* ── Gateway ── */
+  async function setupGateway(b) {
+    const url = httpsUrl(b.url, 'Gateway URL', 'https://gateway.example.com/v1');
+    const portalName = text(b.portalName, 'Portal name', { required: false, max: 80 }) || 'AI Developer Portal';
+    let status = null, checked = false;
+    if (!b.skipCheck) {
+      // Any HTTP answer means the address is reachable; the gateway needs a key to say more.
+      try { const r = await timed(url, { redirect: 'manual' }, 5); status = r.status; checked = true; await r.body?.cancel(); } catch (err) {
+        fail(`Could not reach ${hostOf(url)} from this machine: ${netReason(err, 5)}.`, { canSkip: true });
+      }
+    }
+    const next = draft();
+    next.gateway = { url, portalName };
+    next.steps.gateway = now();
+    save(next);
+    return { ok: true, status, checked };
+  }
+
+  /* ── Sign-in (OIDC) ── */
+  async function discover(issuer) {
+    const at = `${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`;
+    let r;
+    try { r = await timed(at, {}, 10); } catch (err) { fail(`Could not reach your SSO provider at ${at}: ${netReason(err, 10)}.`); }
+    if (!r.ok) fail(`Your SSO provider answered HTTP ${r.status} at ${at}. Check the issuer URL.`);
+    const d = await r.json().catch(() => null);
+    if (!d || typeof d !== 'object') fail(`${at} did not return an OpenID configuration. Check the issuer URL.`);
+    if (!d.authorization_endpoint || !d.token_endpoint) fail(`The OpenID configuration at ${at} has no authorization_endpoint or token_endpoint.`);
+    return d;
+  }
+
+  async function setupSso(b) {
+    const publicUrl = origin(b.publicUrl, 'Developer portal address', 'https://portal.example.com');
+    const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
+    const clientId = text(b.clientId, 'Client ID');
+    const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.sso.clientSecret;
+    if (!clientSecret) fail('Client secret is required.');
+    const groupsClaim = text(b.groupsClaim, 'Groups claim', { required: false, max: 200 }) || 'groups';
+    if (/\s|"/.test(groupsClaim)) fail('Groups claim cannot contain spaces or quotes.');
+
+    const d = await discover(issuer);
+    if (String(d.issuer || '').replace(/\/+$/, '') !== issuer) {
+      fail(`Your SSO provider calls itself ${d.issuer || '(no issuer)'}, but you entered ${issuer}. Enter the issuer exactly as your SSO provider shows it.`);
+    }
+    // Probe the credentials with a client_credentials request: most IdPs refuse the grant for a web app,
+    // but they check the client first, so invalid_client means the ID or secret is wrong.
+    let credentials = 'unconfirmed';
+    const te = (() => { try { return new URL(d.token_endpoint); } catch { return null; } })();
+    if (te && (te.protocol === 'https:' || (te.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(te.hostname)))) {
+      let r, j = {};
+      try {
+        r = await timed(te, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString('base64'),
+          },
+          body: new URLSearchParams({ grant_type: 'client_credentials' }),
+        }, 10);
+        j = await r.json().catch(() => ({}));
+      } catch { r = null; }
+      if (j.error === 'invalid_client') fail('Your SSO provider did not accept this client ID and secret.');
+      if (r && (r.ok || ['unauthorized_client', 'invalid_scope'].includes(j.error))) credentials = 'accepted';
+    }
+    const next = draft();
+    next.portal = { ...next.portal, publicUrl, sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
+    next.sso = { issuer, clientId, clientSecret, groupsClaim };
+    next.steps.sso = now();
+    save(next);
+    return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials };
+  }
+
+  /* ── Workspace access ── */
+  async function setupAccess(b) {
+    if (b.mode !== 'everyone' && b.mode !== 'groups') fail('Choose who sees which workspace.');
+    const next = draft();
+    next.access = { ...next.access, mode: b.mode };
+    if (b.mode === 'groups') {
+      needScm();
+      const src = b.workspaceGroups;
+      if (!src || typeof src !== 'object' || Array.isArray(src)) fail('Add groups to at least one workspace.');
+      const byId = new Map((await listWorkspaces()).map(w => [w.id, w]));
+      const out = {};
+      for (const [id, groups] of Object.entries(src)) {
+        const w = byId.get(id);
+        if (!w) fail(`The service account cannot reach the workspace ${id}. Reload the list of workspaces and choose again.`);
+        if (!Array.isArray(groups)) fail(`The groups for ${w.name} must be a list.`);
+        const clean = [...new Set(groups.map(g => (typeof g === 'string' ? g.trim() : g)))];
+        if (!clean.every(isGroupName)) fail(`A group name for ${w.name} is empty or contains a quote or a line break.`);
+        if (clean.length) out[id] = clean;
+      }
+      if (!Object.keys(out).length) fail('Add at least one group to at least one workspace. Developers do not see workspaces that have no groups.');
+      next.access.workspaceGroups = out;
+    }
+    next.steps.access = now();
+    save(next);
+    return { ok: true };
+  }
+
+  /* ── People: the email -> SCM user ID directory ── */
+  async function people() {
+    needScm();
+    const workspaces = await listWorkspaces();
+    const g = gateway();
+    // One workspace the service account cannot read must not hide the others.
+    const settled = await Promise.allSettled(workspaces.map(w => within(g.listKeys(w, 'all'), 20)));
+    const byUser = new Map(), skipped = [];
+    settled.forEach((r, i) => {
+      if (r.status === 'rejected') return skipped.push(workspaces[i].name);
+      for (const k of r.value) {
+        if (k.type !== 'user' || !k.user_id) continue;
+        const e = byUser.get(k.user_id) || byUser.set(k.user_id, { userId: k.user_id, keys: 0, workspaces: new Set() }).get(k.user_id);
+        e.keys++; e.workspaces.add(workspaces[i].name);
+      }
+    });
+    const emailOf = new Map(Object.entries(cfg.directory).map(([email, id]) => [id, email]));
+    const out = [...byUser.values()].map(e => ({ userId: e.userId, email: emailOf.get(e.userId) || null, keys: e.keys, workspaces: [...e.workspaces] }));
+    for (const [email, id] of Object.entries(cfg.directory)) if (!byUser.has(id)) out.push({ userId: id, email, keys: 0, workspaces: [] });
+    return { people: out, skipped };
+  }
+
+  function setupPeople(b) {
+    const src = b.directory ?? {};
+    if (typeof src !== 'object' || Array.isArray(src)) fail('The list of people must map email addresses to SCM user IDs.');
+    if (Object.keys(src).length > 2000) fail('The list can hold up to 2000 people. Remove people who no longer need the portal, then save again.');
+    const out = {};
+    for (const [rawEmail, rawId] of Object.entries(src)) {
+      const email = String(rawEmail).trim().toLowerCase();
+      if (!isEmail(email)) fail(`${email.slice(0, 100) || 'An empty entry'} is not an email address.`);
+      const id = typeof rawId === 'string' ? rawId.trim() : '';
+      if (!isUserId(id)) fail(`The SCM user ID for ${email} is empty or contains spaces or quotes.`);
+      out[email] = id;
+    }
+    const next = draft();
+    next.directory = out;
+    next.steps.people = now();
+    save(next);
+    return { ok: true, directory: out };
+  }
+
+  function finishSetup() {
+    const missing = REQUIRED_STEPS.filter(s => !cfg.steps[s]);
+    if (missing.length) fail(`Finish these steps first: ${missing.map(s => STEP_NAMES[s]).join(', ')}.`, { missing });
+    save({ ...draft(), setupDone: true });
+    return { ok: true };
+  }
+
+  const setupState = () => ({
+    setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath,
+    values: {
+      scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
+      gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
+      portal: { publicUrl: cfg.portal.publicUrl },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, groupsClaim: cfg.sso.groupsClaim },
+      access: { mode: cfg.access.mode, workspaceGroups: cfg.access.workspaceGroups },
+      directory: cfg.directory,
+    },
+    steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
+  });
+
+  /* ── Admin portal (read-only, every workspace the service account reaches) ── */
+  async function adminApi(p) {
+    if (p === '/api/admin/me') {
+      // Deploy, Scale and Settings work from the saved setup alone, so an unreachable Strata Cloud Manager
+      // empties the workspace list (with the reason) instead of failing the whole admin portal.
+      let workspaces = [], workspacesError = null;
+      try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
+      return {
+        workspaces, workspacesError, publicUrl: cfg.portal.publicUrl, deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+        config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
+      };
+    }
+    // Same 20 s limit as setup, so a dropped VPN shows an error with Try again instead of a skeleton.
+    const scm = async promise => {
+      try { return await within(promise, 20); } catch (err) {
+        if (err instanceof HttpError && !err.authStatus) throw err;
+        throw new Fail(502, scmError(err));
+      }
+    };
+    const g = gateway();
+    const workspaces = (await scm(g.allWorkspaces())).map(w => ({ id: w.id, name: w.name }));
+    let m = p.match(/^\/api\/admin\/w\/([^/]+)\/(overview|keys|members)$/);
+    try { m = m && [decodeURIComponent(m[1]), m[2]]; } catch { m = null; }
+    const ws = m && workspaces.find(w => w.id === m[0]);
+    if (!ws) throw new Fail(404, 'Not found');
+    if (m[1] === 'overview') return scm(g.cached(`overview:${ws.id}:*`, 30_000, () => g.overview(ws, null, true)));
+    if (m[1] === 'keys') return scm(g.listKeys(ws, 'all'));
+    return scm(g.members(ws));
+  }
+
+  /* ── Deploy ── */
+  function deployInfo(q) {
+    const target = q.get('target') || 'docker';
+    const out = deployFiles(cfg, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
+    return { env: configToEnv(cfg), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
+  }
+
+  async function checkUp(base) {
+    const name = 'Portal is up';
+    try {
+      const r = await timed(`${base}/healthz`, { redirect: 'manual' }, 10);
+      const j = await r.json().catch(() => null);
+      if (r.status === 200 && j?.app === 'developer-portal') return { name, ok: true, detail: `The developer portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+      if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the developer portal you deployed.` };
+      if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the developer portal and that it started. Its logs say why it did not.` };
+      return { name, ok: false, detail: `Something answered at ${base}/healthz, but it is not the developer portal.` };
+    } catch (err) {
+      return { name, ok: false, detail: `Could not reach ${hostOf(base)} from this machine: ${netReason(err, 10)}.` };
+    }
+  }
+
+  async function checkSignIn(base) {
+    const name = 'Sign-in is wired';
+    let d;
+    try { d = await discover(cfg.sso.issuer); } catch (err) {
+      return { name, ok: false, detail: `Sign-in could not be checked. ${err instanceof Fail ? err.message : 'Your SSO provider could not be reached.'}` };
+    }
+    let r;
+    try { r = await timed(`${base}/auth/login`, { redirect: 'manual' }, 10); } catch (err) {
+      return { name, ok: false, detail: `Could not reach ${base}/auth/login: ${netReason(err, 10)}.` };
+    }
+    await r.body?.cancel();
+    if (r.status !== 302) return { name, ok: false, detail: `${base}/auth/login answered HTTP ${r.status} instead of sending you to your SSO provider. The portal's logs say why.` };
+    let to;
+    try { to = new URL(r.headers.get('location') || '', base); } catch { return { name, ok: false, detail: `${base}/auth/login sent an address that is not a URL.` }; }
+    const want = new URL(d.authorization_endpoint);
+    if (to.origin + to.pathname !== want.origin + want.pathname) {
+      if (to.origin === base) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
+      return { name, ok: false, detail: `The portal sends people to ${to.origin + to.pathname}, but your SSO provider signs people in at ${want.origin + want.pathname}. Check OIDC_ISSUER.` };
+    }
+    const cid = to.searchParams.get('client_id'), ru = to.searchParams.get('redirect_uri');
+    if (cid !== cfg.sso.clientId) return { name, ok: false, detail: `The portal uses the SSO client ID ${cid}, but setup saved ${cfg.sso.clientId}. Set OIDC_CLIENT_ID to ${cfg.sso.clientId}.` };
+    if (ru !== `${base}/auth/callback`) return { name, ok: false, detail: `The portal asks your SSO provider to send people back to ${ru}, but it runs at ${base}. Set PUBLIC_URL to ${base}.` };
+    return { name, ok: true, detail: `Signing in goes to your SSO provider with client ID ${cid} and comes back to ${ru}.` };
+  }
+
+  function checkPublicUrl(base) {
+    const name = 'PUBLIC_URL matches';
+    if (base === cfg.portal.publicUrl) return { name, ok: true, detail: `${base} is the address saved in setup.` };
+    return { name, ok: false, detail: `You checked ${base}, but setup saved ${cfg.portal.publicUrl} as the developer portal address. Sign-in will fail at ${base} until PUBLIC_URL and the redirect URI in your SSO app both use this address. Change the address in setup, then deploy the new files.` };
+  }
+
+  async function deployCheck(b) {
+    const raw = text(b.url, 'Portal address');
+    let u;
+    try { u = new URL(raw); } catch { fail('Enter the portal address in full, for example https://portal.example.com.'); }
+    if (!['http:', 'https:'].includes(u.protocol)) fail('The portal address must start with https:// or http://.');
+    if (u.pathname.replace(/\/+$/, '') || u.search || u.hash) fail('Enter the portal address without a path, for example https://portal.example.com.');
+    const base = u.origin;
+    const checks = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
+    const ok = checks.every(c => c.ok);
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now() } } });
+    return { ok, checks };
+  }
+
+  /* ── The developer portal on this machine, to try before deploying ── */
+  // It is built once from the setup as it was at Start; stale tells the page that a later save changed it.
+  let local = null;
+  const localKey = () => JSON.stringify(envObject(cfg));
+  const localState = () => (local ? { running: true, url: local.url, redirectUri: `${local.url}/auth/callback`, stale: local.key !== localKey() }
+    : { running: false, url: null, redirectUri: null, stale: false });
+  // Browsers try ::1 first for localhost, so a port another program holds on ::1 would send them there.
+  const freeOnIpv6 = p => new Promise(resolve => {
+    const probe = net.createServer();
+    probe.once('error', err => resolve(err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT'));   // no IPv6 loopback: nothing can hold it
+    probe.listen(p, '::1', () => probe.close(() => resolve(true)));
+  });
+  async function startLocal() {
+    if (local) return localState();
+    for (let p = 3000; p <= 3010; p++) {
+      if (!(await freeOnIpv6(p))) continue;
+      const url = `http://localhost:${p}`;
+      let app;
+      // A throwaway session secret: the preview's cookie is not Secure and reaches every localhost port, so it
+      // must not be a session the deployed portal (which uses the saved secret) would accept.
+      try { app = createApp({ ...envObject(cfg), SESSION_SECRET: crypto.randomBytes(48).toString('base64url'), PUBLIC_URL: url, PORT: String(p), NODE_ENV: 'development' }); } catch (err) {
+        fail(`The developer portal could not start with the saved setup: ${String(err.message).replace(/\.$/, '')}.`);
+      }
+      const listening = await new Promise(resolve => { app.once('error', () => resolve(false)); app.listen(p, '127.0.0.1', () => resolve(true)); });
+      if (listening) { local = { server: app, url, key: localKey() }; return localState(); }
+    }
+    fail('Ports 3000 to 3010 are all in use on this machine. Stop a program that uses one of them, then try again.');
+  }
+  function stopLocal() {
+    if (local) { local.server.close(); local.server.closeAllConnections?.(); local = null; }
+    return localState();
+  }
+
+  /* ── HTTP ── */
+  const json = (res, status, data) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
+  const html = (res, status, body) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': CSP }); res.end(body); };
+  const bearer = req => String(req.headers.authorization || '').match(/^Bearer ([\w-]{20,200})$/)?.[1];
+  const readBody = req => new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length']) > BODY_LIMIT) return reject(new Fail(413, 'The request is too large.'));
+    const chunks = []; let size = 0, over = false;
+    req.on('data', c => {
+      if (over) return;
+      size += c.length;
+      if (size > BODY_LIMIT) { over = true; reject(new Fail(413, 'The request is too large.')); } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+
+  async function handle(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    // DNS rebinding: a page on another site whose name now points at 127.0.0.1 still sends its own Host.
+    const host = String(req.headers.host || '').toLowerCase(), p0 = portOf();
+    if (host !== `127.0.0.1:${p0}` && host !== `localhost:${p0}`) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('The admin console answers only on 127.0.0.1 and localhost. Open the link printed in the terminal.');
+    }
+    const url = new URL(req.url, `http://${host}`);
+    const p = url.pathname, route = `${req.method} ${p}`;
+    if (p === '/healthz') return json(res, 200, { ok: true, app: 'admin-console' });
+
+    // The pages are the same for everyone and hold no data. The page reads the one-time code from ?k=,
+    // drops it from the address bar and trades it at /api/session.
+    if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
+    if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
+    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#49004B">Go to the admin console</a></p>'));
+
+    const authed = sessions.has(digest(bearer(req) ?? '').toString('base64'));
+    if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.' });
+
+    let body = {};
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (type !== 'application/json') throw new Fail(415, 'Send the request as JSON.');
+      const from = req.headers.origin;
+      if (from !== undefined && from !== `http://${host}`) throw new Fail(403, 'This request came from another site, so the admin console refused it.');
+      const raw = await readBody(req);
+      try { body = raw ? JSON.parse(raw) : {}; } catch { throw new Fail(400, 'The request body is not valid JSON.'); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'The request body must be a JSON object.');
+    }
+
+    // The launch code works once, so a copy that leaks (browser history, a process list) is useless after the
+    // admin's browser used it. A tab that already has a session keeps it.
+    if (route === 'POST /api/session') {
+      if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED });
+      launchCode = null;
+      const session = newSecret();
+      sessions.add(digest(session).toString('base64'));
+      return json(res, 200, { ok: true, session });
+    }
+
+    const setup = {
+      'GET /api/setup': () => setupState(),
+      'POST /api/setup/scm': () => setupScm(body),
+      'POST /api/setup/gateway': () => setupGateway(body),
+      'POST /api/setup/sso': () => setupSso(body),
+      'GET /api/setup/workspaces': async () => { needScm(); return { workspaces: await listWorkspaces() }; },
+      'POST /api/setup/access': () => setupAccess(body),
+      'GET /api/setup/people': () => people(),
+      'POST /api/setup/people': () => setupPeople(body),
+      'POST /api/setup/done': () => finishSetup(),
+    }[route];
+    if (setup) return json(res, 200, await setup());
+
+    const afterSetup = {
+      'GET /api/deploy': () => deployInfo(url.searchParams),
+      'POST /api/deploy/check': () => deployCheck(body),
+      'GET /api/deploy/local': () => localState(),
+      'POST /api/deploy/local': () => {
+        if (body.action === 'start') return startLocal();
+        if (body.action === 'stop') return stopLocal();
+        fail('Choose start or stop.');
+      },
+    }[route] || (req.method === 'GET' && p.startsWith('/api/admin/') && (() => adminApi(p)));
+    if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found' });
+    if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first' });
+    return json(res, 200, await afterSetup());
+  }
+
+  server = http.createServer((req, res) => handle(req, res).catch(err => {
+    const known = err instanceof Fail || err instanceof ConfigError || err instanceof HttpError;
+    if (!known) console.error(err);
+    if (res.headersSent) return res.end();
+    const status = err instanceof ConfigError ? 400 : known ? err.status : 500;
+    json(res, status, { ok: false, error: known ? err.message : 'Something went wrong in the admin console. The terminal shows the details.', ...(err.extra || {}) });
+  }));
+  server.on('close', stopLocal);
+  server.stopLocal = stopLocal;
+  // A fresh one-time code for a new launch link; an unused older code stops working.
+  server.newLaunchCode = () => (launchCode = newSecret());
+  return server;
+}

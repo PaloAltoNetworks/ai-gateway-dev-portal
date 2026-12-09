@@ -1,8 +1,8 @@
 FROM oven/bun:1.4-alpine AS build
 WORKDIR /src
-COPY package.json server.js ./
+COPY package.json main.js server.js gateway.js config.js admin.js ./
 COPY public ./public
-RUN bun build server.js --compile --minify --outfile /portal
+RUN bun build main.js --compile --minify --outfile /portal
 
 FROM alpine:3.22
 # The compiled Bun runtime links against these on musl.
@@ -17,4 +17,5 @@ USER 10001:10001
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
+# No arguments: the developer portal (the admin console runs on the admin's own machine).
 CMD ["portal"]

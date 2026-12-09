@@ -1,6 +1,6 @@
 name: GitHub Pages
 
-# Publishes the static site in docs/ (landing page and documentation).
+# Publishes the static site in docs/ (landing page, documentation and install.sh).
 # Pull requests only run the link check; pushes to main also deploy.
 on:
   push:
@@ -33,6 +33,8 @@ jobs:
           node-version: 22
       - name: Check pages and links
         run: node .github/scripts/check-pages.mjs
+      - name: Check installer syntax
+        run: sh -n docs/install.sh
 
   # Upload and deploy are separate jobs, as in GitHub's Pages template: deploying in the same job as the
   # upload raced the artifact listing and failed with "No artifacts named github-pages were found".

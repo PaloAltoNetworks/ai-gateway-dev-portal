@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Setup · AI Developer Portal</title>
-<meta name="description" content="Set up the AI Developer Portal: service account, SSO, configuration and deployment.">
+<meta name="description" content="Each step of the admin console's setup wizard: service account, gateway, SSO sign-in, workspace access and people, with the checks it runs and how to fix errors.">
+<meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
 <script src="site.js" defer></script>
@@ -16,63 +17,268 @@
   <div class="topbar-inner">
     <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
     <nav class="topnav" aria-label="Main">
+      <a href="install.html">Install</a>
       <a href="setup.html" aria-current="page">Setup</a>
+      <a href="deploy.html">Deploy</a>
+      <a href="scale.html">Scale</a>
       <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
     </nav>
   </div>
 </header>
 
-<main class="doc">
-  <h1>Setup</h1>
-  <p class="lead">Developers use the portal at <code>/</code>. Admins use <code>/admin</code>. Both are read-only for now.</p>
+<div class="docs">
+  <aside>
+    <nav class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <ol>
+        <li><a href="#before">Before you start</a></li>
+        <li><a href="#service-account">Service account</a></li>
+        <li><a href="#gateway">Gateway</a></li>
+        <li><a href="#sso">Sign-in</a></li>
+        <li><a href="#access">Workspace access</a></li>
+        <li><a href="#people">People</a></li>
+        <li><a href="#finish">Finish</a></li>
+      </ol>
+    </nav>
+  </aside>
 
-  <h2 id="service-account">1. Create a service account</h2>
-  <p>In Strata Cloud Manager, go to <strong>System Settings &gt; Identity &amp; Access &gt; Add Identity</strong> and choose <strong>Service Account</strong>. Copy the client ID and secret. The TSG ID is in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</p>
-  <p>Give it a role on <strong>each workspace</strong> the portal should serve. A workspace it has no role on is invisible to the portal. <code>superuser</code> on the workspace works; a narrower role has not been tested.</p>
-  <div class="codeblock"><div class="codeblock-hd"><span>Check it</span><button class="copy-btn" type="button">Copy</button></div>
+  <main class="article">
+    <h1>Setup</h1>
+    <p class="lead">The admin console opens a setup wizard the first time it runs. This page explains each step: what it is for, what to prepare, what the console checks and how to fix the errors it reports.</p>
+    <p>Each step runs a live check when you click <strong>Check and continue</strong> (or <strong>Save and continue</strong>). The console saves the step only when the check passes. If you have not installed the console yet, start with <a href="install.html#run">Install</a>.</p>
+
+    <h2 id="before">Before you start</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>You need</th><th>Used in</th></tr></thead>
+      <tbody>
+        <tr><td>A Strata Cloud Manager service account: client ID, client secret and TSG ID, with a role on each AI Gateway workspace the portal should show</td><td><a href="#service-account">Service account</a></td></tr>
+        <tr><td>The gateway URL developers send requests to</td><td><a href="#gateway">Gateway</a></td></tr>
+        <tr><td>The HTTPS address the developer portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
+        <tr><td>Permission to create an OpenID Connect web app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
+        <tr><td>The identity provider group names that should see each workspace, if you limit access by group</td><td><a href="#access">Workspace access</a></td></tr>
+      </tbody>
+    </table></div>
+    <p>Setup takes about 15 minutes. You can stop at any step: finished steps stay saved in <code>~/.ai-developer-portal/config.json</code>, and the wizard picks up where you left off.</p>
+
+    <!-- ── Service account ── -->
+    <h2 id="service-account">Service account</h2>
+    <p>The developer portal reads AI Gateway through one Strata Cloud Manager (SCM) service account. It requests a token for the account, keeps it in memory and renews it before it expires (tokens last 15 minutes). Browsers never see the token. Every call the portal makes with it is a GET.</p>
+
+    <h3>Prepare</h3>
+    <ol>
+      <li>In Strata Cloud Manager, go to <strong>System Settings &gt; Identity &amp; Access &gt; Add Identity</strong> and choose <strong>Service Account</strong>.</li>
+      <li>Copy the client ID and the client secret.</li>
+      <li>Find the TSG ID. It is part of the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</li>
+      <li>Give the service account a role on <strong>each workspace</strong> the portal should show. Roles apply per workspace: a role on one workspace gives no access to another, and a workspace the account has no role on is invisible to the portal. <code>superuser</code> on the workspace works; narrower roles have not been tested.</li>
+    </ol>
+
+    <h3>In the console</h3>
+    <p>Enter <strong>Client ID</strong>, <strong>Client secret</strong> and <strong>TSG ID</strong>, then click <strong>Check and continue</strong>. When you come back to edit this step, leave <strong>Client secret</strong> empty to keep the saved secret.</p>
+
+    <h3>What the console checks</h3>
+    <ol>
+      <li>Requests a token from <code>https://auth.apps.paloaltonetworks.com/oauth2/access_token</code> with your client ID and secret, scoped to <code>tsg_id:&lt;TSG ID&gt;</code>.</li>
+      <li>Lists AI Gateway workspaces from the SCM Workspace Service with that token.</li>
+    </ol>
+    <p>When both work, the console saves the step and lists the workspaces the account can reach. Check that every workspace you expect is there.</p>
+    <p>To test the account from a terminal yourself:</p>
+    <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
 <pre><code>curl -s -u "$SCM_CLIENT_ID:$SCM_CLIENT_SECRET" \
   -d "grant_type=client_credentials&amp;scope=tsg_id:$SCM_TSG_ID" \
   https://auth.apps.paloaltonetworks.com/oauth2/access_token</code></pre></div>
 
-  <h2 id="sso">2. Create an SSO app</h2>
-  <p>In your IdP, create an OIDC app (authorization code flow) with the redirect URI <code>&lt;PUBLIC_URL&gt;/auth/callback</code>. The ID token must carry the user's email and their groups (claim <code>groups</code>, or set <code>OIDC_GROUPS_CLAIM</code>).</p>
+    <h3>Errors</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>The console says</th><th>Fix</th></tr></thead>
+      <tbody>
+        <tr><td>"Strata Cloud Manager did not accept this client ID and secret."</td><td>Copy both values again from SCM. Check for spaces at the start or end. If the secret was reset, use the new one.</td></tr>
+        <tr><td>"Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to."</td><td>Use the TSG ID from the client ID, the digits between <code>@</code> and <code>.iam.panserviceaccount.com</code>.</td></tr>
+        <tr><td>"Could not reach Strata Cloud Manager: &lt;reason&gt;."</td><td>Your machine cannot reach <code>auth.apps.paloaltonetworks.com</code> or <code>api.sase.paloaltonetworks.com</code>. Check your network, VPN or proxy and try again.</td></tr>
+        <tr><td>"The TSG ID is a number, for example 1234567890."</td><td>Enter the digits only, with no spaces or other characters.</td></tr>
+        <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. Check its roles, then check again."</td><td>The token works, but the Workspace Service refused the list. Check the account's roles in SCM.</td></tr>
+        <tr><td>"Strata Cloud Manager could not sign the service account in (HTTP &lt;status&gt;). Try again in a few minutes."</td><td>SCM answered with an unexpected error. Wait and click <strong>Check and continue</strong> again.</td></tr>
+        <tr><td>"The service account signed in, but it has no role on any AI Gateway workspace. Give it a role on the workspaces the portal should show, then check again."</td><td>The credentials work, but the account has no workspace role. Add a role on each workspace in SCM, then click <strong>Check and continue</strong> again.</td></tr>
+      </tbody>
+    </table></div>
+    <p>This step writes <code>SCM_CLIENT_ID</code>, <code>SCM_CLIENT_SECRET</code> and <code>SCM_TSG_ID</code>.</p>
 
-  <h2 id="configure">3. Configure</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Variable</th><th>Value</th></tr></thead>
-    <tbody>
-      <tr><td><code>SCM_CLIENT_ID</code>, <code>SCM_CLIENT_SECRET</code>, <code>SCM_TSG_ID</code></td><td>From step 1</td></tr>
-      <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>From step 2</td></tr>
-      <tr><td><code>PUBLIC_URL</code></td><td>The portal's HTTPS address</td></tr>
-      <tr><td><code>GATEWAY_URL</code></td><td>The gateway URL developers call</td></tr>
-      <tr><td><code>SESSION_SECRET</code></td><td>32+ characters: <code>openssl rand -base64 48</code></td></tr>
-      <tr><td><code>WORKSPACE_GROUPS</code></td><td>Which IdP groups see which workspace: <code>{"Data Platform":["data-team"],"Sandbox":["*"]}</code>. Unset: everyone sees every workspace</td></tr>
-      <tr><td><code>ADMIN_GROUPS</code></td><td>IdP groups that may open <code>/admin</code>, comma-separated. Unset: nobody</td></tr>
-      <tr><td><code>USER_DIRECTORY</code></td><td>Optional. <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>, see <a href="#keys">Keys</a></td></tr>
-    </tbody>
-  </table></div>
+    <!-- ── Gateway ── -->
+    <h2 id="gateway">Gateway</h2>
+    <p>The gateway URL is the address developers send model requests to. The developer portal shows it in its code samples so developers can copy a working request. The portal displays this URL; it never calls it.</p>
+    <p>The portal name appears in the developer portal's header, sign-in page and browser tab. The default is <strong>AI Developer Portal</strong>.</p>
 
-  <h2 id="run">4. Run</h2>
-  <div class="codeblock"><div class="codeblock-hd"><span>Shell</span><button class="copy-btn" type="button">Copy</button></div>
-<pre><code>docker build -t ai-developer-portal .
-docker run -p 3000:3000 --env-file .env ai-developer-portal</code></pre></div>
-  <p>Put it behind HTTPS at <code>PUBLIC_URL</code>. Health check: <code>GET /healthz</code>. Replicas need the same <code>SESSION_SECRET</code>.</p>
+    <h3>Prepare</h3>
+    <p>Find the gateway URL your applications use, for example <code>https://gateway.example.com/v1</code>. It must start with <code>https://</code>. The console accepts <code>http://</code> only for <code>localhost</code>.</p>
 
-  <h2 id="keys">Keys</h2>
-  <p>A person sees their own keys once the portal knows their SCM user ID. It looks for their email in the workspace's AI Gateway members, then in <code>USER_DIRECTORY</code>. In <code>/admin</code>, <strong>Members</strong> lists anyone holding a key the portal can't match, with the ID to add. Create keys in Strata Cloud Manager for now.</p>
+    <h3>What the console checks</h3>
+    <p>The console sends one request to the URL from your machine and waits up to 5 seconds. Any HTTP response counts as reachable, including 401 or 404, because the check only confirms that something answers at that address.</p>
 
-  <h2 id="troubleshooting">Troubleshooting</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>You see</th><th>Fix</th></tr></thead>
-    <tbody>
-      <tr><td>Container exits at start</td><td><code>docker logs</code> names the missing variable</td></tr>
-      <tr><td>"The management plane is unavailable"</td><td>Wrong client ID or secret, or no role on that workspace. The log has the failing call</td></tr>
-      <tr><td>"No workspace yet"</td><td>The person's groups match nothing in <code>WORKSPACE_GROUPS</code>, or the ID token has no groups</td></tr>
-      <tr><td>"You are not a portal admin"</td><td>Not in <code>ADMIN_GROUPS</code>. Groups update at next sign-in</td></tr>
-      <tr><td>"We can't show your keys in this workspace yet"</td><td>Add the person to <code>USER_DIRECTORY</code> and restart</td></tr>
-      <tr><td>"Login expired"</td><td><code>PUBLIC_URL</code> doesn't match the address in the browser</td></tr>
-    </tbody>
-  </table></div>
-</main>
+    <h3>Errors</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>The console says</th><th>Fix</th></tr></thead>
+      <tbody>
+        <tr><td>"Could not reach &lt;host&gt; from this machine: &lt;reason&gt;."</td><td>Check the URL for typos. If the gateway is on a private network or VPN that your machine is not on, click <strong>Save without checking</strong>. The portal only displays the URL, so it works as long as developers can reach the gateway.</td></tr>
+        <tr><td>"Gateway URL must start with https:// (http:// is allowed only for localhost), ..."</td><td>Use <code>https://</code>. Plain <code>http://</code> is allowed only for <code>localhost</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>This step writes <code>GATEWAY_URL</code> and <code>PORTAL_NAME</code>.</p>
+
+    <!-- ── Sign-in ── -->
+    <h2 id="sso">Sign-in</h2>
+    <p>Developers sign in to the developer portal with your identity provider through OpenID Connect (OIDC), using the authorization code flow with PKCE. The email address in the ID token decides whose API keys and usage a person sees. The groups in the ID token decide which workspaces they see. A session lasts 8 hours and lives in a signed cookie.</p>
+
+    <h3>Developer portal address</h3>
+    <p>The wizard asks for this first, because your identity provider needs the redirect URI built from it. Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>:</p>
+    <ul>
+      <li>Scheme and host only, with an optional port. No path, query or <code>#</code> part. A trailing slash is removed.</li>
+      <li><code>https://</code> is required, except for <code>http://localhost</code>.</li>
+    </ul>
+    <p>The console shows the redirect URI to register, with a copy button. It is the address followed by <code>/auth/callback</code>, for example <code>https://ai-portal.example.com/auth/callback</code>. The address becomes <code>PUBLIC_URL</code> in the developer portal's settings.</p>
+
+    <h3>Create the OIDC app</h3>
+    <p>The steps below apply to any OIDC identity provider. Menu names differ between providers.</p>
+    <ol>
+      <li>Create a web application that signs users in with OpenID Connect. Choose the type for server-side apps that keep a client secret, not a single-page or native app.</li>
+      <li>Allow the <strong>authorization code</strong> grant. The portal sends a PKCE challenge (S256) and authenticates to the token endpoint with the client ID and secret in an HTTP Basic header (<code>client_secret_basic</code>).</li>
+      <li>Add the redirect URI the console shows. To use <a href="deploy.html#try-locally">Try it on this machine</a>, also add the local redirect URI from that card, for example <code>http://localhost:3000/auth/callback</code>.</li>
+      <li>Allow the scopes <code>openid email profile</code>.</li>
+      <li>Make the ID token carry the user's email address and a groups claim (see the provider notes below).</li>
+      <li>Assign the people or groups who should be able to sign in.</li>
+      <li>Copy the issuer URL, the client ID and the client secret.</li>
+    </ol>
+    <p>Then enter <strong>Issuer URL</strong>, <strong>Client ID</strong>, <strong>Client secret</strong> and <strong>Groups claim</strong> in the console. Leave <strong>Groups claim</strong> as <code>groups</code> unless your provider sends groups under another claim name.</p>
+
+    <h3>What the portal reads from the ID token</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Claim</th><th>Use</th></tr></thead>
+      <tbody>
+        <tr><td><code>iss</code>, <code>aud</code>, <code>exp</code>, <code>nonce</code></td><td>Validated on every sign-in. <code>aud</code> must contain the client ID.</td></tr>
+        <tr><td><code>email</code></td><td>Identifies the person. If it is missing, the portal uses <code>preferred_username</code> or <code>upn</code>. The value must contain <code>@</code>. If the provider marks the email as unverified (<code>email_verified: false</code>), sign-in is refused.</td></tr>
+        <tr><td><code>groups</code>, or the name in <strong>Groups claim</strong></td><td>Matched against <a href="#access">Workspace access</a>. Only the groups that setup names are kept in the session.</td></tr>
+        <tr><td><code>name</code></td><td>Shown in the portal. Optional.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Okta</h3>
+    <ul>
+      <li>The issuer is the URL of the authorization server the app uses, for example <code>https://&lt;your-org&gt;.okta.com</code> or <code>https://&lt;your-org&gt;.okta.com/oauth2/default</code>.</li>
+      <li>Okta puts groups in the ID token only after you add a groups claim. Add a claim named <code>groups</code> to the ID token, with a filter that matches the groups you will use in Workspace access. Add it on the authorization server whose URL you use as the issuer.</li>
+    </ul>
+
+    <h3>Microsoft Entra ID</h3>
+    <ul>
+      <li>The issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>.</li>
+      <li>Register the redirect URI as a web redirect URI, not a single-page app redirect URI.</li>
+      <li>Configure the app so the ID token includes a groups claim. By default Entra sends group object IDs, not group names. Enter those IDs in Workspace access.</li>
+      <li>When a user belongs to more groups than fit in a token, Entra leaves the groups claim out and the portal sees no groups. Limit the claim to groups assigned to the application to avoid this.</li>
+      <li>Entra may leave out the <code>email</code> claim. The portal then uses <code>preferred_username</code>. If your users' sign-in names are not their email addresses, add the <code>email</code> optional claim.</li>
+    </ul>
+
+    <h3>What the console checks</h3>
+    <ol>
+      <li>Loads <code>&lt;issuer&gt;/.well-known/openid-configuration</code> and confirms it has an <code>authorization_endpoint</code> and a <code>token_endpoint</code>.</li>
+      <li>Confirms the <code>issuer</code> in that document equals the issuer you entered. A trailing slash is ignored.</li>
+      <li>Tests the client ID and secret with a <code>client_credentials</code> request to the token endpoint. If the provider rejects the client (<code>invalid_client</code>), the step fails. If it issues a token or answers <code>unauthorized_client</code> or <code>invalid_scope</code>, the credentials are accepted. Any other answer is shown as a note that the credentials could not be confirmed. The step still saves. Sign in to the developer portal once, with <a href="deploy.html#try-locally">Try it on this machine</a> or after you deploy, to confirm them.</li>
+    </ol>
+    <p>On success the console saves the step and creates the developer portal's session secret if there is none yet (48 random bytes). The session secret signs the portal's cookies.</p>
+
+    <h3>Errors</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>The console says</th><th>Fix</th></tr></thead>
+      <tbody>
+        <tr><td>"Could not reach your SSO provider at &lt;URL&gt;: &lt;reason&gt;."</td><td>Your machine cannot reach the issuer. Check the URL, your network and VPN.</td></tr>
+        <tr><td>"Your SSO provider answered HTTP &lt;status&gt; at &lt;URL&gt;. Check the issuer URL." or "&lt;URL&gt; did not return an OpenID configuration."</td><td>The issuer is wrong. Open <code>&lt;issuer&gt;/.well-known/openid-configuration</code> in your browser. It should show JSON.</td></tr>
+        <tr><td>"The OpenID configuration at &lt;URL&gt; has no authorization_endpoint or token_endpoint."</td><td>The URL points at something other than an OIDC provider. Use the issuer URL of the app's authorization server.</td></tr>
+        <tr><td>"Your SSO provider calls itself &lt;issuer&gt;, but you entered &lt;issuer&gt;. Enter the issuer exactly as your SSO provider shows it."</td><td>Copy the first value in the message into <strong>Issuer URL</strong>. It is the <code>issuer</code> field of the discovery document.</td></tr>
+        <tr><td>"Your SSO provider did not accept this client ID and secret."</td><td>Copy both values again. Check that the secret has not expired and belongs to this app.</td></tr>
+        <tr><td>"Developer portal address must be the address alone, without a path, ..."</td><td>Enter only the scheme and host, for example <code>https://ai-portal.example.com</code>.</td></tr>
+        <tr><td>"Groups claim cannot contain spaces or quotes."</td><td>Enter the claim name as it appears in the ID token, for example <code>groups</code>.</td></tr>
+        <tr><td>A note says the credentials could not be confirmed</td><td>Some providers do not answer a <code>client_credentials</code> request for a web app in a way the console can read. The step is saved. Sign in to the developer portal once to confirm.</td></tr>
+      </tbody>
+    </table></div>
+    <p>If you change the address later, update the redirect URI in your identity provider as well, then generate the deployment files again.</p>
+    <p>This step writes <code>PUBLIC_URL</code>, <code>SESSION_SECRET</code>, <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code> and, when it is not <code>groups</code>, <code>OIDC_GROUPS_CLAIM</code>.</p>
+
+    <!-- ── Workspace access ── -->
+    <h2 id="access">Workspace access</h2>
+    <p>This step decides which workspaces each developer sees. The console lists the workspaces the service account can reach, live, and you choose one of two modes.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Mode</th><th>Effect</th></tr></thead>
+      <tbody>
+        <tr><td>Everyone who signs in sees every workspace</td><td>Anyone your identity provider lets sign in sees every workspace the service account can reach.</td></tr>
+        <tr><td>Choose groups per workspace</td><td>For each workspace, type the identity provider groups that may see it, or choose <strong>Everyone who signs in</strong>. A workspace with no groups is hidden from developers.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Prepare</h3>
+    <ul>
+      <li>Group values must match what your identity provider puts in the groups claim, exactly and with the same case. For Microsoft Entra ID these are usually group object IDs.</li>
+      <li>Group names cannot contain quotes or line breaks.</li>
+    </ul>
+
+    <h3>What the console checks</h3>
+    <p>In group mode, every workspace must be one the service account can reach, every group must be a non-empty name, and at least one workspace must have a group. When you click <strong>Save and continue</strong>, the console saves the mapping. The developer portal receives it as <code>WORKSPACE_GROUPS</code>, keyed by workspace ID:</p>
+    <div class="codeblock"><div class="codeblock-hd"><span>Example</span><button class="copy-btn" type="button">Copy</button></div>
+<pre><code>WORKSPACE_GROUPS={"&lt;workspace id&gt;":["data-team","ml-team"],"&lt;another workspace id&gt;":["*"]}</code></pre></div>
+    <p>In "everyone" mode, <code>WORKSPACE_GROUPS</code> is left out.</p>
+
+    <h3>Errors</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>The console says</th><th>Fix</th></tr></thead>
+      <tbody>
+        <tr><td>"Add at least one group to at least one workspace. Developers do not see workspaces that have no groups."</td><td>Type a group, or choose <strong>Everyone who signs in</strong>, for at least one workspace. To show every workspace to everyone, choose the first mode.</td></tr>
+        <tr><td>"A group name for &lt;workspace&gt; is empty or contains a quote or a line break."</td><td>Remove the empty tag or the quote.</td></tr>
+        <tr><td>"The service account cannot reach the workspace &lt;id&gt;. Reload the list of workspaces and choose again."</td><td>The workspace was removed, or the account lost its role on it. Reload the page.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>After setup</h3>
+    <ul>
+      <li>A person's groups are read when they sign in. After you change their groups in the identity provider, they see the change at their next sign-in. Sessions last up to 8 hours.</li>
+      <li>A developer whose groups match no workspace sees "Your sign-in is not mapped to any workspace. Ask your admin to add you to the right group." Compare the groups in their ID token with this step.</li>
+    </ul>
+
+    <!-- ── People ── -->
+    <h2 id="people">People</h2>
+    <p>This step is optional. It lets the developer portal show each developer their own API keys.</p>
+    <p>A user API key belongs to an SCM user ID. Strata Cloud Manager gives the portal no way to look up a person's user ID from their email address. The portal first looks for the person in the workspace's AI Gateway member list. If they are not there, it uses the list you build in this step. Without either, the developer sees "We can't show your keys in this workspace yet".</p>
+
+    <h3>In the console</h3>
+    <ol>
+      <li>The console lists everyone who holds a user key in any workspace the service account can reach, with their SCM user ID, how many keys they hold and in which workspaces.</li>
+      <li>Type the email address each person signs in with next to their ID. Emails are saved in lowercase.</li>
+      <li>Use <strong>Add a person</strong> for someone with no key yet whose SCM user ID you know.</li>
+      <li>Click <strong>Save and continue</strong>, or <strong>Skip for now</strong> to come back later.</li>
+    </ol>
+    <p>A workspace that fails to load is listed as skipped. The rest of the list still shows.</p>
+    <p>If the console says "&lt;value&gt; is not an email address." or "The SCM user ID for &lt;email&gt; is empty or contains spaces or quotes.", correct that row and save again.</p>
+    <p>To find the SCM user ID of someone who has no key yet, create a user key for them in Strata Cloud Manager. They then appear in this list, and on the admin portal's <strong>Members</strong> page.</p>
+    <p>This step writes <code>USER_DIRECTORY</code>, for example <code>{"ana@example.com":"&lt;SCM user ID&gt;"}</code>. It is left out while the list is empty. When you add people later, generate the deployment files again and redeploy so the developer portal gets the new list.</p>
+
+    <!-- ── Finish ── -->
+    <h2 id="finish">Finish</h2>
+    <p>The <strong>Review</strong> step shows the saved values of every step, with an <strong>Edit</strong> link for each. Secrets are never shown.</p>
+    <ol>
+      <li>Click <strong>Finish setup</strong>. Service account, Gateway, Sign-in and Workspace access must have passed their checks. People is optional. If a step is missing, the console says "Finish these steps first:" followed by the step names.</li>
+      <li>The admin portal opens on its <strong>Deploy</strong> page. Continue with the <a href="deploy.html">deploy guide</a>.</li>
+    </ol>
+    <h3>Change the setup later</h3>
+    <p>Open <strong>Settings</strong> in the admin portal. Each step has an <strong>Edit</strong> link that opens the wizard on that step. The wizard addresses are:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Step</th><th>Address in the admin console</th></tr></thead>
+      <tbody>
+        <tr><td>Service account</td><td><code>/setup#scm</code></td></tr>
+        <tr><td>Gateway</td><td><code>/setup#gateway</code></td></tr>
+        <tr><td>Sign-in</td><td><code>/setup#sso</code></td></tr>
+        <tr><td>Workspace access</td><td><code>/setup#access</code></td></tr>
+        <tr><td>People</td><td><code>/setup#people</code></td></tr>
+        <tr><td>Review</td><td><code>/setup#review</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>A deployed developer portal keeps its old settings until you generate the files again on the Deploy page and redeploy. See <a href="deploy.html#update">Update the developer portal</a>.</p>
+
+    <div class="next"><a href="install.html">Previous: Install</a><a href="deploy.html">Next: Deploy</a></div>
+  </main>
+</div>
 </body>
 </html>

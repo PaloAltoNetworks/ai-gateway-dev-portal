@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
 import { createApp } from '../server.js';
+import { createGateway, gatewayConfigFromEnv } from '../gateway.js';
 
 let mock;
 const apps = [];
@@ -24,7 +25,7 @@ function forgeSid(payload, secret = SECRET) {
 // One app per signed-in user, because DEV_LOGIN_EMAIL fixes the identity of /auth/login.
 async function signIn(email, extraEnv = {}) {
   const server = createApp({
-    ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1', ADMIN_GROUPS: 'portal-admins',
+    ...mock.env, GATEWAY_URL: 'https://gateway.example.com/v1',
     SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: email, ...extraEnv,
   });
   const base = await listen(server);
@@ -38,11 +39,11 @@ async function signIn(email, extraEnv = {}) {
   return { base, call, page };
 }
 
-// sarah: portal admin; gateway member of ws-quant and ws-data. diane: not an admin; member of ws-data only.
+// sarah: gateway member of ws-quant and ws-data. diane: member of ws-data only.
 let sarah, diane;
 before(async () => {
   mock = await startMockMgmtPlane();
-  sarah = await signIn('sarah.chen@example.com', { DEV_LOGIN_GROUPS: 'portal-admins' });
+  sarah = await signIn('sarah.chen@example.com');
   diane = await signIn('diane.kowalski@example.com');
 });
 after(async () => {
@@ -54,7 +55,19 @@ const callsSince = n => mock.state.calls.slice(n);
 
 test('API needs a session', async () => {
   assert.equal((await fetch(`${sarah.base}/api/me`)).status, 401);
-  assert.equal((await fetch(`${sarah.base}/api/admin/me`)).status, 401);
+});
+
+test('/healthz names the app and its version, for the admin console\'s deploy check', async () => {
+  const r = await fetch(`${sarah.base}/healthz`);
+  assert.deepEqual(await r.json(), { ok: true, app: 'developer-portal', version: (await import('../package.json')).default.version });
+});
+
+test('the developer portal has no admin portal: /admin and /api/admin/* are 404, before any management call', async () => {
+  for (const p of ['/admin', '/admin/', '/api/admin/me', '/api/admin/w/ws-data/keys', '/api/admin/w/ws-data/members', '/api/admin/w/ws-data/overview']) {
+    const before = mock.state.calls.length;
+    assert.equal((await sarah.page(p)).status, 404, p);
+    assert.equal(mock.state.calls.length, before, `${p} reached the management API`);
+  }
 });
 
 /* ── Developer portal: read-only, nothing admin ── */
@@ -69,11 +82,11 @@ test('/api/me lists the person\'s workspaces and whether the portal can find the
   assert.deepEqual(Object.keys(body.config).sort(), ['docsUrl', 'gatewayUrl', 'portalName']);
   assert.ok(!JSON.stringify(body).includes('mock-secret'));
   assert.ok(![...mock.state.tokens].some(t => JSON.stringify(body).includes(t)));
-  // An admin gets exactly the same shape: being an admin shows nowhere in the developer portal.
-  const admin = (await sarah.call('GET', '/api/me')).body;
-  assert.ok(!/admin/i.test(JSON.stringify(admin)), JSON.stringify(admin));
-  assert.deepEqual(Object.keys(admin.user).sort(), ['email', 'name']);
-  assert.deepEqual(Object.keys(admin.workspaces[0]).sort(), ['id', 'member', 'name', 'slug']);
+  // Nothing admin-related in the answer, for anyone.
+  const other = (await sarah.call('GET', '/api/me')).body;
+  assert.ok(!/admin/i.test(JSON.stringify(other)), JSON.stringify(other));
+  assert.deepEqual(Object.keys(other.user).sort(), ['email', 'name']);
+  assert.deepEqual(Object.keys(other.workspaces[0]).sort(), ['id', 'member', 'name', 'slug']);
 });
 
 test('the developer portal page carries no admin code', async () => {
@@ -138,7 +151,7 @@ test('a workspace the service account cannot read is skipped, not fatal', async 
 test('the API is read-only: every write is refused before any management call', async () => {
   for (const [method, path] of [['POST', '/api/w/ws-data/keys'], ['POST', '/api/w/ws-data/keys/k9e0/rotate'],
     ['DELETE', '/api/w/ws-data/keys/k9e0'], ['POST', '/api/w/ws-data/token'], ['PUT', '/api/me'], ['PATCH', '/api/w/ws-data/keys'],
-    ['POST', '/api/admin/w/ws-data/keys'], ['DELETE', '/api/admin/w/ws-data/keys/kaf1']]) {
+    ['POST', '/api/admin/w/ws-data/keys']]) {
     const before = mock.state.calls.length;
     const r = await sarah.call(method, path, {});
     assert.equal(r.status, 405, `${method} ${path}`);
@@ -153,8 +166,8 @@ test('overview counts the person\'s own usage from the logs list', async () => {
   assert.equal(mine.status, 200);
   const q = lastCall('GET', '/logs').query;
   assert.ok(q.timeOfGenerationMin && q.timeOfGenerationMax && q.workspace_id === 'ws-data');
-  const all = await sarah.call('GET', '/api/admin/w/ws-data/overview');
-  assert.ok(mine.body.requests > 0 && mine.body.requests < all.body.requests);
+  const all = await createGateway(gatewayConfigFromEnv(mock.env)).overview({ id: 'ws-data' }, null, true);
+  assert.ok(mine.body.requests > 0 && mine.body.requests < all.requests);
   assert.equal(mine.body.requests, mine.body.series.reduce((s, p) => s + p.requests, 0));
   assert.ok(Math.abs(mine.body.spend - mine.body.requests * 0.25) < 1e-9);
   // The developer portal has no workspace-wide view, whatever the query says.
@@ -179,74 +192,13 @@ test('admin routes do not exist in the developer portal API', async () => {
   assert.ok(all.every(k => k.user_id === 'u-sarah'), 'scope=all must not widen the developer portal');
 });
 
-/* ── Admin portal (/admin) ── */
-
-test('/admin sends people without a session to sign in, then back to /admin', async () => {
-  const r = await fetch(`${sarah.base}/admin`, { redirect: 'manual' });
-  assert.equal(r.status, 302);
-  assert.equal(r.headers.get('location'), '/auth/login?next=/admin');
-  const login = await fetch(`${sarah.base}/auth/login?next=/admin`, { redirect: 'manual' });
-  assert.equal(login.headers.get('location'), '/admin');
-  for (const next of ['https://evil.example.com', '//evil.example.com', '/api/me']) {
-    assert.equal((await fetch(`${sarah.base}/auth/login?next=${encodeURIComponent(next)}`, { redirect: 'manual' })).headers.get('location'), '/', next);
-  }
-});
-
-test('/admin is only for ADMIN_GROUPS; everyone else gets a plain refusal with no admin code', async () => {
-  const no = await diane.page('/admin');
-  assert.equal(no.status, 403);
-  const refusal = await no.text();
-  assert.match(refusal, /not a portal admin/);
-  assert.ok(!refusal.includes('/api/admin') && !refusal.includes('babel'));
-  const yes = await sarah.page('/admin');
-  assert.equal(yes.status, 200);
-  const html = await yes.text();
-  assert.ok(html.includes('/api/admin/me') && html.includes('MembersPage'));
-  assert.ok(html.includes('const LIGHT_THEME') && !html.includes('/* @shared */'), 'shared code is inlined');
-});
-
-test('the admin API refuses non-admins before any management call', async () => {
-  for (const p of ['/api/admin/me', '/api/admin/w/ws-data/keys', '/api/admin/w/ws-data/members', '/api/admin/w/ws-data/overview']) {
-    const before = mock.state.calls.length;
-    const r = await diane.call('GET', p);
-    assert.equal(r.status, 403, p);
-    assert.equal(mock.state.calls.length, before, `${p} reached the management API`);
-  }
-});
-
-test('an admin sees every workspace the service account reaches, whatever their own groups', async () => {
-  const admin = await signIn('sarah.chen@example.com', { DEV_LOGIN_GROUPS: 'portal-admins', WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['data-team'] }) });
-  assert.deepEqual((await admin.call('GET', '/api/me')).body.workspaces, []);
-  const { body } = await admin.call('GET', '/api/admin/me');
-  assert.deepEqual(body.workspaces.map(w => w.id).sort(), ['ws-data', 'ws-quant']);
-  assert.equal(body.config.adminConsoleName, 'Strata Cloud Manager');
-  assert.equal((await admin.call('GET', '/api/admin/w/ws-nope/keys')).status, 404);
-});
-
-test('an admin sees every key in a workspace, user and service, and its members', async () => {
-  const keys = (await sarah.call('GET', '/api/admin/w/ws-data/keys')).body;
-  assert.ok(keys.some(k => k.type === 'service') && keys.some(k => k.user_id === 'u-diane') && keys.some(k => k.user_id === 'u-sarah'));
-  const members = (await sarah.call('GET', '/api/admin/w/ws-data/members')).body;
-  assert.deepEqual(members.map(m => m.email).sort(), ['diane.kowalski@example.com', 'sarah.chen@example.com']);
-});
-
-test('members shows key holders the portal cannot name, with their SCM user ID to map', async () => {
-  const members = (await sarah.call('GET', '/api/admin/w/ws-quant/members')).body;
-  const tom = members.find(m => m.id === 'u-tom');
-  assert.deepEqual({ source: tom.source, email: tom.email, keys: tom.keys }, { source: 'unmapped', email: null, keys: 1 });
-  assert.equal(members.find(m => m.id === 'u-marco').source, 'gateway');
-});
-
-test('workspace overview counts requests beyond the logs page and hides trends on partial data', async () => {
+test('overview hides trends on partial data, and never shows the workspace total', async () => {
   mock.state.logsBeyondPage = 1000;
   try {
-    const admin = await signIn('sarah.chen@example.com', { DEV_LOGIN_GROUPS: 'portal-admins' });   // fresh overview cache
-    const all = (await admin.call('GET', '/api/admin/w/ws-data/overview')).body;
-    assert.equal(all.partial, true);
-    assert.ok(all.requests >= 1000 && all.requests === all.totalInWorkspace);
-    assert.equal(all.spendPrev, null);
-    const mine = (await admin.call('GET', '/api/w/ws-data/overview')).body;
+    const fresh = await signIn('sarah.chen@example.com');   // fresh overview cache
+    const mine = (await fresh.call('GET', '/api/w/ws-data/overview')).body;
     assert.equal(mine.requestsPrev, null);
+    assert.equal(mine.partial, true);
     assert.ok(!('totalInWorkspace' in mine), 'the workspace total is admin-only');
   } finally { mock.state.logsBeyondPage = 0; }
 });
@@ -329,10 +281,10 @@ test('production OIDC login redirects to the IdP with PKCE and the configured sc
   assert.equal(to.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(to.searchParams.get('scope'), 'openid email profile groups');
   assert.match(r.headers.get('set-cookie'), /^oidc=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
-  // Signing in from /admin comes back to /admin: the target rides in the signed state cookie.
-  const fromAdmin = await fetch(`${base}/auth/login?next=/admin`, { redirect: 'manual' });
-  const state = JSON.parse(Buffer.from(fromAdmin.headers.get('set-cookie').split(/[=;.]/)[1], 'base64url'));
-  assert.equal(state.next, '/admin');
+  // There is nowhere else to return to: a next= parameter is ignored.
+  const withNext = await fetch(`${base}/auth/login?next=/admin`, { redirect: 'manual' });
+  const state = JSON.parse(Buffer.from(withNext.headers.get('set-cookie').split(/[=;.]/)[1], 'base64url'));
+  assert.ok(!('next' in state));
 });
 
 test('forged, tampered, expired and malformed sessions get 401', async () => {
@@ -351,7 +303,7 @@ test('forged, tampered, expired and malformed sessions get 401', async () => {
   assert.equal(await me(`sid=${p}.${'é'.repeat(s.length)}`), 401);
 });
 
-test('the sign-in state cookie remembers where to return, and cannot be used as a session', async () => {
+test('the sign-in state cookie cannot be used as a session', async () => {
   const server = createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, NODE_ENV: 'production',
     PUBLIC_URL: 'http://localhost', OIDC_ISSUER: 'http://127.0.0.1:9', OIDC_CLIENT_ID: 'c', OIDC_CLIENT_SECRET: 's' });
   const base = await listen(server);
@@ -359,8 +311,6 @@ test('the sign-in state cookie remembers where to return, and cannot be used as 
   const p = Buffer.from(JSON.stringify({ typ: 'oidc', state: 's', nonce: 'n', verifier: 'v', exp: Date.now() + 600_000 })).toString('base64url');
   const oidc = `${p}.${crypto.createHmac('sha256', SECRET).update(p).digest('base64url')}`;
   assert.equal((await fetch(`${base}/api/me`, { headers: { cookie: `sid=${oidc}` } })).status, 401);
-  assert.equal((await fetch(`${base}/api/admin/me`, { headers: { cookie: `sid=${oidc}` } })).status, 401);
-  assert.equal((await fetch(`${base}/admin`, { headers: { cookie: `sid=${oidc}` }, redirect: 'manual' })).status, 302);
 });
 
 /* ── SCM access token ── */
@@ -376,27 +326,27 @@ test('OIDC callback signs in a verified email with only the configured groups, a
   });
   const issuer = await listen(idp);
   const base = await listen(createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, PUBLIC_URL: 'http://localhost',
-    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', ADMIN_GROUPS: 'portal-admins' }));
-  const state = (next = '/') => {
-    const p = Buffer.from(JSON.stringify({ typ: 'oidc', state: 'st', nonce: 'n', verifier: 'v', next, exp: Date.now() + 600_000 })).toString('base64url');
+    OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'portal', OIDC_CLIENT_SECRET: 's', WORKSPACE_GROUPS: JSON.stringify({ 'ws-data': ['portal-users'] }) }));
+  const state = () => {
+    const p = Buffer.from(JSON.stringify({ typ: 'oidc', state: 'st', nonce: 'n', verifier: 'v', exp: Date.now() + 600_000 })).toString('base64url');
     return `oidc=${p}.${crypto.createHmac('sha256', SECRET).update(p).digest('base64url')}`;
   };
-  const back = next => fetch(`${base}/auth/callback?state=st&code=c`, { headers: { cookie: state(next) }, redirect: 'manual' });
+  const back = () => fetch(`${base}/auth/callback?state=st&code=c`, { headers: { cookie: state() }, redirect: 'manual' });
 
-  claims = { email: 'Ana@Example.com', email_verified: true, groups: ['portal-admins', 'unrelated'] };
-  const ok = await back('/admin');
+  claims = { email: 'Ana@Example.com', email_verified: true, groups: ['portal-users', 'unrelated'] };
+  const ok = await back();
   assert.equal(ok.status, 302);
-  assert.equal(ok.headers.get('location'), '/admin');
+  assert.equal(ok.headers.get('location'), '/');
   const sid = ok.headers.get('set-cookie').match(/sid=([^;]+)/)[1];
   const session = JSON.parse(Buffer.from(sid.split('.')[0], 'base64url'));
-  assert.deepEqual({ email: session.email, groups: session.groups }, { email: 'ana@example.com', groups: ['portal-admins'] });
+  assert.deepEqual({ email: session.email, groups: session.groups }, { email: 'ana@example.com', groups: ['portal-users'] });
 
   claims = { email: 'mallory@example.com', email_verified: false };
-  const bad = await back('/');
+  const bad = await back();
   assert.equal(bad.status, 401);
   assert.ok(!/sid=[^;]/.test(bad.headers.get('set-cookie') || ''));
   claims = { preferred_username: 'entra.user@example.com' };   // no email_verified at all (Entra): accepted
-  assert.equal((await back('/')).status, 302);
+  assert.equal((await back()).status, 302);
 });
 
 test('API calls carry an SCM bearer token, minted once and reused', async () => {

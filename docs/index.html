@@ -4,27 +4,220 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Developer Portal</title>
-<meta name="description" content="A portal where developers see their AI Gateway workspaces, API keys, usage and models.">
+<meta name="description" content="A portal where developers sign in with your SSO and see their AI Gateway workspaces, API keys, usage and models. Install with one command and set it up in your browser.">
+<meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=DM+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2349004B'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='800' font-size='17' fill='%23FFD828' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<script src="site.js" defer></script>
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="index.html"><span class="brand-mark">A</span>AI Developer Portal</a>
     <nav class="topnav" aria-label="Main">
+      <a href="install.html">Install</a>
       <a href="setup.html">Setup</a>
+      <a href="deploy.html">Deploy</a>
+      <a href="scale.html">Scale</a>
       <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">GitHub</a>
     </nav>
   </div>
 </header>
 
 <main class="home">
-  <h1>AI Developer Portal</h1>
-  <p>Developers sign in with your SSO and see their AI Gateway workspaces, API keys, usage and models.</p>
-  <a class="btn btn-primary" href="setup.html">Set it up</a>
+  <section class="hero">
+    <div>
+      <h1>AI Developer Portal</h1>
+      <p>A portal for the developers who call your Prisma AIRS AI Gateway. They sign in with your company SSO and see their workspaces, their own API keys, their usage and the models they can use.</p>
+      <p>You set it up from an admin console on your own machine, then deploy the portal on your infrastructure with files the console writes for you.</p>
+    </div>
+    <div class="hero-cmd">
+      <div class="copybox">
+        <pre>curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh</pre>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <p class="hint">Paste it in a terminal on macOS or Linux. It downloads the binary, verifies its checksum and opens the admin console in your browser.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="install.html">Read the install guide</a>
+        <a class="btn btn-ghost" href="setup.html">See the setup steps</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="bento">
+    <section class="tile dark span-2">
+      <div class="tile-kicker">Install</div>
+      <h2>Installer</h2>
+      <p>The installer picks the build for your machine, checks it against the release's <code>SHA256SUMS</code> and starts the admin console on <code>127.0.0.1:4100</code>.</p>
+      <p>The terminal prints a link that opens the console. Keep the terminal open while you work. <kbd>Ctrl</kbd>+<kbd>C</kbd> stops the console.</p>
+      <a class="more" href="install.html#run">Install guide</a>
+    </section>
+
+    <section class="tile accent span-4 row-2">
+      <div class="tile-kicker">Setup</div>
+      <h2>Setup wizard</h2>
+      <p>The first time it runs, the admin console opens a setup wizard. Each step runs a live check before it saves anything. When a check fails, the console says what went wrong and what to change.</p>
+      <ol class="steps">
+        <li><div>Service account <span>Signs in to Strata Cloud Manager and lists the workspaces it can reach.</span></div></li>
+        <li><div>Gateway <span>Requests your gateway URL from your machine.</span></div></li>
+        <li><div>Sign-in <span>Loads your identity provider's OpenID configuration and tests the client ID and secret.</span></div></li>
+        <li><div>Workspace access <span>Maps identity provider groups to workspaces.</span></div></li>
+        <li><div>People <span>Matches API key holders to email addresses. Optional.</span></div></li>
+        <li><div>Review <span>Shows every answer before you finish.</span></div></li>
+      </ol>
+      <p style="margin-top:14px">Your answers are saved in <code>~/.ai-developer-portal/config.json</code>, readable only by your user account.</p>
+      <a class="more" href="setup.html">Setup guide</a>
+    </section>
+
+    <section class="tile span-2">
+      <div class="tile-kicker">Sign-in</div>
+      <h2>Single sign-on</h2>
+      <p>Any OpenID Connect identity provider works, for example Okta or Microsoft Entra ID. The groups in each person's ID token decide which workspaces they see.</p>
+      <a class="more" href="setup.html#sso">Sign-in setup</a>
+    </section>
+
+    <section class="tile span-6">
+      <div class="tile-kicker">Architecture</div>
+      <h2>How it works</h2>
+      <div class="diagram" role="img" aria-label="The admin console on your machine generates config for the developer portal, which runs on your infrastructure and reads the AI Gateway management APIs. Developers' browsers connect to the developer portal.">
+        <svg class="wide" viewBox="0 0 810 252" aria-hidden="true">
+          <rect class="box hl" x="10" y="30" width="200" height="84" rx="12"/>
+          <text class="t1" x="110" y="62" text-anchor="middle">Admin console</text>
+          <text class="t2" x="110" y="82" text-anchor="middle">Your machine</text>
+          <text class="t2" x="110" y="99" text-anchor="middle">127.0.0.1:4100</text>
+
+          <rect class="box hl" x="305" y="30" width="200" height="84" rx="12"/>
+          <text class="t1" x="405" y="62" text-anchor="middle">Developer portal</text>
+          <text class="t2" x="405" y="82" text-anchor="middle">Your infrastructure</text>
+          <text class="t2" x="405" y="99" text-anchor="middle">port 3000, behind HTTPS</text>
+
+          <rect class="box" x="600" y="30" width="200" height="84" rx="12"/>
+          <text class="t1" x="700" y="62" text-anchor="middle">AI Gateway</text>
+          <text class="t2" x="700" y="82" text-anchor="middle">management APIs</text>
+          <text class="t2" x="700" y="99" text-anchor="middle">Strata Cloud Manager</text>
+
+          <rect class="box" x="305" y="178" width="200" height="66" rx="12"/>
+          <text class="t1" x="405" y="207" text-anchor="middle">Developers</text>
+          <text class="t2" x="405" y="226" text-anchor="middle">web browsers</text>
+
+          <line class="wire" x1="210" y1="72" x2="297" y2="72"/>
+          <polygon class="head" points="305,72 296,67 296,77"/>
+          <text class="lbl" x="257" y="63" text-anchor="middle">generates</text>
+          <text class="lbl" x="257" y="90" text-anchor="middle">config</text>
+
+          <line class="wire" x1="505" y1="72" x2="592" y2="72"/>
+          <polygon class="head" points="600,72 591,67 591,77"/>
+          <text class="lbl" x="552" y="63" text-anchor="middle">GET only</text>
+          <text class="lbl" x="552" y="90" text-anchor="middle">service account</text>
+
+          <line class="wire" x1="405" y1="178" x2="405" y2="122"/>
+          <polygon class="head" points="405,114 400,123 410,123"/>
+          <text class="lbl" x="417" y="145">SSO sign-in</text>
+          <text class="lbl" x="417" y="161">over HTTPS</text>
+        </svg>
+        <svg class="tall" viewBox="0 0 340 390" aria-hidden="true">
+          <rect class="box hl" x="20" y="10" width="300" height="70" rx="12"/>
+          <text class="t1" x="170" y="40" text-anchor="middle">Admin console</text>
+          <text class="t2" x="170" y="60" text-anchor="middle">Your machine, 127.0.0.1:4100</text>
+
+          <line class="wire" x1="170" y1="80" x2="170" y2="131"/>
+          <polygon class="head" points="170,139 165,130 175,130"/>
+          <text class="lbl" x="182" y="114">generates config</text>
+
+          <rect class="box hl" x="20" y="140" width="300" height="70" rx="12"/>
+          <text class="t1" x="170" y="170" text-anchor="middle">Developer portal</text>
+          <text class="t2" x="170" y="190" text-anchor="middle">Your infrastructure, port 3000</text>
+
+          <line class="wire" x1="60" y1="210" x2="60" y2="291"/>
+          <polygon class="head" points="60,299 55,290 65,290"/>
+          <text class="lbl" x="70" y="250">GET only,</text>
+          <text class="lbl" x="70" y="265">service account</text>
+
+          <line class="wire" x1="280" y1="300" x2="280" y2="219"/>
+          <polygon class="head" points="280,211 275,220 285,220"/>
+          <text class="lbl" x="270" y="250" text-anchor="end">SSO sign-in</text>
+          <text class="lbl" x="270" y="265" text-anchor="end">over HTTPS</text>
+
+          <rect class="box" x="10" y="300" width="155" height="80" rx="12"/>
+          <text class="t1" x="87" y="334" text-anchor="middle">AI Gateway</text>
+          <text class="t2" x="87" y="354" text-anchor="middle">management APIs</text>
+
+          <rect class="box" x="175" y="300" width="155" height="80" rx="12"/>
+          <text class="t1" x="252" y="334" text-anchor="middle">Developers</text>
+          <text class="t2" x="252" y="354" text-anchor="middle">web browsers</text>
+        </svg>
+      </div>
+      <ol style="margin-top:14px">
+        <li>The admin console saves your setup and generates the developer portal's environment variables and deployment files.</li>
+        <li>The developer portal runs on your infrastructure. It reads AI Gateway through one Strata Cloud Manager service account and sends GET requests only. Browsers never see the service account's token.</li>
+        <li>Developers open the portal's HTTPS address and sign in with your SSO.</li>
+      </ol>
+    </section>
+
+    <section class="tile span-3">
+      <div class="tile-kicker">Developer portal</div>
+      <h2>What each developer sees</h2>
+      <ul>
+        <li>The workspaces their identity provider groups allow.</li>
+        <li>Their own API keys, masked, with each key's rate limit, budget, expiry and status.</li>
+        <li>Their requests and cost over the last 30 days.</li>
+        <li>The models and MCP servers they can use in each workspace, with pricing.</li>
+        <li>Code samples that point at your gateway URL.</li>
+      </ul>
+    </section>
+
+    <section class="tile span-3">
+      <div class="tile-kicker">Deploy</div>
+      <h2>Deployment targets</h2>
+      <ul class="pills">
+        <li>Docker on one host</li>
+        <li>Kubernetes</li>
+        <li>Linux server with systemd</li>
+      </ul>
+      <p>The admin portal's Deploy page writes the files for your target from your saved setup: <code>portal.env</code>, <code>portal.yaml</code> or <code>ai-developer-portal.service</code>. You can try the portal on your machine first, then have the console check the deployed address.</p>
+      <a class="more" href="deploy.html">Deploy guide</a>
+    </section>
+
+    <section class="tile span-2">
+      <div class="tile-kicker">Scale</div>
+      <h2>Horizontal scaling</h2>
+      <p>Sessions live in signed cookies, so any replica can serve any request. The Scale page generates <code>hpa.yaml</code> and <code>pdb.yaml</code> for Kubernetes.</p>
+      <a class="more" href="scale.html">Scale guide</a>
+    </section>
+
+    <section class="tile span-2">
+      <div class="tile-kicker">Admin console</div>
+      <h2>Admin portal</h2>
+      <p>After setup, the admin console becomes the admin portal. It shows usage, keys and members for every workspace the service account can reach.</p>
+    </section>
+
+    <section class="tile span-2">
+      <div class="tile-kicker">Access</div>
+      <h2>Read-only</h2>
+      <p>The developer portal never writes to AI Gateway. API keys are created in Strata Cloud Manager for now, and appear in the portal for the person they belong to.</p>
+    </section>
+  </div>
+
+  <section class="reqs" aria-labelledby="requirements">
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+      <li><strong>Your machine</strong>macOS or Linux on arm64 or x86_64. On Windows, use WSL.</li>
+      <li><strong>Strata Cloud Manager</strong>A service account with a role on each AI Gateway workspace the portal should show.</li>
+      <li><strong>Identity provider</strong>Permission to create an OpenID Connect web app.</li>
+      <li><strong>Infrastructure</strong>A Docker host, a Kubernetes cluster or a Linux server, and an HTTPS address for the portal.</li>
+      <li><strong>Time</strong>About 15 minutes for setup.</li>
+    </ul>
+  </section>
 </main>
+
+<footer class="footer">
+  <a href="install.html">Install</a>
+  <a href="setup.html">Setup</a>
+  <a href="deploy.html">Deploy</a>
+  <a href="scale.html">Scale</a>
+  <a href="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal">Source on GitHub</a>
+</footer>
 </body>
 </html>

@@ -1,0 +1,165 @@
+name: Release
+
+# Every push to main that changes the app publishes a release:
+# - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
+# - the container image ghcr.io/paloaltonetworks/ai-gateway-dev-portal, tagged latest and with the version.
+# The version is v<major.minor from package.json>.<run number>. To move to a new major or minor version,
+# change package.json; the patch number comes from the run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'main.js'
+      - 'server.js'
+      - 'admin.js'
+      - 'gateway.js'
+      - 'config.js'
+      - 'public/**'
+      - 'package.json'
+      - 'Dockerfile'
+      - '.github/workflows/release.yml'
+  # A manual run from another branch tests and builds, but publishes nothing: the release and the image
+  # jobs run only for main, since they become releases/latest and :latest for every new install.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+# Releases go out one at a time, in order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/paloaltonetworks/ai-gateway-dev-portal
+  BUN_VERSION: 1.4.5
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Test
+        run: bun test
+      - name: Work out the version
+        id: version
+        run: |
+          minor=$(bun -e 'const [a, b] = (await Bun.file("package.json").json()).version.split("."); console.log(`${a}.${b}`)')
+          echo "version=v${minor}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Version: v${minor}.${GITHUB_RUN_NUMBER}"
+
+  binaries:
+    needs: test
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-latest, target: linux-arm64 }
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: macos-latest, target: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      OUT: dist/ai-developer-portal-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # main.js imports package.json, so the version compiled into the binary is the release version.
+      - name: Write the version into package.json
+        run: bun -e 'const p = await Bun.file("package.json").json(); p.version = process.env.VERSION.slice(1); await Bun.write("package.json", JSON.stringify(p, null, 2) + "\n")'
+      - name: Build
+        run: bun build main.js --compile --minify --target=bun-${{ matrix.target }} --outfile "$OUT"
+      # Ad-hoc signature: Apple silicon refuses to run unsigned binaries.
+      - name: Sign
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - "$OUT"
+      - name: Smoke test
+        if: matrix.target == 'linux-x64' || matrix.target == 'darwin-arm64'
+        run: |
+          out=$("$OUT" --version)
+          echo "$out"
+          case "$out" in *"${VERSION#v}"*) ;; *) echo "::error::--version printed '$out', expected ${VERSION#v}"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: ${{ env.OUT }}
+          if-no-files-found: error
+
+  release:
+    needs: [test, binaries]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum ai-developer-portal-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$VERSION" --latest --title "$VERSION" --generate-notes --target "$GITHUB_SHA" \
+            dist/ai-developer-portal-linux-x64 dist/ai-developer-portal-linux-arm64 \
+            dist/ai-developer-portal-darwin-arm64 dist/ai-developer-portal-darwin-x64 \
+            dist/SHA256SUMS
+
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # The image compiles main.js too, so it reports the same version as the binaries.
+      - name: Write the version into package.json
+        run: bun -e 'const p = await Bun.file("package.json").json(); p.version = process.env.VERSION.slice(1); await Bun.write("package.json", JSON.stringify(p, null, 2) + "\n")'
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/PaloAltoNetworks/ai-gateway-dev-portal
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      # The generated deploy files pull the image without credentials. A new GHCR package is private, so
+      # fail here, with the fix, until an org admin makes it public (one time, see README > Releases).
+      - name: Check that the image can be pulled anonymously
+        run: |
+          docker logout ghcr.io
+          if ! docker manifest inspect "$IMAGE:$VERSION" > /dev/null; then
+            echo "::error::$IMAGE:$VERSION cannot be pulled without signing in. In the package settings on GitHub, set the visibility of ai-gateway-dev-portal to Public."
+            exit 1
+          fi
