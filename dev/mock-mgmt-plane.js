@@ -83,6 +83,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   const s = seed(orgId);
   s.tokens = new Set();
   s.tokenRequests = 0;
+  s.raw = [];   // every request that arrives, before any check, for the security tests
   const page = (rows, q) => {
     const size = Number(q.get('page_size')) || rows.length || 1, cur = Number(q.get('current_page')) || 0;
     return { object: 'list', total: rows.length, data: rows.slice(cur * size, cur * size + size) };
@@ -167,6 +168,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   ];
 
   const server = http.createServer((req, res) => {
+    s.raw.push({ method: req.method, url: req.url });
     let raw = '';
     req.on('data', c => { raw += c; });
     // s.hold: a promise that holds every answer until it settles, to test what waits on the management plane.

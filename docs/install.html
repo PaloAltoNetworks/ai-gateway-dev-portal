@@ -166,7 +166,7 @@
   <li>Enter the issuer URL, client ID and secret in the console. Leave <strong>Groups claim</strong> as <code>groups</code> unless your provider uses another name.</li>
 </ol>
 <p><strong>Okta:</strong> the issuer is your authorization server, for example <code>https://example.okta.com/oauth2/default</code>. Add a <code>groups</code> claim to the ID token on that server, filtered to the groups you will use.</p>
-<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. If sign-in names are not emails, add the <code>email</code> optional claim.</p>
+<p><strong>Microsoft Entra ID:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0</code>. Register the redirect URI as a web redirect. Entra sends group object IDs, so use those in Workspace access, and limit the claim to groups assigned to the app. Add the <code>email</code> optional claim. If your users have no mail attribute and sign in with their email, set <code>OIDC_EMAIL_CLAIM=preferred_username</code> instead.</p>
 <h3>What the console checks</h3>
 <p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
 <div class="table"><table>

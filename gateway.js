@@ -3,7 +3,7 @@
 //
 // It calls the management APIs with one SCM service-account token (client_credentials, scope
 // tsg_id:<TSG>), minted and refreshed here. Nothing here writes to AI Gateway: every management call
-// is a GET on READ_ROUTES. Every route was checked against a live tenant; see API-FINDINGS.md.
+// is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Every route was checked against a live tenant; see API-FINDINGS.md.
 import fs from 'node:fs';
 
 const DAY = 86_400_000;
@@ -22,25 +22,38 @@ export const DEFAULT_ENDPOINTS = {
 // query keys must all match. Path segments that come from data (a workspace ID, an integration slug) may
 // hold only letters, digits, '-' and '_', so no '..', '/', '%' or '?' can change where a call goes.
 // The SCM role behind the token is the second wall: the user portal's is View Only Administrator.
+// Each app gets its own list: createGateway(cfg, { routes }). The default is the user portal's.
 const SEG = '[A-Za-z0-9_-]{1,128}';
 const PAGED = ['workspace_id', 'page_size', 'current_page'];
 const route = (method, plane, path, query) => Object.freeze({ method, plane, path, query: Object.freeze(query) });
-export const READ_ROUTES = Object.freeze([
+// The user portal's calls. A person sees their own user keys, so it reads user keys and nothing else.
+export const PORTAL_ROUTES = Object.freeze([
   route('GET', 'workspace', /^\/workspaces$/, ['limit', 'offset']),
   route('GET', 'control', new RegExp(`^/workspaces/${SEG}$`), ['workspace_id']),
-  route('GET', 'control', /^\/api-keys\/(user|service)$/, PAGED),
+  route('GET', 'control', /^\/api-keys\/user$/, PAGED),
   route('GET', 'control', /^\/(providers|providers\/models|mcp-servers)$/, PAGED),
   route('GET', 'control', /^\/logs$/, ['workspace_id', 'timeOfGenerationMin', 'timeOfGenerationMax']),
 ]);
+// The admin console also lists every key in a workspace, service keys included.
+export const CONSOLE_ROUTES = Object.freeze([...PORTAL_ROUTES, route('GET', 'control', /^\/api-keys\/service$/, PAGED)]);
+export const READ_ROUTES = PORTAL_ROUTES;
 
 // The allowlist entry for a call, or null. keys: the query keys it sets; hasBody: whether it sends one.
-export function allowedCall(method, plane, path, keys = [], hasBody = false) {
-  const r = READ_ROUTES.find(r => r.method === method && r.plane === plane && typeof path === 'string' && r.path.test(path));
+export function allowedCall(method, plane, path, keys = [], hasBody = false, routes = PORTAL_ROUTES) {
+  const r = routes.find(r => r.method === method && r.plane === plane && typeof path === 'string' && r.path.test(path));
   return r && !hasBody && keys.every(k => r.query.includes(k)) ? r : null;
 }
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const isLoopback = u => { try { return LOOPBACK.has(new URL(u).hostname); } catch { return false; } };
+function trustedEndpoint(v) {
+  let u; try { u = new URL(v); } catch { return false; }
+  if (u.username || u.password) return false;
+  return LOOPBACK.has(u.hostname) || (u.protocol === 'https:' && (u.hostname === 'paloaltonetworks.com' || u.hostname.endsWith('.paloaltonetworks.com')));
 }
 
 // The gateway settings from the user portal's environment variables. The admin console uses
@@ -58,6 +71,10 @@ export function gatewayConfigFromEnv(env) {
     let parsed;
     try { parsed = JSON.parse(dirSrc); } catch { throw new Error('USER_DIRECTORY must be JSON, for example {"ana@example.com":"<SCM user ID>"}'); }
     for (const [email, id] of Object.entries(parsed)) userDirectory[email.toLowerCase()] = String(id);
+  }
+  // The token and the client secret go only to Palo Alto Networks over HTTPS, or to a loopback mock in tests.
+  for (const [name, v] of [['SCM_AUTH_URL', env.SCM_AUTH_URL], ['AIGW_API_BASE_URL', env.AIGW_API_BASE_URL], ['WORKSPACE_API_URL', env.WORKSPACE_API_URL]]) {
+    if (v && !trustedEndpoint(v)) throw new Error(`${name} must be an https:// address on paloaltonetworks.com`);
   }
   return {
     scm: {
@@ -78,7 +95,7 @@ export function gatewayConfigFromEnv(env) {
 // cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, workspace}, userDirectory, workspaceGroups }
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
-export function createGateway(cfg) {
+export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
   cfg = { ...cfg, userDirectory: cfg.userDirectory || {}, workspaceGroups: cfg.workspaceGroups || null };
   const planeBase = Object.fromEntries(Object.entries(cfg.planes).map(([k, v]) => [k, new URL(v)]));
 
@@ -122,7 +139,8 @@ export function createGateway(cfg) {
     const entry = { exp: Infinity };   // concurrent callers share one in-flight request
     entry.value = (async () => {
       const r = await fetch(cfg.scm.authUrl, {
-        method: 'POST', redirect: 'error',
+        // verbose: false, so Bun's BUN_CONFIG_VERBOSE_FETCH debug switch cannot print the credentials.
+        method: 'POST', redirect: 'error', verbose: false,
         headers: {
           'content-type': 'application/x-www-form-urlencoded',
           authorization: 'Basic ' + Buffer.from(`${cfg.scm.clientId}:${cfg.scm.clientSecret}`).toString('base64'),
@@ -149,7 +167,7 @@ export function createGateway(cfg) {
   async function mgmt(method, path, { query, body, plane = 'control' } = {}, retried = false) {
     const keys = Object.keys(query || {}).filter(k => query[k] != null);
     const base = planeBase[plane];
-    const url = base && allowedCall(method, plane, path, keys, body !== undefined) && new URL(base.href + path);
+    const url = base && allowedCall(method, plane, path, keys, body !== undefined, routes) && new URL(base.href + path);
     if (!url || url.origin !== base.origin || url.pathname !== base.pathname + path) {
       console.error(`Refused a management call that is not on the allowlist: ${method} ${plane} ${String(path).slice(0, 200)}`);
       throw new HttpError(500, 'Something went wrong. Try again later.');
@@ -157,7 +175,7 @@ export function createGateway(cfg) {
     for (const k of keys) url.searchParams.set(k, query[k]);
     const bearer = await accessToken();
     const r = await fetch(url, {
-      method, redirect: 'error',
+      method, redirect: 'error', verbose: false,
       headers: { authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) },
       body: body && JSON.stringify(body),
     });
@@ -172,21 +190,26 @@ export function createGateway(cfg) {
     console.error(`management API ${method} ${url.pathname} -> ${r.status} ${text.slice(0, 300)}`);
     // Backend errors look like {success:false,data:{message,errorCode}}; SCM's own like {error:{code}}.
     let msg, code; try { const j = JSON.parse(text); msg = j.message || j.data?.message; code = j.data?.errorCode; } catch {}
-    if ([400, 404, 409, 422].includes(r.status)) throw new HttpError(r.status, msg || 'Strata Cloud Manager rejected the request');
+    // Fixed messages only: what SCM says stays in the server log above (detail), never in a response.
+    if ([400, 404, 409, 422].includes(r.status)) throw Object.assign(new HttpError(r.status, 'Strata Cloud Manager rejected the request.'), { detail: msg });
     // A backend 403 with an AB code is AI Gateway's answer about the request, not an outage.
-    if (r.status === 403 && /^AB\d+$/.test(code || '')) throw new HttpError(409, msg || 'AI Gateway refused the request');
+    if (r.status === 403 && /^AB\d+$/.test(code || '')) throw Object.assign(new HttpError(409, 'AI Gateway refused the request.'), { detail: msg });
     // 401/403 here mean the service account lacks a role on this workspace; not the user's fault.
     throw new HttpError(502, 'Could not load your data. Try again later.');
   }
 
+  // At most MAX_PAGES pages, so an upstream that never says it is done cannot keep the portal calling.
+  const MAX_PAGES = 50;
   async function all(path, query = {}, pageSize = 100) {
     const rows = [];
-    for (let page = 0; ; page++) {
+    for (let page = 0; page < MAX_PAGES; page++) {
       const r = await mgmt('GET', path, { query: { ...query, page_size: pageSize, current_page: page } });
       const data = r.data || [];
       rows.push(...data);
       if (data.length < pageSize || rows.length >= (r.total ?? Infinity)) return rows;
     }
+    console.error(`${path}: stopped after ${MAX_PAGES} pages`);
+    return rows;
   }
 
   /* ── Workspaces ── */
@@ -196,11 +219,12 @@ export function createGateway(cfg) {
   // The trade-off: someone removed from a workspace's members keeps matching until the next refresh.
   const fetchWorkspaces = async () => {
     const rows = [];
-    for (let offset = 0; ; offset += 100) {
+    for (let offset = 0; offset < MAX_PAGES * 100; offset += 100) {
       const r = await mgmt('GET', '/workspaces', { plane: 'workspace', query: { limit: 100, offset } });
       rows.push(...(r.workspaces || []));
       if ((r.workspaces || []).length < 100 || rows.length >= (r.total_count ?? Infinity)) return rows;
     }
+    return rows;
   };
   const allWorkspaces = () => swr('workspaces', 60_000, 3_600_000, fetchWorkspaces);
   // The admin console asks after the admin changed a role in SCM, so it always waits for a new list
@@ -224,7 +248,9 @@ export function createGateway(cfg) {
   // SCM authorises key calls only with the type in the path: /api-keys/{user|service}.
   // /api-keys and /api-keys/{id} are refused (AUTHZ_DENIED) for a workspace-scoped role.
   // Keys come back masked; the full value exists only at creation.
-  const listType = (ws, type) => all(`/api-keys/${type}`, { workspace_id: ws.id });
+  // One list per workspace and type for 30 s, shared by concurrent requests, so no one person can make the
+  // portal call SCM once per click.
+  const listType = (ws, type) => cached(`keys:${type}:${ws.id}`, 30_000, () => all(`/api-keys/${type}`, { workspace_id: ws.id }));
 
   function toKey(k) {
     const ul = k.usage_limits?.credit_limit ? k.usage_limits : null;
