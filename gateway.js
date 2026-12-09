@@ -257,30 +257,38 @@ export function createGateway(cfg) {
 
   /* ── Catalog ── */
   const perMillion = c => (c == null ? null : c * 10_000);  // cents per token → USD per 1M tokens
+  // Models come from /providers/models, which a workspace role may read: each row names its provider by id,
+  // so its gateway name is @<provider slug>/<model slug>. Prices live on the integration's model list, which
+  // is organisation-level and refused (403) to a workspace role; they are added only when that list answers.
   const catalog = ws => cached(`catalog:${ws.id}`, 300_000, async () => {
-    const [providers, integrations, mcp] = await Promise.all([
-      all('/providers', { workspace_id: ws.id }),
-      all('/integrations', { workspace_id: ws.id }),
-      all('/mcp-servers', { workspace_id: ws.id }),
+    const q = { workspace_id: ws.id };
+    const [providers, integrations, workspaceModels, mcp] = await Promise.all([
+      all('/providers', q), all('/integrations', q), all('/providers/models', q), all('/mcp-servers', q),
     ]);
+    const providerById = new Map(providers.map(p => [p.id, p]));
     const integrationById = new Map(integrations.flatMap(i => [[i.id, i], [i.slug, i]]));
-    const models = await Promise.all(providers.map(async p => {
-      const integ = integrationById.get(p.integration_id);
-      if (!integ) return [{ id: `@${p.slug}/<model>`, provider: p.name, input: null, output: null }];
+    const priced = new Map();   // provider id -> Map(model slug -> integration model), when the org-level list answers
+    await Promise.all(providers.map(async p => {
+      const integ = integrationById.get(p.integration_id) || integrationById.get(p.integration_slug);
+      if (!integ) return;
       try {
-        const r = await mgmt('GET', `/integrations/${encodeURIComponent(integ.slug)}/models`, { query: { workspace_id: ws.id } });
-        return (r.models || r.data || []).filter(m => m.enabled !== false).map(m => ({
-          id: `@${p.slug}/${m.slug}`, provider: p.name,
-          input: perMillion(m.pricing_config?.pay_as_you_go?.request_token?.price),
-          output: perMillion(m.pricing_config?.pay_as_you_go?.response_token?.price),
-        }));
-      } catch {
-        // The model list for an integration may need a wider role than the workspace; show the provider anyway.
-        return [{ id: `@${p.slug}/<model>`, provider: p.name, input: null, output: null }];
-      }
+        const r = await mgmt('GET', `/integrations/${encodeURIComponent(integ.slug)}/models`, { query: q });
+        priced.set(p.id, new Map((r.models || r.data || []).map(m => [m.slug, m])));
+      } catch { /* a workspace role cannot read it: no prices */ }
     }));
+    const models = workspaceModels.flatMap(m => {
+      const p = providerById.get(m.provider_details?.id);
+      if (!p) return [];
+      const info = priced.get(p.id)?.get(m.slug);
+      if (info?.enabled === false) return [];
+      return [{
+        id: `@${p.slug}/${m.slug}`, provider: p.name || p.slug,
+        input: perMillion(info?.pricing_config?.pay_as_you_go?.request_token?.price),
+        output: perMillion(info?.pricing_config?.pay_as_you_go?.response_token?.price),
+      }];
+    }).sort((a, b) => a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
     return {
-      models: models.flat(),
+      models,
       mcpServers: mcp.map(s => ({ slug: s.slug, name: s.name, description: s.description, auth_type: s.auth_type, status: s.status, url: s.url })),
     };
   });

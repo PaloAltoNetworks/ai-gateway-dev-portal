@@ -41,8 +41,8 @@ function seed(orgId) {
       key('kb02', 'tom-console-key', 'ws-quant', 'u-tom', null),
     ],
     providers: [
-      { slug: 'anthropic-prod', name: 'Anthropic', integration_id: 'int-anthropic', status: 'active' },
-      { slug: 'openai-prod', name: 'OpenAI', integration_id: 'int-openai', status: 'active' },
+      { id: 'prov-anthropic', slug: 'anthropic-prod', name: 'Anthropic', integration_id: 'int-anthropic', status: 'active' },
+      { id: 'prov-openai', slug: 'openai-prod', name: 'OpenAI', integration_id: 'int-openai', status: 'active' },
     ],
     integrations: [
       { id: 'int-anthropic', slug: 'anthropic', name: 'Anthropic', ai_provider_id: 'anthropic' },
@@ -56,6 +56,9 @@ function seed(orgId) {
       { slug: 'internal-docs', name: 'Internal Docs Search', auth_type: 'oauth', status: 'active', description: 'Search the internal knowledge base.', url: 'https://gateway.example.com/internal-docs/mcp' },
       { slug: 'market-data', name: 'Market Data', auth_type: 'headers', status: 'active', description: 'Real-time and historical market data tools.', url: 'https://gateway.example.com/market-data/mcp' },
     ],
+    // Integrations are organisation-level: a workspace role gets 403 on their model list (live, 2026-12-09).
+    // Tests set this to true to act as an org-level role that can read prices.
+    orgRole: false,
     calls: [],
   };
 }
@@ -145,12 +148,21 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     ['control', 'GET', /^\/providers$/, (q) => page(s.providers, q)],
     ['control', 'GET', /^\/integrations$/, (q) => page(s.integrations, q)],
     ['control', 'GET', /^\/integrations\/([^/]+)\/models$/, (q, [slug]) => {
+      if (!s.orgRole) return [403, { success: false, data: { message: 'You do not have enough permissions to execute this request' } }];
       const models = (s.models[slug] || []).map(([m, input, output, enabled = true]) => ({
         slug: m, name: m, enabled,
         pricing_config: { type: 'static', pay_as_you_go: { request_token: { price: input / 10_000 }, response_token: { price: output / 10_000 } } },
       }));
       return { total: models.length, models };
     }],
+    // The workspace's models, each pointing at its provider by id. Disabled models are not listed.
+    ['control', 'GET', /^\/providers\/models$/, (q) => page(s.providers.flatMap(p => {
+      const integ = s.integrations.find(i => i.id === p.integration_id);
+      return (s.models[integ?.slug] || []).filter(([, , , enabled = true]) => enabled).map(([m]) => ({
+        slug: m, base_model_slug: null, provider_count: 1, supported_providers: null,
+        provider_details: { id: p.id, ai_provider_id: integ.ai_provider_id, integration_id: integ.id }, object: 'provider',
+      }));
+    }), q)],
     ['control', 'GET', /^\/mcp-servers$/, (q) => page(s.mcpServers, q)],
   ];
 
