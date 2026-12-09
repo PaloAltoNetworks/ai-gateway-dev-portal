@@ -1,10 +1,10 @@
 name: Release
 
-# Every push to main that changes the app publishes a release:
+# A push to main that raises the version in package.json publishes that version:
 # - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
 # - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version.
-# The version is v<major.minor from package.json>.<run number>. To move to a new major or minor version,
-# change package.json; the patch number comes from the run.
+# The release notes are that version's section of CHANGELOG.md. CI makes every pull request that changes
+# the app raise the version and add the section, so a version already released means nothing to publish.
 on:
   push:
     branches: [main]
@@ -16,6 +16,7 @@ on:
       - 'config.js'
       - 'public/**'
       - 'package.json'
+      - 'CHANGELOG.md'
       - 'Dockerfile'
       - '.github/workflows/release.yml'
   # A manual run from another branch tests and builds, but publishes nothing: the release and the image
@@ -40,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -49,13 +51,24 @@ jobs:
         run: bun test
       - name: Work out the version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          minor=$(bun -e 'const [a, b] = (await Bun.file("package.json").json()).version.split("."); console.log(`${a}.${b}`)')
-          echo "version=v${minor}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "Version: v${minor}.${GITHUB_RUN_NUMBER}"
+          node .github/scripts/changelog.mjs check
+          version="v$(bun -e 'console.log((await Bun.file("package.json").json()).version)')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "$version is already released; nothing to publish."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Version: $version"
+          fi
 
   binaries:
     needs: test
+    if: needs.test.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: true
       matrix:
@@ -96,11 +109,12 @@ jobs:
 
   release:
     needs: [test, binaries]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.test.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: bin-*
@@ -116,14 +130,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$VERSION" --latest --title "$VERSION" --generate-notes --target "$GITHUB_SHA" \
+          node .github/scripts/changelog.mjs notes "$VERSION" > notes.md
+          gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/SHA256SUMS
 
   image:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.test.outputs.version }}

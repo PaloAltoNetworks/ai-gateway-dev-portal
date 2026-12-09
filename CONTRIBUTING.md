@@ -44,6 +44,7 @@ The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its clien
 - **No secrets or tenant data.** No keys, tokens, tenant or workspace IDs, internal hostnames or IP addresses in code, tests, docs or commits. Use `example.com` and placeholders.
 - **User-facing text.** Short, plain sentences in the second person. Say what to do and what happens. No filler words, no exclamation marks.
 - **Docs.** If you change what an admin sees or does, update the matching page in `docs/` in the same pull request.
+- **Version and changelog.** A change to the app (`main.js`, `server.js`, `admin.js`, `gateway.js`, `config.js`, `public/`, `Dockerfile`) raises the version in `package.json` and adds its section at the top of [CHANGELOG.md](CHANGELOG.md): `## 1.2.0 · 9 December 2026`, a one-line summary, then bullets that start with a bold phrase and say what people will notice, not how it was built. Run `node .github/scripts/changelog.mjs build` to update the site's Changelog page. Merging publishes the release with that section as its notes. Several pull requests can share one version: add to its section instead of raising it again until it is released.
 
 ## Pull requests
 
