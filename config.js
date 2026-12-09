@@ -35,7 +35,7 @@ export const emptyConfig = () => ({
   scm: { clientId: '', clientSecret: '', tsgId: '' },
   gateway: { url: '', portalName: DEFAULT_NAME },
   portal: { publicUrl: '', sessionSecret: '' },
-  sso: { issuer: '', clientId: '', clientSecret: '', groupsClaim: 'groups' },
+  sso: { issuer: '', clientId: '', clientSecret: '', groupsClaim: 'groups', emailClaim: 'email' },
   access: { mode: 'everyone', workspaceGroups: {} },
   directory: {},
   endpoints: {},

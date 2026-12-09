@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Kit · AI User Portal</title>
+<style>/* @app-css */</style>
+<style>
+  .gallery-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+  .gallery-col { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .gallery-note { font-size: 13px; line-height: 18px; color: var(--muted); }
+  @media (max-width: 759px) { .gallery-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div id="root">
+  <header class="topbar"><div class="wrap"><span class="sk" style="width:160px;height:20px"></span></div></header>
+  <main class="page wrap"><span class="sk" style="width:200px;height:28px"></span></main>
+</div>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script type="text/babel">
+/* @shared */
+
+const user = { name: 'Sarah Chen', email: 'sarah.chen@example.com' };
+const workspaces = [{ id: 'a', name: 'Quant research' }, { id: 'b', name: 'Data platform' }, { id: 'c', name: 'Mobile apps' }];
+const NAV = [{ key: 'start', label: 'Getting started' }, { key: 'overview', label: 'Overview' }, { key: 'keys', label: 'API keys' }, { key: 'catalog', label: 'Catalog' }];
+
+// Deterministic sample usage, so screenshots compare.
+const today = fillDays([], 30);
+const busy = today.map((d, i) => ({ date: d.date, value: [3, 8, 5, 0, 12, 18, 9, 4, 0, 0, 7, 14, 22, 19, 11, 6, 0, 3, 9, 15, 28, 24, 17, 8, 2, 0, 6, 13, 20, 16][i] }));
+const sparse = today.map((d, i) => ({ date: d.date, value: [4, 11, 19, 27].includes(i) ? [2, 1, 3, 1][[4, 11, 19, 27].indexOf(i)] : 0 }));
+const oneDay = today.map((d, i) => ({ date: d.date, value: i === 22 ? 1 : 0 }));
+const spend = today.map((d, i) => ({ date: d.date, value: Math.round(busy[i].value * 0.137 * 100) / 100 }));
+
+const keys = [
+  { id: 'k1', name: 'ci-pipeline', key: 'sk-…a91f', env: 'production', rate_limit: { value: 60, unit: 'rpm' }, credit_limit: 250, expires_at: '2027-03-01', status: 'active' },
+  { id: 'k2', name: 'notebook', key: 'sk-…04be', env: null, rate_limit: null, credit_limit: null, expires_at: '2026-11-02', status: 'expired' },
+  { id: 'k3', name: 'batch-eval', key: 'sk-…77c2', env: 'staging', rate_limit: { value: 1000, unit: 'rpd' }, credit_limit: 40, expires_at: null, status: 'exhausted' },
+];
+const keyColumns = [
+  { key: 'name', title: 'Name', render: k => <div><div style={{ fontWeight: 500, color: 'var(--ink)' }}>{k.name}</div><div className="mono muted" style={{ fontSize: 12 }}>{k.key}</div></div> },
+  { key: 'env', title: 'Environment', render: k => k.env || <span className="muted">None</span> },
+  { key: 'rate', title: 'Rate limit', render: k => (k.rate_limit ? fmtRate(k.rate_limit) : <span className="muted">Default</span>) },
+  { key: 'budget', title: 'Monthly budget', align: 'right', render: k => (k.credit_limit != null ? fmtUsd(k.credit_limit) : <span className="muted">No limit</span>) },
+  { key: 'expires', title: 'Expires', nowrap: true, render: k => (k.expires_at ? <span style={{ color: new Date(k.expires_at) < new Date() ? 'var(--danger)' : undefined }}>{fmtDate(k.expires_at, 'date')}</span> : <span className="muted">Never</span>) },
+  { key: 'status', title: 'Status', render: k => <Status status={k.status} /> },
+];
+
+const CURL = `curl https://gateway.example.com/v1/chat/completions \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "@openai/gpt-4o-mini", "messages": [{"role": "user", "content": "Hello"}]}'`;
+const ENV_FILE = `GATEWAY_URL=https://gateway.example.com/v1
+OIDC_ISSUER=https://login.example.com
+OIDC_CLIENT_ID=ai-user-portal
+OIDC_CLIENT_SECRET=••••••••••••
+SESSION_SECRET=••••••••••••`;
+
+const Bar = ({ onMenu }) => {
+  const [ws, setWs] = useState('a');
+  const narrow = useNarrow();
+  const current = workspaces.find(w => w.id === ws);
+  return (
+    <TopBar brand={<Brand name="AI User Portal" href="#" />}
+      right={narrow ? <IconButton label="Open menu" icon="menu" size="lg" tip="bottom-end" onClick={onMenu} /> : <>
+        <NavLinks items={NAV} active="overview" onSelect={() => {}} />
+        <AccountMenu user={user} items={[{ key: 'out', label: 'Sign out', icon: 'sign-out', href: '#' }]} />
+      </>}>
+      {!narrow && <>
+        <span className="topbar-div" aria-hidden="true" />
+        <Dropdown label="Workspace" items={workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws, onSelect: () => setWs(w.id) }))}
+          trigger={p => <MenuButton icon="chevrons-up-down" aria-label={`Workspace: ${current.name}`} title={current.name} {...p}>{current.name}</MenuButton>} />
+      </>}
+    </TopBar>
+  );
+};
+
+const Group = ({ title, children, note }) => (
+  <Section title={title} description={note}>{children}</Section>
+);
+
+const Gallery = () => {
+  const [name, setName] = useState('portal');
+  const [secret, setSecret] = useState('hunter2-but-longer');
+  const [replicas, setReplicas] = useState(2);
+  const [cpu, setCpu] = useState(70);
+  const [auto, setAuto] = useState(true);
+  const [all, setAll] = useState(false);
+  const [mode, setMode] = useState('groups');
+  const [groups, setGroups] = useState(['ml-eng', 'quant']);
+  const [metric, setMetric] = useState('requests');
+  const [target, setTarget] = useState('docker');
+  const [tab, setTab] = useState('models');
+  const [sheet, setSheet] = useState(location.hash === '#sheet');
+  const part = location.hash.slice(1);   // #a or #b shows half the gallery, for screenshots
+  useEffect(() => { const on = () => setSheet(location.hash === '#sheet'); addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
+
+  if (location.hash === '#doorway') return (
+    <Doorway title="AI User Portal" actions={<Button variant="primary" size="lg" block>Sign in with SSO</Button>}>Sign in with your company account.</Doorway>
+  );
+
+  return <>
+    <Bar onMenu={() => setSheet(true)} />
+    <Sheet open={sheet} onClose={() => { setSheet(false); if (location.hash === '#sheet') history.replaceState(null, '', '#'); }} label="Menu" brand={<Brand name="AI User Portal" />}>
+      <SheetChoices label="Workspace" items={workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === 'a', onSelect: () => setSheet(false) }))} />
+      <SheetDivider />
+      <NavLinks items={NAV} active="overview" vertical onSelect={() => setSheet(false)} />
+      <SheetDivider />
+      <Account user={user} />
+      <Button variant="ghost" icon="sign-out" href="#">Sign out</Button>
+    </Sheet>
+    <main id="main" className="page wrap">
+      <PageHeader title="Kit" description="Every component in every state, on the real styles. #a and #b show each half."
+        actions={<><ArrowLink href="#doorway">Doorway</ArrowLink><ArrowLink href="#sheet">Sheet</ArrowLink></>} />
+
+      {part !== 'b' && <>
+      <Group title="Buttons">
+        <div className="gallery-col">
+          {['primary', 'secondary', 'ghost', 'danger'].map(v => (
+            <div key={v} className="gallery-row">
+              <Button variant={v} size="sm">Small</Button>
+              <Button variant={v}>Medium</Button>
+              <Button variant={v} size="lg">Large</Button>
+              <Button variant={v} icon="plus">With icon</Button>
+              <Button variant={v} disabled>Disabled</Button>
+              <Button variant={v} loading>Loading</Button>
+            </div>
+          ))}
+          <div className="gallery-row">
+            <IconButton label="Download" icon="download" />
+            <IconButton label="Show secrets" icon="eye" size="sm" />
+            <IconButton label="Remove row" icon="trash" />
+            <IconButton label="Open menu" icon="menu" size="lg" active />
+            <CopyButton text="copied from the kit" />
+            <Button variant="secondary" iconRight="external" href="https://example.com" target="_blank">External</Button>
+          </div>
+          <div style={{ maxWidth: 320 }}><Button variant="primary" size="lg" block>Sign in with SSO</Button></div>
+        </div>
+      </Group>
+
+      <Group title="Inputs">
+        <div className="gallery-grid">
+          <div className="gallery-col">
+            <Field label="Portal name" help="Shown in the user portal and its browser tab."><Input value={name} onChange={setName} maxLength={80} width={320} /></Field>
+            <Field label="Client ID"><Input mono placeholder="name@1234567890.iam.panserviceaccount.com" /></Field>
+            <Field label="Focused"><Input value="https://portal.example.com" onChange={() => {}} /></Field>
+            <Field label="Issuer URL" error="Enter the issuer URL."><Input placeholder="https://login.example.com" /></Field>
+            <Field label="Email"><Input value="sarah.chen@" invalid="warning" onChange={() => {}} /></Field>
+            <Field label="Groups claim" optional><Input value="groups" disabled /></Field>
+          </div>
+          <div className="gallery-col">
+            <Field label="Client secret" help="Leave empty to keep the saved secret."><PasswordInput mono value={secret} onChange={setSecret} /></Field>
+            <Field label="User portal address"><InputGroup><Input placeholder="https://portal.example.com" aria-label="User portal address" /><Button>Check</Button></InputGroup></Field>
+            <div className="gallery-row">
+              <NumberInput value={replicas} onChange={setReplicas} min={1} max={50} aria-label="Replicas" />
+              <NumberInput value={cpu} onChange={setCpu} min={10} max={95} prefix="CPU" suffix="%" aria-label="CPU" />
+              <NumberInput value={1} min={1} max={50} prefix="Min" aria-label="Min" onChange={() => {}} />
+            </div>
+            <div className="gallery-row">
+              <Switch checked={auto} onChange={setAuto} label={auto ? '2 to 6 replicas at 70% CPU' : 'Off'} />
+              <Switch checked={false} onChange={() => {}} aria-label="Off switch" />
+              <Checkbox checked={all} onChange={setAll}>Everyone</Checkbox>
+              <Checkbox checked disabled>Disabled</Checkbox>
+            </div>
+            <Field label="Groups for Quant research"><TagInput value={groups} onChange={setGroups} suggestions={['ml-eng', 'quant', 'data-eng', 'platform', 'quant-interns']} placeholder="Type a group, then Enter" aria-label="Groups for Quant research" /></Field>
+            <TagInput value={['ml-eng']} disabled placeholder="Everyone sees it" aria-label="Groups, disabled" />
+          </div>
+        </div>
+        <div style={{ marginTop: 24, maxWidth: 720 }}>
+          <RadioCards aria-label="Who sees which workspace" value={mode} onChange={setMode} options={[
+            { value: 'everyone', title: 'Everyone sees every workspace', description: 'No group rules.' },
+            { value: 'groups', title: 'Groups per workspace', description: 'People see a workspace when they are in one of its groups.' },
+          ]} />
+        </div>
+      </Group>
+
+      <Group title="Segmented">
+        <div className="gallery-col">
+          <div className="gallery-row">
+            <Segmented aria-label="Catalog" value={tab} onChange={setTab} options={[{ value: 'models', label: 'Models', count: 12 }, { value: 'mcp', label: 'MCP servers', count: 3 }]} />
+            <Segmented size="sm" aria-label="Metric" value={metric} onChange={setMetric} options={[{ value: 'requests', label: 'Requests' }, { value: 'spend', label: 'Spend' }]} />
+          </div>
+          <Segmented aria-label="Target" value={target} onChange={setTarget} block={usePhone()} options={[{ value: 'docker', label: 'Docker', icon: 'docker' }, { value: 'kubernetes', label: 'Kubernetes', icon: 'kubernetes' }, { value: 'linux', label: 'Linux', icon: 'linux' }]} />
+        </div>
+      </Group>
+
+      <Group title="Tags and statuses">
+        <div className="gallery-col">
+          <div className="gallery-row">{['neutral', 'accent', 'success', 'warning', 'danger'].map(t => <Tag key={t} tone={t}>{t[0].toUpperCase() + t.slice(1)}</Tag>)}<Tag>openai</Tag><Tag tone="warning">Not done</Tag></div>
+          <div className="gallery-row">{['active', 'available', 'exhausted', 'expired', 'revoked', 'disabled', 'pending'].map(s => <Status key={s} status={s} />)}</div>
+          <div className="gallery-row"><CopyField value="https://portal.example.com/auth/callback" /><span>Inline <Code>portal.env</Code> code.</span><ArrowLink href="#" external>Read the guide</ArrowLink></div>
+        </div>
+      </Group>
+
+      <Group title="Stat tiles">
+        <div className="stat-grid">
+          <StatTile label="Spend" value={fmtUsd(1234.5)} trend="+12.5%" sub="vs. previous 30 days" />
+          <StatTile label="Requests" value={fmtCount(12940)} trend="-3.1%" sub="vs. previous 30 days" />
+          <StatTile label="Active keys" loading />
+        </div>
+      </Group>
+
+      <Group title="Usage chart">
+        <div className="gallery-col">
+          <Card title={metric === 'spend' ? 'Spend per day' : 'Requests per day'}
+            actions={<Segmented size="sm" aria-label="Metric" value={metric} onChange={setMetric} options={[{ value: 'requests', label: 'Requests' }, { value: 'spend', label: 'Spend' }]} />}>
+            {metric === 'spend'
+              ? <BarChart data={spend} label="Spend per day" format={fmtUsd} formatAxis={v => `$${fmtCompact(v)}`} />
+              : <BarChart data={busy} label="Requests per day" integer format={v => plural(v, 'request')} formatAxis={fmtCompact} />}
+          </Card>
+          <div className="gallery-grid">
+            <Card title="Sparse days"><BarChart data={sparse} label="Requests per day" integer format={v => plural(v, 'request')} /></Card>
+            <Card title="One request"><BarChart data={oneDay} label="Requests per day" integer format={v => plural(v, 'request')} /></Card>
+          </div>
+          <Card title="Requests per day"><Empty title="No requests in the last 30 days" action={<ArrowLink href="#start">Send your first request</ArrowLink>} /></Card>
+        </div>
+      </Group>
+
+      </>}
+      {part !== 'a' && <>
+      <Group title="Terminal and code">
+        <div className="gallery-col">
+          <Terminal>~/.ai-user-portal/bin/ai-user-portal admin</Terminal>
+          <Terminal highlight={['YOUR_API_KEY']}>{CURL}</Terminal>
+          <Terminal label="To start the console again" nowrap>{'docker run -d --name ai-user-portal --env-file portal.env -p 3000:3000 --restart unless-stopped ghcr.io/example/ai-user-portal:1.1.0'}</Terminal>
+          <CodeBlock name="portal.env" code={ENV_FILE} maxHeight={420} actions={<><IconButton label="Show secrets" icon="eye" size="sm" tip="top-end" /><IconButton label="Download" icon="download" size="sm" tip="top-end" /></>} />
+          <CodeBlock code={'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ai-user-portal'} />
+        </div>
+      </Group>
+
+      <Group title="Steps">
+        <Steps items={[
+          { title: 'Get an API key', state: 'done', text: 'You have 3 keys in Quant research.', body: <Button size="sm">View keys</Button> },
+          { title: 'Send a request', state: 'current', body: <><Terminal highlight={['YOUR_API_KEY']}>{CURL}</Terminal><div className="gallery-row"><Button loading>Waiting for your request</Button><span className="muted">Send it from your app or terminal.</span></div></> },
+          { title: 'Locked step', state: 'locked', text: 'Its title and text are muted; the body still works.', body: <Button size="sm">Still usable</Button> },
+          { title: 'Not started', text: 'A plain todo step.' },
+        ]} />
+      </Group>
+
+      <Group title="Alerts and empty states">
+        <div className="gallery-col">
+          <Alert>Based on the most recent requests. Older ones may be missing.</Alert>
+          <Alert tone="success" title="Signed in. 3 workspaces found."><div className="tags"><Tag>Quant research</Tag><Tag>Data platform</Tag><Tag>Mobile apps</Tag></div></Alert>
+          <Alert tone="warning" title="Settings changed since it started.">Stop and start it again.</Alert>
+          <Alert tone="danger" title="Could not reach the gateway." action={<Button size="sm">Save without checking</Button>}>A gateway on a private network can fail this check.</Alert>
+          <Loaded state={{ error: new Error('The management API answered 503.'), reload: () => {} }} what="your keys">{() => null}</Loaded>
+          <Card><Empty title="No keys in Quant research">Ask your admin for one.</Empty></Card>
+        </div>
+      </Group>
+
+      <Group title="Tables">
+        <div className="gallery-col">
+          <Table label="API keys" columns={keyColumns} rows={keys} />
+          <Table label="Models" columns={keyColumns.slice(0, 2)} rows={[]} empty={<Empty title="No models in Quant research yet." />} />
+          <SkeletonTable rows={3} cols={5} />
+        </div>
+      </Group>
+
+      <Group title="Cards, sections and values">
+        <div className="gallery-grid">
+          <Card title="Service account" actions={<Button size="sm">Edit</Button>}>
+            <KeyValue rows={[['Client ID', <span className="mono">portal@1234567890.iam.panserviceaccount.com</span>], ['TSG ID', <span className="mono">1234567890</span>], ['Client secret', 'Saved'], ['Groups claim', null]]} />
+          </Card>
+          <Card title="Loading"><SkeletonLines rows={4} /></Card>
+        </div>
+      </Group>
+      </>}
+    </main>
+  </>;
+};
+
+mount(<Gallery />);
+</script>
+</body>
+</html>

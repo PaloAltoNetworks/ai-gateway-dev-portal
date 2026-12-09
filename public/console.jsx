@@ -46,18 +46,10 @@ const post = async (path, body) => {
 
 /* Shown when this browser has no valid session. */
 const NoAccess = () => (
-  <Centered>
-    <Flex vertical align="center" gap={20} style={{ maxWidth: 420, textAlign: 'center' }}>
-      <Mark size={40} />
-      <div>
-        <h1 style={{ margin: 0, fontSize: 24, lineHeight: '30px', fontWeight: 600, color: C.ink, letterSpacing: '-0.02em' }}>Open the link from your terminal</h1>
-        <div style={{ fontSize: 15, lineHeight: '24px', color: C.ink2, marginTop: 8 }}>
-          {!sessionError ? 'The admin console opens only from the link it prints.'
-            : /^Could not reach/.test(sessionError) ? sessionError : 'That link was already used.'} Press Enter in the terminal for a new one.
-        </div>
-      </div>
-    </Flex>
-  </Centered>
+  <Doorway title="Open the link from your terminal">
+    {!sessionError ? 'The admin console opens only from the link it prints.'
+      : /^Could not reach/.test(sessionError) ? sessionError : 'That link was already used.'} Press Enter in the terminal for a new one.
+  </Doorway>
 );
 
 /* ── Building blocks ────────────────────────────────────────────────────── */
@@ -65,107 +57,60 @@ const DOCS_FALLBACK = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/
 const docUrl = (base, path) => (base || DOCS_FALLBACK).replace(/\/?$/, '/') + path;
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 
-const Code = ({ children }) => (
-  <code style={{ fontFamily: C.mono, fontSize: 12.5, background: C.raised, borderRadius: 4, padding: '1px 5px',
-    color: C.ink, overflowWrap: 'anywhere' }}>{children}</code>
-);
-
-const TONES = {
-  success: [C.successSoft, C.success, icons.CheckCircleOutlined],
-  error: [C.dangerSoft, C.danger, icons.CloseCircleOutlined],
-  info: [C.accentSoft, C.accent, icons.InfoCircleOutlined],
-  warning: [C.warningSoft, C.warning, icons.ExclamationCircleOutlined],
-};
-/* An inline result or note: green for a passed check, red with the server's sentence for a failed one. */
-const Notice = ({ tone = 'info', title, children, action }) => {
-  const [bg, fg, Icon] = TONES[tone];
-  return (
-    <div role={tone === 'error' ? 'alert' : 'status'} style={{ background: bg, borderRadius: 10, padding: '12px 14px' }}>
-      <Flex gap={10} align="flex-start">
-        <Icon style={{ color: fg, fontSize: 16, marginTop: 2, flex: 'none' }} />
-        <div style={{ flex: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', color: C.ink, overflowWrap: 'anywhere' }}>
-          {title && <div style={{ fontWeight: 500 }}>{title}</div>}
-          {children && <div style={{ color: title ? C.ink2 : C.ink, marginTop: title ? 2 : 0 }}>{children}</div>}
-          {action && <div style={{ marginTop: 10 }}>{action}</div>}
-        </div>
-      </Flex>
-    </div>
-  );
-};
-
-const GuideLink = ({ href, children = 'Read the guide' }) => (
-  <a className="aiup-link" href={href} target="_blank" rel="noopener noreferrer" style={{ whiteSpace: 'nowrap' }}>
-    {children} <span aria-hidden="true">&rarr;</span>
-  </a>
-);
-
-/* The console's top bar: the mark and name, then whatever the page puts beside it. */
-const ConsoleHeader = ({ children, right }) => {
-  const mobile = useIsMobile();
-  return (
-    <header style={{ height: 56, display: 'flex', alignItems: 'center', gap: mobile ? 16 : 32, padding: mobile ? '0 16px' : '0 24px',
-      background: C.surface, borderBottom: `1px solid ${C.line}`, position: 'sticky', top: 0, zIndex: 10 }}>
-      <Brand name={mobile ? '' : PRODUCT} />
-      {children}
-      {right && <div style={{ marginInlineStart: 'auto', flex: 'none' }}>{right}</div>}
-    </header>
-  );
-};
-
-/* Label and value pairs. */
-const KV = ({ rows }) => (
-  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(96px, 140px) minmax(0, 1fr)', columnGap: 16, rowGap: 8 }}>
-    {rows.filter(Boolean).map(([k, v]) => (
-      <React.Fragment key={k}>
-        <Text style={{ color: C.muted }}>{k}</Text>
-        <div style={{ minWidth: 0, overflowWrap: 'anywhere', color: C.ink }}>{v ?? <Text style={{ color: C.muted }}>Not set</Text>}</div>
-      </React.Fragment>
-    ))}
-  </div>
+/* The console's top bar: the mark, the name and what this part of the console is ("Setup" or "Admin console"),
+   then nav: [{ key, label, href }] as quiet links on the right (active marks one), and right after them.
+   column: line up with the 880px task column. */
+const ConsoleBar = ({ label, nav, active, right, home, column }) => (
+  <TopBar column={column} brand={<Brand name={PRODUCT} label={label} href={home} />}
+    right={(nav || right) && <>{nav && <NavLinks items={nav} active={active} label="Console" />}{right}</>} />
 );
 
 /* What setup saved, one row per step with Edit. Setup's Review and the console's Settings both show it.
-   edit(step) returns the props for the Edit button (onClick or href). workspaces names the groups' workspaces. */
+   edit(step) returns the props for the Edit button ({ onClick } or { href }). workspaces names the groups' workspaces.
+   Built from the kit's card parts only, so it needs no page styles. */
 const SetupSummary = ({ setup, edit, workspaces = [] }) => {
   const { values: v, steps } = setup;
-  const mobile = useIsMobile();
   const wsName = id => workspaces.find(w => w.id === id)?.name || id;
   const groups = Object.entries(v.access?.workspaceGroups || {}).filter(([, l]) => l.length);
   const dir = Object.entries(v.directory || {});
-  const saved = on => on ? 'Saved' : <Text style={{ color: C.muted }}>Not saved</Text>;
-  const id = s => s && <span style={{ fontFamily: C.mono, fontSize: 12.5 }}>{s}</span>;
-  const tags = list => <Flex gap={4} wrap="wrap">{list.map(g => <Tag key={g} bordered={false} style={{ marginInlineEnd: 0 }}>{g}</Tag>)}</Flex>;
+  const saved = on => (on ? 'Saved' : <span className="muted">Not saved</span>);
+  const mono = s => s && <span className="mono">{s}</span>;
+  const tags = list => <span className="tags">{list.map(g => <Tag key={g}>{g}</Tag>)}</span>;
   const rows = [
     { key: 'scm', title: 'Service account', done: steps.scm,
-      body: <KV rows={[['Client ID', id(v.scm?.clientId)], ['TSG ID', id(v.scm?.tsgId)], ['Client secret', saved(v.scm?.hasSecret)]]} /> },
+      body: <KeyValue rows={[['Client ID', mono(v.scm?.clientId)], ['TSG ID', mono(v.scm?.tsgId)], ['Client secret', saved(v.scm?.hasSecret)]]} /> },
     { key: 'gateway', title: 'Gateway', done: steps.gateway,
-      body: <KV rows={[['Gateway URL', v.gateway?.url], ['Portal name', v.gateway?.portalName]]} /> },
+      body: <KeyValue rows={[['Gateway URL', v.gateway?.url], ['Portal name', v.gateway?.portalName]]} /> },
     { key: 'sso', title: 'Sign-in', done: steps.sso,
-      body: <KV rows={[['User portal address', v.portal?.publicUrl], ['Redirect URI', setup.redirectUri],
-        ['Issuer', v.sso?.issuer], ['Client ID', id(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)], ['Groups claim', v.sso?.groupsClaim]]} /> },
+      body: <KeyValue rows={[['User portal address', v.portal?.publicUrl],
+        ['Redirect URI', setup.redirectUri ? <CopyField value={setup.redirectUri} aria-label="Redirect URI" /> : null],
+        ['Issuer', v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)], ['Groups claim', v.sso?.groupsClaim],
+        ['Email claim', v.sso?.emailClaim || 'email']]} /> },
     { key: 'access', title: 'Workspace access', done: steps.access,
       body: !steps.access ? null : v.access.mode === 'groups'
-        ? <KV rows={groups.map(([id, l]) => [wsName(id), l.includes('*') ? 'Everyone' : tags(l)])} />
-        : <Text style={{ color: C.ink }}>Everyone sees every workspace.</Text> },
+        ? <KeyValue rows={groups.map(([id, l]) => [wsName(id), l.includes('*') ? 'Everyone' : tags(l)])} />
+        : <p>Everyone sees every workspace.</p> },
     { key: 'people', title: 'People', optional: true, done: steps.people,
-      body: dir.length ? <KV rows={dir.map(([email, uid]) => [email, id(uid)])} />
-        : <Text style={{ color: C.muted }}>No one yet. Developers see their keys once you add them.</Text> },
+      body: dir.length ? <KeyValue rows={dir.map(([email, uid]) => [email, mono(uid)])} />
+        : <p className="muted">No one added. Workspace members see their keys without this.</p> },
   ];
   return (
-    <Card bordered styles={{ body: { padding: 0 } }}>
-      {rows.map((r, i) => (
-        <div key={r.key} style={{ padding: mobile ? 16 : '18px 20px', borderTop: i ? `1px solid ${C.line}` : 'none' }}>
-          <Flex justify="space-between" align="center" gap={12} style={{ marginBottom: r.body || !r.done ? 10 : 0 }}>
-            <Flex align="center" gap={8}>
-              <span style={{ fontSize: 15, fontWeight: 600, color: C.ink }}>{r.title}</span>
-              {!r.done && <Tag bordered={false} style={{ marginInlineEnd: 0, color: r.optional ? C.muted : C.warning,
-                background: r.optional ? C.raised : C.warningSoft }}>{r.optional ? 'Optional' : 'Not done'}</Tag>}
-            </Flex>
-            <Button size="small" {...edit(r.key)}>Edit</Button>
-          </Flex>
-          {r.done || r.optional ? r.body : null}
-        </div>
-      ))}
-    </Card>
+    <section className="card summary">
+      {rows.map(r => {
+        const body = r.done || r.optional ? r.body : null;
+        return (
+          <div key={r.key} className="card-row">
+            <div className="card-head">
+              <h2 className="card-title">
+                {r.title}
+                {!r.done && <>{' '}<Tag tone={r.optional ? 'neutral' : 'warning'}>{r.optional ? 'Optional' : 'Not done'}</Tag></>}
+              </h2>
+              <div className="card-actions"><Button size="sm" aria-label={`Edit ${r.title}`} {...edit(r.key)}>Edit</Button></div>
+            </div>
+            {body && <div className="card-body">{body}</div>}
+          </div>
+        );
+      })}
+    </section>
   );
 };

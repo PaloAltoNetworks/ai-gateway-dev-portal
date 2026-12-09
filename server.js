@@ -11,8 +11,9 @@ import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
-// The shared look and building blocks are inlined into the page at startup.
+// The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
+import appCss from './public/app.css' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 
 /* ── Pages: JSX compiled once at startup, a fresh CSP nonce per response ── */
@@ -46,7 +47,12 @@ export function compilePage(html, name = 'page') {
 }
 export const newNonce = () => crypto.randomBytes(18).toString('base64');
 
-const USER_PAGE = compilePage(userHtml.replace('/* @shared */', () => sharedJsx), 'public/index.html');
+const USER_HTML = userHtml.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx);
+const USER_PAGE = compilePage(USER_HTML, 'public/index.html');
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+// The portal name goes in the served <title>, so the sign-in screen and the first tab title carry it.
+const userPageNamed = name => (name === 'AI User Portal' ? USER_PAGE
+  : compilePage(USER_HTML.replace('<title>AI User Portal</title>', () => `<title>${escapeHtml(name)}</title>`), 'public/index.html'));
 const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
   "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
@@ -75,6 +81,7 @@ export function createApp(env = process.env) {
       docsUrl: env.DOCS_URL || null,
     },
   };
+  const userPage = userPageNamed(cfg.userUi.portalName);
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
   if (cfg.sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
@@ -189,7 +196,7 @@ export function createApp(env = process.env) {
   const page = (req, res) => {
     const nonce = newNonce(), headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache',
       'content-security-policy': userCsp(nonce), vary: 'accept-encoding' };
-    let body = USER_PAGE(nonce);
+    let body = userPage(nonce);
     // The page carries the whole UI inline, so compress it for people far from the server.
     if (/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) { body = zlib.gzipSync(body); headers['content-encoding'] = 'gzip'; }
     res.writeHead(200, headers);

@@ -19,11 +19,12 @@ import {
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
+import appCss from './public/app.css' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 import consoleJsx from './public/console.jsx' with { type: 'text' };
 
 export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
-const withShared = html => html.replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
+const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
 const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title></head><body style="font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#0B0B0D;background:#FAFAFA">${body}</body></html>`;
@@ -36,7 +37,8 @@ const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 
 const LINK_USED = 'This link was already used, or it is from an earlier start of the console. Each link works once. Press Enter in the terminal where the console runs to print a new link, or stop the console with Ctrl+C and start it again.';
 
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People' };
-const REQUIRED_STEPS = ['scm', 'gateway', 'sso', 'access'];
+// Sign-in can wait: the portal needs it before it goes live, not to finish setup.
+const REQUIRED_STEPS = ['scm', 'gateway', 'access'];
 const BODY_LIMIT = 64 * 1024;
 const newSecret = () => crypto.randomBytes(32).toString('base64url');
 
@@ -66,7 +68,9 @@ const digest = s => crypto.createHash('sha256').update(String(s)).digest();
 const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && crypto.timingSafeEqual(digest(a), digest(b));
 
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin' } = {}) {
+// reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
+// again and again; the installed console never does.
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -90,10 +94,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
 
   /* ── Service account ── */
   const scmError = err => {
-    if (err.authStatus === 401 || err.authStatus === 403) return 'Strata Cloud Manager did not accept this client ID and secret.';
+    // Strata Cloud Manager shows a new account's ID and secret before its role is saved, so each refusal
+    // below also points at the role.
+    if (err.authStatus === 401 || err.authStatus === 403) return 'Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the View Only Administrator role on All Apps & Services.';
     if (err.authStatus === 400) return 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.';
     if (err.authStatus) return `Strata Cloud Manager could not sign the service account in (HTTP ${err.authStatus}). Try again in a few minutes.`;
-    if (err instanceof HttpError) return 'The service account signed in, but Strata Cloud Manager would not list its workspaces. Check its roles, then check again.';
+    if (err instanceof HttpError) return 'The service account signed in, but Strata Cloud Manager would not list its workspaces. Check that it has the View Only Administrator role on All Apps & Services, then check again.';
     return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
   };
   const listWorkspaces = async (g = gateway()) => {
@@ -113,7 +119,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     next.scm = { clientId, clientSecret, tsgId };
     const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(envObject(next)), { routes: CONSOLE_ROUTES }));
     if (!workspaces.length) {
-      fail('The service account signed in, but it has no role on any AI Gateway workspace. Give it a role on the workspaces the portal should show, then check again.');
+      fail('The service account signed in, but it cannot see any AI Gateway workspace. Give it the View Only Administrator role on All Apps & Services, then check again.');
     }
     next.steps.scm = now();
     save(next);
@@ -158,6 +164,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!clientSecret) fail('Client secret is required.');
     const groupsClaim = text(b.groupsClaim, 'Groups claim', { required: false, max: 200 }) || 'groups';
     if (/\s|"/.test(groupsClaim)) fail('Groups claim cannot contain spaces or quotes.');
+    const emailClaim = text(b.emailClaim, 'Email claim', { required: false, max: 200 }) || 'email';
+    if (/\s|"/.test(emailClaim)) fail('Email claim cannot contain spaces or quotes.');
 
     const d = await discover(issuer);
     if (String(d.issuer || '').replace(/\/+$/, '') !== issuer) {
@@ -190,7 +198,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     }
     const next = draft();
     next.portal = { ...next.portal, publicUrl, sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
-    next.sso = { issuer, clientId, clientSecret, groupsClaim };
+    next.sso = { issuer, clientId, clientSecret, groupsClaim, emailClaim };
     next.steps.sso = now();
     save(next);
     return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials };
@@ -277,7 +285,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
-      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, groupsClaim: cfg.sso.groupsClaim },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, groupsClaim: cfg.sso.groupsClaim, emailClaim: cfg.sso.emailClaim },
       access: { mode: cfg.access.mode, workspaceGroups: cfg.access.workspaceGroups },
       directory: cfg.directory,
     },
@@ -291,7 +299,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let workspaces = [], workspacesError = null;
     try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
     return {
-      workspaces, workspacesError, publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      workspaces, workspacesError, signIn: !!cfg.steps.sso, publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
@@ -320,6 +328,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
 
   async function checkSignIn(base) {
     const name = 'Sign-in is wired';
+    if (!cfg.steps.sso) return { name, ok: false, detail: 'Sign-in is not set up. Set it up in Settings, then deploy the new files.' };
     let d;
     try { d = await discover(cfg.sso.issuer); } catch (err) {
       return { name, ok: false, detail: `Sign-in could not be checked. ${err instanceof Fail ? err.message : 'Your SSO provider could not be reached.'}` };
@@ -376,6 +385,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   });
   async function startLocal() {
     if (local) return localState();
+    if (!cfg.steps.sso) fail('Set up sign-in first. The user portal signs people in with your identity provider.');
     for (let p = 3000; p <= 3010; p++) {
       if (!(await freeOnIpv6(p))) continue;
       const url = `http://localhost:${p}`;
@@ -454,7 +464,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // admin's browser used it. A tab that already has a session keeps it.
     if (route === 'POST /api/session') {
       if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED });
-      launchCode = null;
+      if (!reuseLaunchCode) launchCode = null;
       const session = newSecret();
       sessions.add(digest(session).toString('base64'));
       return json(res, 200, { ok: true, session });

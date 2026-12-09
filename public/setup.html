@@ -3,61 +3,136 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>Setup · AI User Portal</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233451E0'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M8 15.5a8 8 0 0 1 16 0V27h-3.2a4.8 4.8 0 0 0-9.6 0H8ZM16 13a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4Z'/%3E%3C/svg%3E">
+<title>Setup · Admin console</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FFFFFF'/%3E%3Cpath d='M9 26.5V15a7 7 0 0 1 14 0v11.5' fill='none' stroke='%233451E0' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.9' fill='%233451E0'/%3E%3Cpath d='M11.6 26.5a4.4 4.4 0 0 1 8.8 0Z' fill='%233451E0'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- The loading screen: plain HTML and CSS in #root, painted before any script loads. React replaces it. -->
+<style>/* @app-css */</style>
+<!-- Setup only: the docs grid (a step rail beside one text column), the phone progress row and the step frame. -->
 <style>
-  html, body { margin: 0; background: #FAFAFA; }
-  @media (prefers-color-scheme: dark) { html, body { background: #0B0B0D; } }
-  .sk { --sk-bg:#FAFAFA; --sk-panel:#FFFFFF; --sk-line:#E7E7EA; --sk-block:#F0F0F2; --sk-mark:#3451E0; --sk-ink:#0B0B0D; --sk-ink2:#52525B; --sk-sep:#D4D4D8;
-        position: fixed; inset: 0; display: grid; grid-template-rows: 56px 1fr; background: var(--sk-bg); }
-  @media (prefers-color-scheme: dark) { .sk { --sk-bg:#0B0B0D; --sk-panel:#141417; --sk-line:#26262B; --sk-block:#1C1C20; --sk-mark:#7C94FF; --sk-ink:#EDEDF0; --sk-ink2:#B4B4BC; --sk-sep:#34343A; } }
-  .sk-head { background: var(--sk-panel); border-bottom: 1px solid var(--sk-line); display: flex; align-items: center; gap: 10px; padding: 0 24px; }
-  .sk-name { font: 600 15px/1 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: -0.01em; color: var(--sk-ink); white-space: nowrap; }
-  .sk-sep { width: 1px; height: 16px; background: var(--sk-sep); margin-left: 2px; }
-  .sk-sub { font: 400 14px/1 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--sk-ink2); margin-left: 2px; }
-  .sk-mark { width: 22px; height: 22px; color: var(--sk-mark); flex: none; }
-  .sk-frame { width: calc(100% - 48px); max-width: 872px; height: 560px; margin: 40px auto 0; display: grid; grid-template-columns: 196px 1fr;
-              background: var(--sk-panel); border: 1px solid var(--sk-line); border-radius: 14px; overflow: hidden; }
-  .sk-rail { border-right: 1px solid var(--sk-line); padding: 28px 20px; display: flex; flex-direction: column; gap: 20px; }
-  .sk-form { padding: 40px 48px; display: flex; flex-direction: column; gap: 14px; }
-  .sk b { display: block; border-radius: 6px; background: var(--sk-block); animation: sk 1.6s ease-in-out infinite alternate; }
-  @keyframes sk { to { opacity: .55; } }
-  @media (prefers-reduced-motion: reduce) { .sk b { animation: none; } }
-  @media (max-width: 767px) { .sk-frame { grid-template-columns: 1fr; width: calc(100% - 32px); margin-top: 16px; } .sk-rail { display: none; } .sk-form { padding: 24px 20px; } .sk-head { padding: 0 16px; } .sk-name, .sk-sep { display: none; } .sk-sub { margin-left: -2px; } }
+  .setup { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-7); padding-top: var(--space-7); padding-bottom: var(--space-9); }
+  .setup-main { min-width: 0; max-width: var(--prose); }
+
+  /* The rail: six steps, a line from circle to circle */
+  .rail { position: sticky; top: calc(var(--topbar-h) + var(--space-7)); align-self: start; }
+  .rail ol { list-style: none; margin: 0; padding: 0; }
+  .rail li { position: relative; padding-bottom: 18px; }
+  .rail li:last-child { padding-bottom: 0; }
+  .rail li:not(:last-child)::before { content: ""; position: absolute; left: 10.5px; top: 28px; bottom: 6px; width: 1px; background: var(--line); }
+  .rail-step { display: flex; align-items: flex-start; gap: var(--space-3); width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+               color: var(--ink-2); font-size: var(--text-sm); line-height: 22px; transition: color var(--dur) var(--ease); }
+  .rail-step:hover { color: var(--ink); }
+  .rail-step[aria-current="step"] { color: var(--ink); font-weight: var(--weight-medium); }
+  .rail-num { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface);
+              color: var(--muted); font-size: var(--text-xs); line-height: 1; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+  .rail-step[aria-current="step"] .rail-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .rail-step.done .rail-num { background: var(--success-soft); border-color: transparent; color: var(--success); }
+  .rail-num svg { width: 10px; height: 10px; stroke-width: 2; }
+  .rail-opt { display: block; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-regular); color: var(--muted); }
+  .rail-row { display: flex; align-items: center; gap: var(--space-3); }
+
+  /* Below 960: the progress row */
+  .progress { margin-bottom: var(--space-5); }
+  .progress .menu-btn { max-width: calc(100% + 10px); margin-left: -10px; }
+  .progress .menu-item .rail-num { width: 20px; height: 20px; font-size: 11px; }
+  .progress .menu-item[aria-checked="true"] .rail-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .progress .menu-item .rail-num.done { background: var(--success-soft); border-color: transparent; color: var(--success); }
+  .progress-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: var(--space-2); }
+  .progress-track span { height: 3px; border-radius: var(--radius-full); background: var(--line); }
+  .progress-track .on { background: var(--accent); }
+
+  /* One step: title, intro, the work, then the guide link and actions */
+  .stepframe .page-header { margin-bottom: var(--space-6); }
+  .stepframe-body { display: flex; flex-direction: column; gap: 20px; }
+  .stepframe-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); flex-wrap: wrap;
+                    margin-top: var(--space-3); padding-top: var(--space-5); border-top: 1px solid var(--line); }
+  .stepframe-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-left: auto; }
+
+  /* What to do elsewhere first */
+  .before { list-style: none; margin: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: var(--space-2); background: var(--raised); border-radius: var(--radius-md); }
+  .before li { display: flex; gap: 10px; min-width: 0; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); }
+  .before-n { flex: none; min-width: 1ch; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .before-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .before-t > .copy-field, .before-t > .before-sub { display: flex; width: fit-content; margin-top: var(--space-2); }
+  .before .copy-field, .before :not(pre) > code { background: var(--surface); }
+  .before .copy-field .copy-icon:hover { background: var(--raised); }
+  .before .muted { margin-top: 6px; }
+  .before b { font-weight: var(--weight-medium); color: var(--ink); }
+
+
+  /* Workspace access: one row per workspace */
+  .ws-list { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+  .ws-row { display: flex; flex-direction: column; gap: var(--space-2); padding: 14px; }
+  .ws-row + .ws-row { border-top: 1px solid var(--line); }
+  .ws-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; }
+  .ws-name { min-width: 0; font-weight: var(--weight-medium); color: var(--ink); overflow-wrap: anywhere; }
+  .ws-summary { color: var(--ink-2); }
+
+  /* People */
+  .people td .input { min-width: 180px; }
+  .people td.email .input { min-width: 200px; }
+  .people .uid { font-family: var(--font-mono); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+  .people .keys-ws { display: block; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); overflow-wrap: anywhere; }
+  .people-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .people-foot .hint { margin-left: auto; }
+  .tcard .input { min-width: 0; }
+
+  @media (max-width: 959px) {
+    .setup { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: var(--space-6); }
+    .setup-main { max-width: none; }
+  }
+  @media (max-width: 759px) {
+    .setup { padding-top: var(--space-5); padding-bottom: var(--space-8); }
+    .stepframe .page-header { margin-bottom: var(--space-5); }
+    .stepframe-foot { flex-direction: column-reverse; align-items: stretch; gap: var(--space-5); }
+    .stepframe-foot > .arrow-link { align-self: flex-start; }
+    .stepframe-actions { flex-wrap: nowrap; margin-left: 0; }
+    .stepframe-actions .btn { height: 40px; }
+    .stepframe-actions .btn:last-child { flex: 1 1 auto; }
+    .people-foot { flex-direction: column; align-items: flex-start; }
+    .people-foot .hint { margin-left: 0; }
+  }
 </style>
 </head>
 <body>
+<!-- The loading screen: plain HTML in #root, painted before any script loads, with the kit's own classes.
+     React replaces it, and renders the same markup again while /api/setup answers. -->
 <div id="root">
-  <div class="sk" aria-busy="true" aria-label="Loading">
-    <div class="sk-head"><svg class="sk-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk-name">AI User Portal</span><span class="sk-sep"></span><span class="sk-sub">Setup</span></div>
-    <div>
-      <div class="sk-frame">
-        <div class="sk-rail"><b style="height:12px;width:80%"></b><b style="height:12px;width:55%"></b><b style="height:12px;width:50%"></b><b style="height:12px;width:85%"></b><b style="height:12px;width:45%"></b><b style="height:12px;width:50%"></b></div>
-        <div class="sk-form">
-          <b style="height:28px;width:220px"></b><b style="height:12px;width:85%"></b>
-          <b style="height:84px;margin-top:12px"></b>
-          <b style="height:12px;width:90px;margin-top:12px"></b><b style="height:36px"></b>
-          <b style="height:12px;width:110px;margin-top:8px"></b><b style="height:36px"></b>
-        </div>
-      </div>
+  <div class="app" aria-busy="true" aria-label="Loading">
+    <header class="topbar"><div class="wrap">
+      <span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div"></span><span class="brand-label">Setup</span></span>
+      <div class="topbar-main"></div>
+    </div></header>
+    <div class="wrap setup">
+      <aside class="rail hide-narrow"><ol>
+        <li><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:112px;height:12px"></span></span></li>
+        <li><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:64px;height:12px"></span></span></li>
+        <li><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:56px;height:12px"></span></span></li>
+        <li><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:124px;height:12px"></span></span></li>
+        <li style="padding-bottom:34px"><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:52px;height:12px"></span></span></li>
+        <li><span class="rail-row"><span class="rail-num"></span><span class="sk" style="width:56px;height:12px"></span></span></li>
+      </ol></aside>
+      <main class="setup-main">
+        <div class="progress only-narrow"><span class="sk" style="width:220px;height:14px;margin:9px 0"></span><div class="progress-track"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+        <span class="sk sk-h1" style="width:220px"></span>
+        <span class="sk sk-desc" style="width:440px"></span>
+        <span class="sk" style="height:72px;margin-top:38px;border-radius:10px"></span>
+        <span class="sk" style="width:80px;height:12px;margin-top:24px"></span>
+        <span class="sk" style="height:36px;margin-top:10px"></span>
+        <span class="sk" style="width:104px;height:12px;margin-top:24px"></span>
+        <span class="sk" style="height:36px;margin-top:10px"></span>
+      </main>
     </div>
   </div>
 </div>
 
-<!-- Every CDN file is pinned with Subresource Integrity: these pages run with the console's authority.
-     To change a version, update the hash too (sha384 of the npm package file). The console draws no
-     charts, so it skips Recharts. They sit after #root so the loading screen paints while they download. -->
+<!-- The only CDN files: React and ReactDOM, pinned with Subresource Integrity, as these pages run with the
+     console's authority. To change a version, update the hash too (sha384 of the npm package file). They
+     sit after #root so the loading screen paints while they download. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/reset.css" integrity="sha384-Rh5FRX7P6eIAOLQJXihyUaEa7SElWzcO7ZQk3pb6YhVJVfBq1m7QAZXxSy+lIAuJ" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/antd@5.21.6/dist/antd.min.js" integrity="sha384-1ze60FOGMhsi3zU3v7O7PGIFBE87DkMdXQVT5/F/58SUw71INBK85/qlthZLssYO" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ant-design/icons@5.5.1/dist/index.umd.min.js" integrity="sha384-J5lm77JGjC7EuHnzWqjMdlYvwoP27NQaCfXkqmbuHANgQG2aW9RmKjrme3/aMjTX" crossorigin="anonymous"></script>
 
 <!-- The admin console's Setup. admin.js inlines public/shared.jsx and public/console.jsx at the markers
      below and compiles the JSX once at startup, so the browser runs plain JavaScript. -->
@@ -68,70 +143,59 @@
 /* Setup. One step per screen; every step checks its answers against the real service before admin.js
    saves them. The URL hash names the step (#scm, #gateway, ...) so Settings can link to one. */
 
-const { Input, Radio, Select, Checkbox } = antd;
-
 const STEPS = [
-  { key: 'scm', title: 'Service account', doc: 'install.html#service-account' },
-  { key: 'gateway', title: 'Gateway', doc: 'install.html#gateway' },
-  { key: 'sso', title: 'Sign-in', doc: 'install.html#sso' },
-  { key: 'access', title: 'Workspace access', doc: 'install.html#access' },
-  { key: 'people', title: 'People', doc: 'install.html#people', optional: true },
-  { key: 'review', title: 'Review', doc: 'deploy.html#docker' },
+  { key: 'scm', title: 'Service account' },
+  { key: 'gateway', title: 'Gateway' },
+  { key: 'sso', title: 'Sign-in' },
+  { key: 'access', title: 'Workspace access' },
+  { key: 'people', title: 'People', optional: true },
+  { key: 'review', title: 'Review' },
 ];
-const RAIL = STEPS;
-const REQUIRED = ['scm', 'gateway', 'sso', 'access'];
-const stepFromHash = () => { const h = window.location.hash.slice(1); return STEPS.some(s => s.key === h) ? h : null; };
+// Sign-in can wait until the portal goes live; Review and Deploy say so.
+const REQUIRED = ['scm', 'gateway', 'access'];
+const SCM_ACCESS = 'https://stratacloudmanager.paloaltonetworks.com/settings/iam/access';
+const ext = { target: '_blank', rel: 'noopener noreferrer' };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ── Building blocks ────────────────────────────────────────────────────── */
 /* A short numbered list of what to do elsewhere first. */
 const Before = ({ items }) => (
-  <ol style={{ listStyle: 'none', margin: 0, padding: '14px 16px', background: C.raised, borderRadius: 10,
-    display: 'flex', flexDirection: 'column', gap: 8 }}>
+  <ol className="before">
     {items.map((it, i) => (
-      <li key={i} style={{ display: 'flex', gap: 10, fontSize: 14, lineHeight: '20px', color: C.ink2, minWidth: 0 }}>
-        <span style={{ color: C.muted, width: 10, flex: 'none', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</span>
-        <div style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{it}</div>
-      </li>
+      <li key={i}><span className="before-n" aria-hidden="true">{i + 1}</span><div className="before-t">{it}</div></li>
     ))}
   </ol>
 );
 
-const Field = ({ label, help, children }) => (
-  <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-    <span style={{ fontSize: 14, fontWeight: 500, color: C.ink }}>{label}</span>
-    {children}
-    {help && <span style={{ fontSize: 12, lineHeight: '16px', color: C.muted }}>{help}</span>}
-  </label>
-);
-
-/* Every step: title, one short intro, the step's content, then the guide link and actions. */
-const StepFrame = ({ title, guide, intro, children, actions }) => (
-  <Flex vertical gap={20}>
-    <div>
-      <h1 style={{ margin: 0, fontSize: 28, lineHeight: '34px', fontWeight: 600, color: C.ink, letterSpacing: '-0.02em' }}>{title}</h1>
-      {intro && <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: '24px', color: C.ink2 }}>{intro}</p>}
+/* Every step: title, one short intro, the step's content, then the guide link and actions (primary last). */
+const StepFrame = ({ title, intro, guide, actions, children }) => (
+  <div className="stepframe">
+    <PageHeader title={title} description={intro} />
+    <div className="stepframe-body">
+      {children}
+      <div className="stepframe-foot">
+        {guide ? <ArrowLink href={guide} external>Read the guide</ArrowLink> : <span />}
+        <div className="stepframe-actions">{actions}</div>
+      </div>
     </div>
-    {children}
-    <Flex justify="space-between" align="center" gap={12} wrap="wrap"
-      style={{ paddingTop: 20, marginTop: 4, borderTop: `1px solid ${C.line}` }}>
-      {guide ? <GuideLink href={guide} /> : <span />}
-      <Flex gap={8} wrap="wrap" justify="flex-end">{actions}</Flex>
-    </Flex>
-  </Flex>
+  </div>
 );
 
-const Back = ({ to, go }) => <Button type="text" onClick={() => go(to)}>Back</Button>;
+const Back = ({ to, go }) => <Button variant="ghost" onClick={() => go(to)}>Back</Button>;
 
-/* The primary action of a check step: "Check" until a check passes, then "Continue". */
+/* "Check" until a check passes, then "Check again" and "Continue". */
 const CheckButtons = ({ passed, busy, onCheck, onNext }) => passed ? (
   <>
     <Button onClick={onCheck} loading={busy}>Check again</Button>
-    <Button type="primary" onClick={onNext}>Continue</Button>
+    <Button variant="primary" onClick={onNext}>Continue</Button>
   </>
-) : <Button type="primary" onClick={onCheck} loading={busy}>Check</Button>;
+) : <Button variant="primary" onClick={onCheck} loading={busy}>Check</Button>;
 
-const Failed = ({ result }) => result && !result.ok ? <Notice tone="error">{result.error}</Notice> : null;
+const Failed = ({ result }) => (result && !result.ok ? <Alert tone="danger">{result.error}</Alert> : null);
+
+const NeedScm = ({ go, children }) => (
+  <Alert tone="warning" action={<Button size="sm" onClick={() => go('scm')}>Go to Service account</Button>}>{children}</Alert>
+);
 
 /* ── Service account ────────────────────────────────────────────────────── */
 // The TSG ID is the number inside the client ID: <name>@<tsg_id>.iam.panserviceaccount.com
@@ -145,13 +209,12 @@ const ScmStep = ({ setup, reload, go, doc }) => {
   const dirty = f.clientId !== (v.clientId || '') || f.clientSecret !== '' || f.tsgId !== (v.tsgId || '');
   const passed = result?.ok || (setup.steps.scm && !dirty && !result);
 
-  const onClientId = e => {
-    const clientId = e.target.value;
+  const onClientId = clientId => {
     // Fill the TSG ID from the client ID unless the admin typed a different one.
     setF(p => ({ ...p, clientId, tsgId: !p.tsgId || p.tsgId === tsgFromClientId(p.clientId) ? tsgFromClientId(clientId) || p.tsgId : p.tsgId }));
     setResult(null);
   };
-  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+  const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
 
   const check = async () => {
     const missing = !f.clientId.trim() ? 'Enter the client ID.' : !f.clientSecret && !v.hasSecret ? 'Enter the client secret.'
@@ -169,28 +232,25 @@ const ScmStep = ({ setup, reload, go, doc }) => {
       intro="The user portal reads your workspaces with this account. Developers never see it."
       actions={<CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('gateway')} />}>
       <Before items={[
-        'In Strata Cloud Manager, add a service account.',
-        'Give it a role on each AI Gateway workspace to show.',
+        <>In Strata Cloud Manager, open <a href={SCM_ACCESS} {...ext}>Identity &amp; Access</a>. Choose <b>Add Identity</b>, then <b>Service Account</b>.</>,
+        'Name it. Copy the client ID and client secret, and paste them below.',
+        <>On the next screen, set <b>Apps &amp; Services</b> to <b>All Apps &amp; Services</b> and the role to <b>View Only Administrator</b>. Leave <b>Scopes</b> empty, then save.</>,
       ]} />
+      <div className="hint">Strata Cloud Manager shows the ID and secret before the role is saved. Save the role too, or the check fails.</div>
       <Field label="Client ID">
-        <Input value={f.clientId} onChange={onClientId} autoComplete="off" spellCheck={false}
-          placeholder="name@1234567890.iam.panserviceaccount.com" style={{ fontFamily: C.mono, fontSize: 13 }} />
+        <Input mono value={f.clientId} onChange={onClientId} placeholder="name@1234567890.iam.panserviceaccount.com" />
       </Field>
       <Field label="Client secret" help={v.hasSecret ? 'Leave empty to keep the saved secret.' : null}>
-        <Input.Password value={f.clientSecret} onChange={set('clientSecret')} autoComplete="new-password"
-          placeholder={v.hasSecret ? 'Saved' : ''} style={{ fontFamily: C.mono, fontSize: 13 }} />
+        <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={v.hasSecret ? 'Saved' : ''} />
       </Field>
       <Field label="TSG ID" help="Filled in from the client ID.">
-        <Input value={f.tsgId} onChange={set('tsgId')} autoComplete="off" inputMode="numeric"
-          placeholder="1234567890" style={{ maxWidth: 200, fontFamily: C.mono, fontSize: 13 }} />
+        <Input mono value={f.tsgId} onChange={set('tsgId')} inputMode="numeric" width={200} placeholder="1234567890" />
       </Field>
       {result?.ok && (
-        <Notice tone="success">
-          Signed in. {result.workspaces.length} workspace{result.workspaces.length === 1 ? '' : 's'} found.
-          <Flex gap={6} wrap="wrap" style={{ marginTop: 8 }}>
-            {result.workspaces.map(w => <Tag key={w.id} bordered={false} style={{ marginInlineEnd: 0, background: C.surface }}>{w.name}</Tag>)}
-          </Flex>
-        </Notice>
+        <Alert tone="success">
+          <div>Signed in. {plural(result.workspaces.length, 'workspace')} found.</div>
+          {result.workspaces.length > 0 && <div className="tags">{result.workspaces.map(w => <Tag key={w.id}>{w.name}</Tag>)}</div>}
+        </Alert>
       )}
       <Failed result={result} />
     </StepFrame>
@@ -206,7 +266,7 @@ const GatewayStep = ({ setup, reload, go, doc }) => {
   const [result, setResult] = useState(null);
   const dirty = f.url !== (v.url || '') || f.portalName !== (v.portalName || DEFAULT_NAME);
   const passed = result?.ok || (setup.steps.gateway && !dirty && !result);
-  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+  const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
 
   const save = async skipCheck => {
     const missing = !f.url.trim() ? 'Enter the gateway URL.' : !f.portalName.trim() ? 'Enter a portal name.' : null;
@@ -225,19 +285,19 @@ const GatewayStep = ({ setup, reload, go, doc }) => {
       intro="Where developers send AI requests, and the name they see."
       actions={<><Back to="scm" go={go} /><CheckButtons passed={passed} busy={busy === 'check'} onCheck={() => save(false)} onNext={() => go('sso')} /></>}>
       <Field label="Gateway URL" help="Example requests in the user portal use this address.">
-        <Input value={f.url} onChange={set('url')} autoComplete="off" spellCheck={false} placeholder="https://gateway.example.com/v1" />
+        <Input value={f.url} onChange={set('url')} placeholder="https://gateway.example.com/v1" />
       </Field>
       <Field label="Portal name" help="Shown in the user portal and its browser tab.">
-        <Input value={f.portalName} onChange={set('portalName')} maxLength={80} style={{ maxWidth: 320 }} />
+        <Input value={f.portalName} onChange={set('portalName')} maxLength={80} width={320} />
       </Field>
       {result?.ok && (result.skipped
-        ? <Notice tone="warning">Saved without checking. Make sure developers can reach {hostOf(f.url)}.</Notice>
-        : <Notice tone="success">Reached {hostOf(f.url)}{result.status ? ` (HTTP ${result.status})` : ''}.</Notice>)}
+        ? <Alert tone="warning">Saved without checking. Make sure developers can reach {hostOf(f.url)}.</Alert>
+        : <Alert tone="success">Reached {hostOf(f.url)}{result.status ? ` (HTTP ${result.status})` : ''}.</Alert>)}
       {result && !result.ok && (
-        <Notice tone="error" action={unreachable && <Button loading={busy === 'skip'} onClick={() => save(true)}>Save without checking</Button>}>
-          {result.error}
-          {unreachable && <div style={{ marginTop: 6, color: C.ink2 }}>A gateway on a private network can fail this check.</div>}
-        </Notice>
+        <Alert tone="danger" action={unreachable && <Button size="sm" loading={busy === 'skip'} onClick={() => save(true)}>Save without checking</Button>}>
+          <div>{result.error}</div>
+          {unreachable && <div className="alert-sub">A gateway on a private network can fail this check.</div>}
+        </Alert>
       )}
     </StepFrame>
   );
@@ -259,13 +319,14 @@ const parseOrigin = s => {
 
 const SsoStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.sso || {}, pv = setup.values.portal || {};
-  const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || '', clientId: v.clientId || '', clientSecret: '', groupsClaim: v.groupsClaim || 'groups' };
+  const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || '', clientId: v.clientId || '', clientSecret: '',
+    groupsClaim: v.groupsClaim || 'groups', emailClaim: v.emailClaim || 'email' };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const dirty = Object.keys(init).some(k => f[k] !== init[k]);
   const passed = result?.ok || (setup.steps.sso && !dirty && !result);
-  const set = k => e => { const val = e.target.value; setF(p => ({ ...p, [k]: val })); setResult(null); };
+  const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
   const origin = parseOrigin(f.publicUrl);
 
   const check = async () => {
@@ -275,7 +336,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
     const r = await post('/api/setup/sso', { publicUrl: origin.origin, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
-      clientSecret: f.clientSecret, groupsClaim: f.groupsClaim.trim() || 'groups' });
+      clientSecret: f.clientSecret, groupsClaim: f.groupsClaim.trim() || 'groups', emailClaim: f.emailClaim.trim() || 'email' });
     setBusy(false);
     setResult(r);
     if (r.ok) { setF(p => ({ ...p, publicUrl: origin.origin, clientSecret: '' })); reload(); }
@@ -284,38 +345,40 @@ const SsoStep = ({ setup, reload, go, doc }) => {
   return (
     <StepFrame title="Sign-in" guide={doc('install.html#sso')}
       intro="Developers sign in with your identity provider over OpenID Connect."
-      actions={<><Back to="gateway" go={go} /><CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('access')} /></>}>
+      actions={<><Back to="gateway" go={go} />
+        {!passed && <Button variant="ghost" onClick={() => go('access')}>Skip for now</Button>}
+        <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('access')} /></>}>
       <Field label="User portal address" help="Where developers will open it. Scheme and host only.">
-        <Input value={f.publicUrl} onChange={set('publicUrl')} autoComplete="off" spellCheck={false} placeholder="https://portal.example.com" />
+        <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
       </Field>
-      {origin?.error && <Notice tone="warning">{origin.error}</Notice>}
+      {origin?.error && <Alert tone="warning">{origin.error}</Alert>}
       <Before items={[
         'In your identity provider, add an OpenID Connect web app.',
         <>Allow this redirect URI:
-          <div style={{ marginTop: 6 }}>{origin?.redirectUri ? <KeyPill value={origin.redirectUri} />
-            : <Text style={{ color: C.muted }}>Enter the address above to see it.</Text>}</div></>,
+          {origin?.redirectUri ? <CopyField value={origin.redirectUri} aria-label="Redirect URI" />
+            : <div className="before-sub muted">Enter the address above to see it.</div>}</>,
         <>Allow <Code>openid</Code>, <Code>email</Code> and <Code>profile</Code>, and send a groups claim.</>,
       ]} />
       <Field label="Issuer URL">
-        <Input value={f.issuer} onChange={set('issuer')} autoComplete="off" spellCheck={false} placeholder="https://login.example.com" />
+        <Input value={f.issuer} onChange={set('issuer')} placeholder="https://login.example.com" />
       </Field>
       <Field label="Client ID">
-        <Input value={f.clientId} onChange={set('clientId')} autoComplete="off" spellCheck={false} style={{ fontFamily: C.mono, fontSize: 13 }} />
+        <Input mono value={f.clientId} onChange={set('clientId')} />
       </Field>
       <Field label="Client secret" help={v.hasSecret ? 'Leave empty to keep the saved secret.' : null}>
-        <Input.Password value={f.clientSecret} onChange={set('clientSecret')} autoComplete="new-password"
-          placeholder={v.hasSecret ? 'Saved' : ''} style={{ fontFamily: C.mono, fontSize: 13 }} />
+        <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={v.hasSecret ? 'Saved' : ''} />
       </Field>
       <Field label="Groups claim" help="The ID token claim that lists a person's groups.">
-        <Input value={f.groupsClaim} onChange={set('groupsClaim')} autoComplete="off" spellCheck={false} style={{ maxWidth: 200 }} />
+        <Input value={f.groupsClaim} onChange={set('groupsClaim')} width={200} />
+      </Field>
+      <Field label="Email claim" help="The ID token claim with a person's email. Microsoft Entra ID may need preferred_username.">
+        <Input value={f.emailClaim} onChange={set('emailClaim')} width={200} />
       </Field>
       {result?.ok && (
-        <Notice tone="success">
-          Your identity provider answered and the issuer matches.
-          {result.credentials === 'accepted' ? ' It accepted the client ID and secret.' : ''}
-          {result.credentials === 'unconfirmed' && <div style={{ marginTop: 6, color: C.ink2 }}>
-            It did not confirm the client ID and secret. Some providers check them only at sign-in.</div>}
-        </Notice>
+        <Alert tone="success">
+          <div>Your identity provider answered and the issuer matches.{result.credentials === 'accepted' ? ' It accepted the client ID and secret.' : ''}</div>
+          {result.credentials === 'unconfirmed' && <div className="alert-sub">It did not confirm the client ID and secret. Some providers check them only at sign-in.</div>}
+        </Alert>
       )}
       <Failed result={result} />
     </StepFrame>
@@ -325,7 +388,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
 /* ── Workspace access ───────────────────────────────────────────────────── */
 const AccessStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.access || {};
-  const wsState = useApi('/api/setup/workspaces');
+  const wsState = useApi(setup.steps.scm ? '/api/setup/workspaces' : null);
   const [mode, setMode] = useState(v.mode || 'everyone');
   const [groups, setGroups] = useState(v.workspaceGroups || {});
   const [busy, setBusy] = useState(false);
@@ -334,7 +397,7 @@ const AccessStep = ({ setup, reload, go, doc }) => {
 
   const everyone = id => (groups[id] || []).includes('*');
   // Groups already typed for any workspace, offered as suggestions for the others.
-  const known = [...new Set(Object.values(groups).flat().filter(g => g && g !== '*'))].map(g => ({ value: g, label: g }));
+  const known = useMemo(() => [...new Set(Object.values(groups).flat().filter(g => g && g !== '*'))], [groups]);
   const setFor = (id, list) => { setGroups(g => ({ ...g, [id]: list })); setError(null); };
 
   const save = async () => {
@@ -356,64 +419,51 @@ const AccessStep = ({ setup, reload, go, doc }) => {
     go('people');
   };
 
-  const option = (value, title, desc) => (
-    <Radio value={value} style={{ alignItems: 'flex-start', width: '100%', padding: '12px 14px', margin: 0, borderRadius: 10,
-      border: `1px solid ${mode === value ? C.accent : C.line2}`, background: mode === value ? C.accentSoft : C.surface }}>
-      <div style={{ fontSize: 14, fontWeight: 500, color: C.ink }}>{title}</div>
-      <div style={{ fontSize: 13, color: C.ink2, marginTop: 2 }}>{desc}</div>
-    </Radio>
-  );
-
   return (
     <StepFrame title="Workspace access" guide={doc('install.html#access')}
       intro="Choose which workspaces developers see."
       actions={<><Back to="sso" go={go} />
-        <Button type="primary" loading={busy} disabled={!setup.steps.scm || (mode === 'groups' && !wsState.data)} onClick={save}>Save and continue</Button></>}>
+        <Button variant="primary" loading={busy} disabled={!setup.steps.scm || (mode === 'groups' && !wsState.data)} onClick={save}>Save and continue</Button></>}>
       {!setup.steps.scm ? (
-        <Notice tone="warning" action={<Button onClick={() => go('scm')}>Go to Service account</Button>}>
-          Set up the service account first. It lists your workspaces.
-        </Notice>
+        <NeedScm go={go}>Set up the service account first. It lists your workspaces.</NeedScm>
       ) : (
         <>
-          <Radio.Group value={mode} onChange={e => { setMode(e.target.value); setError(null); }} style={{ width: '100%' }}>
-            <Flex vertical gap={8}>
-              {option('everyone', 'Everyone sees every workspace', 'No group rules.')}
-              {option('groups', 'Groups per workspace', 'People see a workspace when they are in one of its groups.')}
-            </Flex>
-          </Radio.Group>
+          <RadioCards aria-label="Who sees which workspace" value={mode} onChange={m => { setMode(m); setError(null); }} options={[
+            { value: 'everyone', title: 'Everyone sees every workspace', description: 'No group rules.' },
+            { value: 'groups', title: 'Groups per workspace', description: 'People see a workspace when they are in one of its groups.' },
+          ]} />
           {mode === 'groups' && (wsState.error ? (
-            <Notice tone="error" action={<Button onClick={wsState.reload}>Try again</Button>}>{wsState.error.message}</Notice>
-          ) : !wsState.data ? <Flex vertical gap={10}><Sk h={64} /><Sk h={64} /></Flex> : !workspaces.length ? (
-            <Notice tone="warning">The service account cannot reach any workspace. Give it a role, then come back.</Notice>
+            <Alert tone="danger" action={<Button size="sm" onClick={wsState.reload}>Try again</Button>}>{wsState.error.message}</Alert>
+          ) : !wsState.data ? (
+            <div className="stack tight" aria-busy="true" aria-label="Loading"><Skeleton h={64} r={10} /><Skeleton h={64} r={10} /></div>
+          ) : !workspaces.length ? (
+            <Alert tone="warning">The service account cannot reach any workspace. Give it a role, then come back.</Alert>
           ) : (
-            <Flex vertical gap={10}>
-              <div style={{ fontSize: 12, lineHeight: '16px', color: C.muted }}>
-                Names must match the <Code>{setup.values.sso?.groupsClaim || 'groups'}</Code> claim. A workspace with no groups is hidden.
-              </div>
-              <div style={{ border: `1px solid ${C.line}`, borderRadius: 10, overflow: 'hidden' }}>
-                {workspaces.map((w, i) => {
+            <div className="stack tight">
+              <div className="hint">Names must match the <Code>{setup.values.sso?.groupsClaim || 'groups'}</Code> claim. A workspace with no groups is hidden.</div>
+              <div className="ws-list">
+                {workspaces.map(w => {
                   const all = everyone(w.id), list = (groups[w.id] || []).filter(g => g !== '*');
                   return (
-                    <div key={w.id} style={{ padding: 14, borderTop: i ? `1px solid ${C.line}` : 'none', background: C.surface }}>
-                      <Flex justify="space-between" align="center" gap={8} wrap="wrap" style={{ marginBottom: 8 }}>
-                        <span style={{ fontWeight: 500, color: C.ink }}>{w.name}</span>
-                        <Checkbox checked={all} onChange={e => setFor(w.id, e.target.checked ? ['*'] : [])}>Everyone</Checkbox>
-                      </Flex>
-                      <Select mode="tags" value={all ? [] : list} disabled={all} options={known} notFoundContent={null}
-                        tokenSeparators={[',']} style={{ width: '100%' }} placeholder={all ? 'Everyone sees it' : 'Type a group, then Enter'}
-                        onChange={vals => setFor(w.id, vals)} aria-label={`Groups for ${w.name}`} />
+                    <div key={w.id} className="ws-row">
+                      <div className="ws-head">
+                        <span className="ws-name">{w.name}</span>
+                        <Checkbox checked={all} onChange={on => setFor(w.id, on ? ['*'] : [])}>Everyone</Checkbox>
+                      </div>
+                      <TagInput value={all ? [] : list} disabled={all} suggestions={known} aria-label={`Groups for ${w.name}`}
+                        placeholder={all ? 'Everyone sees it' : 'Type a group, then Enter'} onChange={vals => setFor(w.id, vals)} />
                     </div>
                   );
                 })}
               </div>
-            </Flex>
+            </div>
           ))}
           {mode === 'everyone' && wsState.data && (
-            <div style={{ fontSize: 13, color: C.ink2 }}>
-              {workspaces.length ? <>Shows {workspaces.length} workspace{workspaces.length === 1 ? '' : 's'}: {workspaces.map(w => w.name).join(', ')}.</> : 'No workspaces yet.'}
-            </div>
+            <p className="ws-summary">
+              {workspaces.length ? `Shows ${plural(workspaces.length, 'workspace')}: ${workspaces.map(w => w.name).join(', ')}.` : 'No workspaces yet.'}
+            </p>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
+          {error && <Alert tone="danger">{error}</Alert>}
         </>
       )}
     </StepFrame>
@@ -423,11 +473,10 @@ const AccessStep = ({ setup, reload, go, doc }) => {
 /* ── People (optional) ──────────────────────────────────────────────────── */
 let rowSeq = 0;
 const PeopleStep = ({ setup, reload, go, doc }) => {
-  const people = useApi('/api/setup/people');
+  const people = useApi(setup.steps.scm ? '/api/setup/people' : null);
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const mobile = useIsMobile();
 
   useEffect(() => {
     if (!people.data || rows) return;
@@ -435,7 +484,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
       workspaces: p.workspaces || [], known: true })));
   }, [people.data]);
 
-  const edit = (rid, k, val) => { setRows(rs => rs.map(r => r.rid === rid ? { ...r, [k]: val } : r)); setError(null); };
+  const edit = (rid, k, val) => { setRows(rs => rs.map(r => (r.rid === rid ? { ...r, [k]: val } : r))); setError(null); };
   const add = () => setRows(rs => [...rs, { rid: ++rowSeq, userId: '', email: '', keys: 0, workspaces: [], known: false }]);
   const remove = rid => setRows(rs => rs.filter(r => r.rid !== rid));
 
@@ -458,45 +507,43 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   };
 
   const columns = [
-    { title: 'SCM user ID', dataIndex: 'userId', render: (v, r) => r.known
-        ? <Text style={{ fontFamily: C.mono, fontSize: 12.5, overflowWrap: 'anywhere' }}>{v}</Text>
-        : <Input value={v} onChange={e => edit(r.rid, 'userId', e.target.value)} placeholder="SCM user ID" spellCheck={false}
-            style={{ fontFamily: C.mono, fontSize: 12.5, minWidth: 180 }} /> },
-    { title: 'Keys', dataIndex: 'keys', render: (v, r) => v
-        ? <Tooltip title={r.workspaces.join(', ')}><Text>{v}</Text></Tooltip> : <Text style={{ color: C.muted }}>0</Text> },
-    { title: 'Email', dataIndex: 'email', render: (v, r) => (
-        <Input value={v} onChange={e => edit(r.rid, 'email', e.target.value)} placeholder="name@example.com" type="email"
-          spellCheck={false} style={{ minWidth: mobile ? 0 : 200 }} status={v && !EMAIL_RE.test(v.trim()) ? 'warning' : undefined} />) },
-    { title: '', key: 'actions', render: (_, r) => !r.known && (
-        <Button type="text" size="small" aria-label="Remove row" icon={<icons.DeleteOutlined />} onClick={() => remove(r.rid)} />) },
+    { key: 'userId', title: 'SCM user ID', render: r => (r.known
+        ? <span className="uid">{r.userId}</span>
+        : <Input mono value={r.userId} onChange={val => edit(r.rid, 'userId', val)} placeholder="SCM user ID" aria-label="SCM user ID" />) },
+    { key: 'keys', title: 'Keys', render: r => (r.keys
+        ? <span>{fmtNum(r.keys)}{r.workspaces.length > 0 && <span className="keys-ws">{r.workspaces.join(', ')}</span>}</span>
+        : <span className="muted">0</span>) },
+    { key: 'email', title: 'Email', className: 'email', render: r => (
+        <Input type="email" value={r.email} onChange={val => edit(r.rid, 'email', val)} placeholder="name@example.com"
+          aria-label={`Email for ${r.userId || 'the new person'}`} invalid={r.email && !EMAIL_RE.test(r.email.trim()) ? 'warning' : undefined} />) },
+    { key: 'actions', title: 'Actions', render: r => (r.known ? null
+        : <IconButton label="Remove row" icon="trash" size="sm" tip="top-end" onClick={() => remove(r.rid)} />) },
   ];
 
   return (
     <StepFrame title="People" guide={doc('install.html#people')}
       intro="Match each sign-in email to an SCM user ID, so developers see their own keys."
-      actions={<><Back to="access" go={go} /><Button onClick={() => go('review')}>Skip</Button>
-        <Button type="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue</Button></>}>
+      actions={<><Back to="access" go={go} /><Button variant="ghost" onClick={() => go('review')}>Skip</Button>
+        <Button variant="primary" loading={busy} disabled={!rows} onClick={save}>Save and continue</Button></>}>
       {!setup.steps.scm ? (
-        <Notice tone="warning" action={<Button onClick={() => go('scm')}>Go to Service account</Button>}>
-          Set up the service account first. It finds the people who hold keys.
-        </Notice>
+        <NeedScm go={go}>Set up the service account first. It finds the people who hold keys.</NeedScm>
       ) : people.error ? (
-        <Notice tone="error" action={<Button onClick={people.reload}>Try again</Button>}>{people.error.message}</Notice>
-      ) : !rows ? <Flex vertical gap={10}><Sk h={36} /><Sk h={36} /><Sk h={36} w="60%" /></Flex> : (
-        <Flex vertical gap={12}>
+        <Alert tone="danger" action={<Button size="sm" onClick={people.reload}>Try again</Button>}>{people.error.message}</Alert>
+      ) : !rows ? (
+        <div className="stack tight" aria-busy="true" aria-label="Loading"><Skeleton h={36} /><Skeleton h={36} /><Skeleton h={36} w="60%" /></div>
+      ) : (
+        <div className="stack tight people">
           {people.data.skipped?.length > 0 && (
-            <Notice tone="warning">Could not read keys in {people.data.skipped.join(', ')}. Check the service account's role there.</Notice>
+            <Alert tone="warning">Could not read keys in {people.data.skipped.join(', ')}. Check the service account's role there.</Alert>
           )}
-          <div style={{ border: `1px solid ${C.line}`, borderRadius: 10, overflow: 'hidden' }}>
-            <ResponsiveTable dataSource={rows} columns={columns} rowKey="rid"
-              emptyText={<div style={{ padding: 8, color: C.muted, textAlign: 'left' }}>No one holds a user key yet. Use Add a person if you know an SCM user ID.</div>} />
+          <Table label="People" columns={columns} rows={rows} rowKey="rid"
+            empty={<Empty title="No one holds a user key yet">Use Add a person if you know an SCM user ID.</Empty>} />
+          <div className="people-foot">
+            <Button icon="plus" onClick={add}>Add a person</Button>
+            <span className="hint">Rows without an email are not saved.</span>
           </div>
-          <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-            <Button icon={<icons.PlusOutlined />} onClick={add}>Add a person</Button>
-            <span style={{ fontSize: 12, color: C.muted }}>Rows without an email are not saved.</span>
-          </Flex>
-          {error && <Notice tone="error">{error}</Notice>}
-        </Flex>
+          {error && <Alert tone="danger">{error}</Alert>}
+        </div>
       )}
     </StepFrame>
   );
@@ -521,125 +568,117 @@ const ReviewStep = ({ setup, go }) => {
   return (
     <StepFrame title="Review" intro={setup.setupDone ? 'Redeploy the user portal after a change.' : 'Finish to get your deploy files.'}
       actions={<><Back to="people" go={go} />
-        {setup.setupDone ? <Button type="primary" href="/#deploy">Go to Deploy</Button>
-          : <Button type="primary" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}</>}>
-      <SetupSummary setup={setup} workspaces={ws.data?.workspaces} edit={step => ({ onClick: () => go(step) })} />
+        {setup.setupDone ? <Button variant="primary" href="/#deploy">Go to Deploy</Button>
+          : <Button variant="primary" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}</>}>
       {missing.length > 0 && !setup.setupDone && (
-        <Notice tone="warning">Finish {missing.map(k => STEPS.find(s => s.key === k).title).join(', ')} first.</Notice>
+        <Alert tone="warning">Finish {missing.map(k => STEPS.find(s => s.key === k).title).join(', ')} first.</Alert>
       )}
-      {error && <Notice tone="error">{error}</Notice>}
+      {!setup.steps.sso && (
+        <Alert tone="warning" action={<Button size="sm" onClick={() => go('sso')}>Set up sign-in</Button>}>
+          Sign-in is not set up. Developers cannot use the user portal until it is.
+        </Alert>
+      )}
+      <SetupSummary setup={setup} workspaces={ws.data?.workspaces} edit={step => ({ onClick: () => go(step) })} />
+      {error && <Alert tone="danger">{error}</Alert>}
     </StepFrame>
   );
 };
 
-/* ── App ────────────────────────────────────────────────────────────────── */
+/* ── Frame ──────────────────────────────────────────────────────────────── */
 const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, access: AccessStep, people: PeopleStep, review: ReviewStep };
 
-// Where to land without a hash: the first unfinished step, or Review.
+// Where to land without a hash: the first unfinished required step, or Review.
 const firstStep = s => (s.setupDone ? 'review' : REQUIRED.find(k => !s.steps[k]) || 'review');
+const isDone = (setup, key) => (key === 'review' ? setup.setupDone : !!setup.steps[key]);
 
-/* The step list down the side. */
-const Rail = ({ step, steps, go }) => (
-  <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-    {RAIL.map((s, i) => {
-      const on = s.key === step, done = !on && steps[s.key];
-      return (
-        <li key={s.key} style={{ position: 'relative', paddingBottom: i < RAIL.length - 1 ? 18 : 0 }}>
-          {i < RAIL.length - 1 && <span style={{ position: 'absolute', left: 10, top: 26, bottom: 4, width: 1, background: C.line }} />}
-          <button type="button" className="aiup-plain" onClick={() => go(s.key)} aria-current={on ? 'step' : undefined}
-            style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%', color: on ? C.ink : C.ink2, fontWeight: on ? 500 : 400, fontSize: 14, lineHeight: '22px', whiteSpace: 'nowrap' }}>
-            <span style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 11.5, fontWeight: 500,
-              border: `1px solid ${on ? C.accent : done ? 'transparent' : C.line2}`,
-              background: on ? C.accent : done ? C.successSoft : C.surface, color: on ? C.accentInk : done ? C.success : C.muted }}>
-              {done ? <icons.CheckOutlined style={{ fontSize: 10 }} /> : i + 1}</span>
-            <span>{s.title}{s.optional && <span style={{ display: 'block', fontSize: 12, lineHeight: '16px', color: C.muted, fontWeight: 400 }}>Optional</span>}</span>
-          </button>
-        </li>
-      );
-    })}
-  </ol>
+const StepNum = ({ n, done, className }) => (
+  <span className={cx('rail-num', done && 'done', className)} aria-hidden="true">{done ? <Icon name="check" size={10} /> : n}</span>
 );
 
-/* "Setup" beside the brand in the header, after a thin divider. */
-const SetupLabel = ({ mobile }) => (
-  <Flex align="center" gap={12} style={{ marginInlineStart: mobile ? -8 : -20 }}>
-    {!mobile && <span style={{ width: 1, height: 16, background: C.line2 }} />}
-    <span style={{ color: C.ink2 }}>Setup</span>
-  </Flex>
+/* The step list beside the column, as on the docs page. */
+const Rail = ({ step, setup, go }) => (
+  <nav className="rail" aria-label="Setup steps">
+    <ol>
+      {STEPS.map((s, i) => {
+        const on = s.key === step, done = !on && isDone(setup, s.key);
+        return (
+          <li key={s.key}>
+            <button type="button" className={cx('rail-step', done && 'done')} aria-current={on ? 'step' : undefined} onClick={() => go(s.key)}>
+              <StepNum n={i + 1} done={done} />
+              <span>{s.title}{done && <span className="sr-only">, done</span>}{s.optional && <span className="rail-opt">Optional</span>}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  </nav>
 );
 
-/* The same frame as the loading screen in #root, while /api/setup answers. */
-const SetupSkeleton = ({ mobile }) => (
-  <div aria-busy="true" aria-label="Loading">
-    <ConsoleHeader><SetupLabel mobile={mobile} /></ConsoleHeader>
-    <div style={{ maxWidth: 920, margin: mobile ? '16px auto' : '40px auto', padding: mobile ? '0 16px' : '0 24px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '196px 1fr', height: 560, background: C.surface,
-        border: `1px solid ${C.line}`, borderRadius: 14, overflow: 'hidden' }}>
-        {!mobile && <Flex vertical gap={20} style={{ padding: '28px 20px', borderRight: `1px solid ${C.line}` }}>
-          {[80, 55, 50, 85, 45, 50].map((w, i) => <Sk key={i} w={`${w}%`} />)}</Flex>}
-        <Flex vertical gap={14} style={{ padding: mobile ? '24px 20px' : '40px 48px' }}>
-          <Sk h={28} w={220} /><Sk w="85%" /><Sk h={84} style={{ marginTop: 12 }} />
-          <Sk w={90} style={{ marginTop: 12 }} /><Sk h={36} />
-          <Sk w={110} style={{ marginTop: 8 }} /><Sk h={36} />
-        </Flex>
+/* Below 960: "Step n of 6" opens the list (the h1 under it names the step), and a thin track shows how far along setup is. */
+const Progress = ({ step, setup, go }) => {
+  const n = STEPS.findIndex(s => s.key === step);
+  return (
+    <div className="progress">
+      <Dropdown label="Setup steps" trigger={p => (
+        <MenuButton {...p}>Step {n + 1} of {STEPS.length}</MenuButton>
+      )} items={STEPS.map((s, i) => {
+        const done = s.key !== step && isDone(setup, s.key);
+        // The check is drawn (aria-hidden), so a screen reader hears ", done" as the Rail says it.
+        return { key: s.key, label: <>{s.title}{done && <span className="sr-only">, done</span>}</>,
+          description: s.optional ? 'Optional' : undefined, selected: s.key === step,
+          icon: <StepNum n={i + 1} done={done} />, onSelect: () => go(s.key) };
+      })} />
+      <div className="progress-track" aria-hidden="true">
+        {STEPS.map(s => <span key={s.key} className={cx((s.key === step || isDone(setup, s.key)) && 'on')} />)}
       </div>
     </div>
-  </div>
-);
+  );
+};
 
+const SetupFrame = ({ setup, reload }) => {
+  const [step, , go] = useHashRoute(PAGES, firstStep(setup));
+  const narrow = useNarrow();
+  const Page = PAGES[step];
+  const doc = path => docUrl(setup.docsBase, path);
+  return (
+    <>
+      <ConsoleBar label="Setup" right={setup.setupDone && <Button size="sm" href="/#settings">Back to Settings</Button>} />
+      <div className="wrap setup">
+        {!narrow && <Rail step={step} setup={setup} go={go} />}
+        <main id="main" className="setup-main">
+          {narrow && <Progress step={step} setup={setup} go={go} />}
+          <Page key={step} setup={setup} reload={reload} go={go} doc={doc} />
+        </main>
+      </div>
+    </>
+  );
+};
+
+/* ── App ────────────────────────────────────────────────────────────────── */
 function SetupApp() {
   const [setup, setSetup] = useState();
   const [loadError, setLoadError] = useState(null);
   const [locked, setLocked] = useState(false);
-  const [step, setStep] = useState(stepFromHash);
-  const mobile = useIsMobile();
 
   const load = useCallback(() => api('/api/setup').then(setSetup, e => {
     if (e.message === 'Signed out') setLocked(true); else setLoadError(e.message);
   }), []);
   useEffect(() => {
+    document.title = 'Setup · Admin console';
     load();
     const out = () => setLocked(true);
-    const onHash = () => { setStep(stepFromHash()); window.scrollTo(0, 0); };
     window.addEventListener('signed-out', out);
-    window.addEventListener('hashchange', onHash);
-    return () => { window.removeEventListener('signed-out', out); window.removeEventListener('hashchange', onHash); };
+    return () => window.removeEventListener('signed-out', out);
   }, [load]);
-  useEffect(() => { if (setup && !step) setStep(firstStep(setup)); }, [setup, step]);
-  const go = key => { window.location.hash = key; };
 
-  let body;
-  if (locked) body = <NoAccess />;
-  else if (loadError) body = <Centered><Result status="warning" title="Could not load setup" subTitle={loadError}
-    extra={<Button onClick={() => { setLoadError(null); load(); }}>Try again</Button>} /></Centered>;
-  else if (!setup || !step) body = <SetupSkeleton mobile={mobile} />;
-  else {
-    const Page = PAGES[step];
-    const n = RAIL.findIndex(s => s.key === step);
-    const doc = path => docUrl(setup.docsBase, path);
-    body = (
-      <div style={{ minHeight: '100vh' }}>
-        <ConsoleHeader right={setup.setupDone
-          ? <Button href="/#settings">Back to Settings</Button>
-          : n >= 0 && <span style={{ color: C.muted }}>Step {n + 1} of {RAIL.length}</span>}>
-          <SetupLabel mobile={mobile} />
-        </ConsoleHeader>
-        <div style={{ maxWidth: 920, margin: mobile ? '16px auto 40px' : '40px auto 72px', padding: mobile ? '0 16px' : '0 24px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '196px minmax(0, 1fr)', background: C.surface,
-            border: `1px solid ${C.line}`, borderRadius: 14, overflow: 'hidden' }}>
-            {!mobile && <aside style={{ padding: '28px 20px', borderRight: `1px solid ${C.line}` }}>
-              <Rail step={step} steps={setup.steps} go={go} /></aside>}
-            <main style={{ padding: mobile ? '24px 20px' : '40px 48px', minWidth: 0 }}>
-              <Page key={step} setup={setup} reload={load} go={go} doc={doc} />
-            </main>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return <AppRoot>{body}</AppRoot>;
+  if (locked) return <NoAccess />;
+  if (loadError) return (
+    <Doorway title="Could not load setup" actions={<Button onClick={() => { setLoadError(null); load(); }}>Try again</Button>}>{loadError}</Doorway>
+  );
+  if (!setup) return <BootSkeleton />;
+  return <SetupFrame setup={setup} reload={load} />;
 }
 
-sessionReady.then(() => ReactDOM.createRoot(document.getElementById('root')).render(<SetupApp />));
+sessionReady.then(() => mount(<SetupApp />));
 </script>
 </body></html>

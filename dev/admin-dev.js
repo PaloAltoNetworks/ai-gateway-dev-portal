@@ -1,9 +1,10 @@
 // Local dev for the admin console: mock SCM auth + management APIs, a stub SSO provider, and the
 // console on a config under .data/, pointed at the mock. Nothing here reaches a real tenant.
 //   bun run dev:admin
-// The console's link uses a fixed code in dev, so the same link works again after each --watch restart.
-// As in production, it works once per start; reopen it after a restart.
-// Delete .data/admin-config.json to run setup from the start.
+// The console's link uses a fixed code in dev that keeps working, so the same link opens the console
+// after each --watch restart, and dev/shoot.js can open it for every screenshot.
+// Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
+// stand-ins at start, so Deploy and Settings can be opened at once.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
 import { createAdminConsole } from '../admin.js';
@@ -18,7 +19,9 @@ saveConfig(configPath, cfg);
 
 const port = Number(process.env.PORT) || 4100;
 const token = 'dev-only-admin-token';
-createAdminConsole({ configPath, port, token, docsBase: process.env.DOCS_BASE }).listen(port, '127.0.0.1', () => console.log(`Admin console: http://127.0.0.1:${port}/?k=${token}
+createAdminConsole({ configPath, port, token, docsBase: process.env.DOCS_BASE, reuseLaunchCode: true }).listen(port, '127.0.0.1', async () => {
+  if (process.env.SETUP === 'done') await finishSetup(`http://127.0.0.1:${port}`);
+  console.log(`Admin console: http://127.0.0.1:${port}/?k=${token}
 Config: ${configPath}
 
 Answers for setup (everything is a local stand-in):
@@ -26,4 +29,24 @@ Answers for setup (everything is a local stand-in):
   Gateway URL       https://gateway.example.com/v1 (use "Save without checking"), or ${mock.url}/v1
   Portal address    http://localhost:3000
   SSO               issuer ${idp.issuer}, client ID ${idp.clientId}, secret ${idp.clientSecret}
-"Try it on this machine" signs you in as ${idp.state.email} through the stub SSO provider.`));
+"Try it on this machine" signs you in as ${idp.state.email} through the stub SSO provider.`);
+});
+
+// Run every setup step over the console's own API, as the setup page would.
+async function finishSetup(base) {
+  const post = (p, body, auth) => fetch(base + p, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', origin: base, ...(auth && { authorization: `Bearer ${auth}` }) } }).then(r => r.json());
+  const { session } = await post('/api/session', { code: token });
+  const steps = [
+    ['/api/setup/scm', { clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID }],
+    ['/api/setup/gateway', { url: `${mock.url}/v1`, portalName: 'AI User Portal' }],
+    ['/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, groupsClaim: 'groups' }],
+    ['/api/setup/access', { mode: 'everyone' }],
+    ['/api/setup/done', {}],
+  ];
+  for (const [p, body] of steps) {
+    const r = await post(p, body, session);
+    if (!r.ok) { console.error(`SETUP=done stopped at ${p}: ${r.error}`); return; }
+  }
+  console.log('Setup is finished (SETUP=done).');
+}

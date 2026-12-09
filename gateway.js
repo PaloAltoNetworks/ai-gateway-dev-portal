@@ -152,7 +152,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
       if (!r.ok) {
         console.error(`SCM token request -> ${r.status} ${(await r.text()).slice(0, 300)}`);
         // authStatus lets the admin console's setup check say what was wrong; the browser gets the message.
-        throw Object.assign(new HttpError(502, 'Could not load your data. Try again later.'), { authStatus: r.status });
+        throw Object.assign(new HttpError(502, 'Strata Cloud Manager did not answer.'), { authStatus: r.status });
       }
       const t = await r.json();
       entry.exp = Date.now() + (num(t.expires_in) || 900) * 1000 - 60_000;
@@ -197,7 +197,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES } = {}) {
     // A backend 403 with an AB code is AI Gateway's answer about the request, not an outage.
     if (r.status === 403 && /^AB\d+$/.test(code || '')) throw Object.assign(new HttpError(409, 'AI Gateway refused the request.'), { detail: msg });
     // 401/403 here mean the service account lacks a role on this workspace; not the user's fault.
-    throw new HttpError(502, 'Could not load your data. Try again later.');
+    throw new HttpError(502, 'Strata Cloud Manager did not answer.');
   }
 
   // At most MAX_PAGES pages, so an upstream that never says it is done cannot keep the portal calling.

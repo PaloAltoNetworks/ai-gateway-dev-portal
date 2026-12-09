@@ -101,3 +101,14 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 - **People with no SCM identity at all** are listed there too: a person added to a workspace by an email that is not in SCM has a `user_id`, and a user key bound to it is created (200). The workspace detail's `users[]` was empty on the live tenant, so this search is how the portal finds a signed-in person.
 - The search is SQL `ILIKE '%term%'` over email and names, unescaped, case-insensitive: `_` matches one character, `%` any run, `\` escapes; regex characters are literal. It does not return the email, and has no exact-match parameter (`email=`, `user_email=`, `filter=` are ignored). So `ana@example.com` also finds `dana@example.com`. The portal (`lookupUser` in gateway.js) keeps a row only when it matches the escaped email and matches neither `_` + email nor email + `_`, requires exactly one, and checks with `_` + the email without its first letter that wildcards still work, so it finds no one if the gateway ever escapes them. Each search took about 0.2 s; a lookup about 0.8 s.
 - A key's `description` holds 200 characters (500 is refused), is returned by list, and can be changed with PUT.
+
+## Directory-provisioned members: email to user ID (verified 2026-12-09)
+
+- **`GET /ai_gw/v2/dp-members?workspace_id=<id>`** answers 200 for View Only Administrator. Each row: `id, email, first_name, last_name, cie_unique_identifier, workspace_role, created_at, last_updated_at`. `id` is the `user_id` a user key needs, and the same ID MCP `user-access` returns for that person (3 of 3 on the test workspace).
+- `search` is a case-insensitive substring match; `_` and `%` are literal. Because the row carries the email, an exact match is a plain comparison. `email=`, `user_email=` and `filter=` are ignored.
+- Paging: `page_size` (1000 is refused) and `current_page`. Without `workspace_id` the route answers 404. `GET /ai_gw/v2/dp-members/{id}?workspace_id=` returns one row.
+- **`GET /ai_gw/admin/v2/dp-members`** lists the whole organisation (optional `workspace_id`); it also answers View Only.
+- IAM permissions: `airs_gw.dp_members.list|read` and `airs_gw.organisation_dp_members.list|read`, described as "directory-provisioned members". They looked like directory-sync settings, so an earlier sweep passed over them.
+- Rows exist only for people synced from the Cloud Identity Engine into a workspace's mapped groups: 2 of 27 test workspaces had any. An empty list means directory sync is off, or no group is mapped for that workspace. The person added by an email unknown to SCM was a synced directory user.
+- `POST /api-keys/user` accepts only this UUID; an email or SCM login answers 403, which reads like a permissions problem.
+- Gateway user IDs are random UUID v4, not the Cloud Identity Engine's unique identifier (that is a separate field on the row).
