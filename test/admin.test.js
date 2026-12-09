@@ -92,7 +92,7 @@ test('the API needs a session token in the Authorization header; a cookie or a w
   for (const p of ['/api/setup', '/api/admin/me', '/api/deploy?target=docker']) {
     const r = await fetch(base + p);
     assert.equal(r.status, 401, p);
-    assert.deepEqual(await r.json(), { ok: false, error: 'Open the link printed in the terminal to use the admin console.' });
+    assert.deepEqual(await r.json(), { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });
   }
   for (const headers of [{ cookie: `aiup_admin=${TOKEN}` }, { authorization: `Bearer ${TOKEN}` }, { authorization: 'Bearer wrong-token-wrong-token-wrong' }, { authorization: auth.slice(7) }]) {
     assert.equal((await fetch(`${base}/api/setup`, { headers })).status, 401, JSON.stringify(headers));
@@ -128,7 +128,9 @@ test('the pages hold no data: served to anyone on this host, with a CSP, pinned 
 test('the launch code works once; newLaunchCode() replaces it, and every session keeps working', async () => {
   const again = await exchange(base, TOKEN);
   assert.equal(again.status, 401);
-  assert.match((await again.json()).error, /^This link was already used, or it is from an earlier start of the console\. Each link works once\./);
+  const used = await again.json();
+  assert.equal(used.code, 'LINK_USED');
+  assert.match(used.error, /^This link was already used, a newer link was printed, or it is from an earlier start of the console\. Each link works once, and only the newest one\./);
   assert.equal((await exchange(base, 'wrong')).status, 401);
   assert.equal((await exchange(base, undefined)).status, 401);
   const unused = consoleServer.newLaunchCode();
@@ -208,7 +210,7 @@ test('finishing setup early lists the missing steps', async () => {
 
 test('service account: wrong secret, wrong TSG and a missing secret fail with a plain sentence, and nothing is saved', async () => {
   let r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), clientSecret: 'wrong' }));
-  assert.deepEqual([r.status, r.body], [400, { ok: false, error: 'Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the View Only Administrator role on All Apps & Services.' }]);
+  assert.deepEqual([r.status, r.body], [400, { ok: false, code: 'BAD_REQUEST', error: 'Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the View Only Administrator role on All Apps & Services.' }]);
   r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), tsgId: '999' }));
   assert.equal(r.body.error, 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.');
   r = await unchanged(() => api('POST', '/api/setup/scm', { ...SCM(), clientSecret: '' }));

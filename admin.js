@@ -37,7 +37,8 @@ const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charse
 const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
   "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
-const LINK_USED = 'This link was already used, or it is from an earlier start of the console. Each link works once. Press Enter in the terminal where the console runs to print a new link, or stop the console with Ctrl+C and start it again.';
+// Only the newest printed link works, and only once.
+const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', access: 'Workspace access', people: 'People', keyadmin: 'Key admin' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
@@ -50,6 +51,7 @@ class Fail extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
 }
 const fail = (message, extra) => { throw new Fail(400, message, extra); };
+const FAIL_CODES = { 400: 'BAD_REQUEST', 403: 'CROSS_SITE', 404: 'NOT_FOUND', 413: 'TOO_LARGE', 415: 'NOT_JSON' };
 
 // Plain words for why a request never got an answer.
 function netReason(err, seconds) {
@@ -61,6 +63,10 @@ function netReason(err, seconds) {
   if (/ECONNRESET|ConnectionClosed/i.test(code)) return 'the connection was closed';
   return String(err?.message || 'unknown error').replace(/\.$/, '');
 }
+// A gateway call that timed out or never connected arrives as an HttpError with code TIMEOUT or NETWORK
+// and the original error as its cause; anything that is not an HttpError never got an answer either.
+const unreachable = err => !(err instanceof HttpError) || err.code === 'TIMEOUT' || err.code === 'NETWORK';
+const unreachableText = (err, seconds = 20) => `Could not reach Strata Cloud Manager: ${netReason(err.cause ?? err, err.seconds ?? seconds)}.`;
 const timed = (url, opts, seconds) => fetch(url, { ...opts, signal: AbortSignal.timeout(seconds * 1000) });
 // The gateway client has no timeout of its own (the user portal relies on the platform's); setup should not hang.
 const within = (promise, seconds) => Promise.race([promise, new Promise((_, reject) =>
@@ -102,8 +108,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (err.authStatus === 401 || err.authStatus === 403) return `Strata Cloud Manager did not accept this client ID and secret. Check them, and check that the service account has the ${role} role on All Apps & Services.`;
     if (err.authStatus === 400) return 'Strata Cloud Manager refused the TSG ID. Check that it is the tenant the service account belongs to.';
     if (err.authStatus) return `Strata Cloud Manager could not sign the service account in (HTTP ${err.authStatus}). Try again in a few minutes.`;
-    if (err instanceof HttpError) return `The service account signed in, but Strata Cloud Manager would not list its workspaces. Check that it has the ${role} role on All Apps & Services, then check again.`;
-    return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
+    if (unreachable(err)) return unreachableText(err);
+    return `The service account signed in, but Strata Cloud Manager would not list its workspaces. Check that it has the ${role} role on All Apps & Services, then check again.`;
   };
   const listWorkspaces = async (g = gateway(), role) => {
     try { return (await within(g.freshWorkspaces(), 20)).map(w => ({ id: w.id, name: w.name })); } catch (err) { fail(scmError(err, role)); }
@@ -336,7 +342,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!workspaces.length) fail('The key admin account signed in, but it cannot see any AI Gateway workspace. Give it the Superuser role on All Apps & Services, then check again.');
     let writes;
     try { writes = await g.userKeys.canWrite(workspaces[0].id); } catch (err) {
-      fail(err instanceof HttpError ? 'Strata Cloud Manager did not answer the key check. Try again in a few minutes.' : `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`);
+      fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager did not answer the key check. Try again in a few minutes.');
     }
     if (!writes) fail('The key admin account can read but not change keys. Give it the Superuser role on All Apps & Services, then check again.');
     const fresh = !next.portal.deliveryKey;
@@ -361,8 +367,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (/expiry date must be in the future/i.test(d)) return 'Choose an end date in the future.';
     if (/invalid user_id/i.test(d)) return 'AI Gateway does not know this person in the workspace.';
     if (err.status === 404) return 'This key no longer exists. It may have been revoked.';
-    if (err instanceof HttpError) return `Strata Cloud Manager would not ${doing}${d ? `: ${d.replace(/\.$/, '')}` : ''}.`;
-    return `Could not reach Strata Cloud Manager: ${netReason(err, 20)}.`;
+    if (unreachable(err)) return unreachableText(err);
+    return `Strata Cloud Manager would not ${doing}${d ? `: ${d.replace(/\.$/, '')}` : ''}.`;
   };
   // The workspace, or a refusal. Writes check it against a fresh list, so a stale page cannot pick another.
   const keysWorkspace = async id => {
@@ -671,7 +677,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#3451E0">Go to the admin console</a></p>'));
 
     const authed = sessions.has(digest(bearer(req) ?? '').toString('base64'));
-    if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.' });
+    if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });
 
     let body = {};
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -687,7 +693,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // The launch code works once, so a copy that leaks (browser history, a process list) is useless after the
     // admin's browser used it. A tab that already has a session keeps it.
     if (route === 'POST /api/session') {
-      if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED });
+      if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED, code: 'LINK_USED' });
       if (!reuseLaunchCode) launchCode = null;
       const session = newSecret();
       sessions.add(digest(session).toString('base64'));
@@ -725,8 +731,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/expire': () => keysApi.expire(body),
       'POST /api/keys/revoke': () => keysApi.revoke(body),
     }[route];
-    if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found' });
-    if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first' });
+    if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
+    if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });
     return json(res, 200, await afterSetup());
   }
 
@@ -735,7 +741,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!known) console.error(err);
     if (res.headersSent) return res.end();
     const status = err instanceof ConfigError ? 400 : known ? err.status : 500;
-    json(res, status, { ok: false, error: known ? err.message : 'Something went wrong in the admin console. The terminal shows the details.', ...(err.extra || {}) });
+    const code = err instanceof HttpError ? err.code : err instanceof ConfigError ? 'BAD_CONFIG' : known ? FAIL_CODES[status] || 'BAD_REQUEST' : 'INTERNAL';
+    json(res, status, { ok: false, error: known ? err.message : 'Something went wrong in the admin console. The terminal shows the details.', code, ...(err.extra || {}) });
   }));
   server.on('close', stopLocal);
   server.stopLocal = stopLocal;

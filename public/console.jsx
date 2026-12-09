@@ -48,7 +48,7 @@ const post = async (path, body) => {
 const NoAccess = () => (
   <Doorway title="Open the link from your terminal">
     {!sessionError ? 'The admin console opens only from the link it prints.'
-      : /^Could not reach/.test(sessionError) ? sessionError : 'That link was already used.'} Press Enter in the terminal for a new one.
+      : /^Could not reach/.test(sessionError) ? sessionError : 'That link was already used, or a newer one was printed. Only the newest link works.'} Press Enter in the terminal for a new one.
   </Doorway>
 );
 
