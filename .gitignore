@@ -7,3 +7,4 @@ probe-results/
 .data/
 # Bun leaves these behind when --compile writes to another disk
 *.bun-build
+!docs/*.png
