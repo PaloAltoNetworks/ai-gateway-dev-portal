@@ -1,6 +1,6 @@
 # Secret scan settings for CI (.github/workflows/ci.yml). Gitleaks' default rules, plus an allowlist
 # for the fake values that tests and the local dev tools use on purpose. Keep fake values recognisable:
-# start them with dev-only-, test-, flow-test- or mock-.
+# start them with dev-only-, test-, flow-test- or mock-. Placeholders such as YOUR_API_KEY are allowed too.
 [extend]
 useDefault = true
 
@@ -9,6 +9,7 @@ description = "Fake values used by tests, the mock management plane and the loca
 regexes = [
   '''^(dev-only|test|flow-test|mock|portal)-[A-Za-z0-9-]*$''',
   '''^[a-z]+-password$''',
+  '''^YOUR_[A-Z_]+$''',
 ]
 
 [[allowlists]]
