@@ -12,6 +12,20 @@ bun run dev:admin    # admin console with a stub SSO provider; prints the link
 bun test             # every test, including the full admin journey
 ```
 
+### End to end with a real SSO provider
+
+`dev/e2e-keycloak.js` runs the whole journey against a real tenant and a local [Keycloak](https://www.keycloak.org): setup, sign-in for four test users, the user portal's pages and the deploy check. It needs Docker and a service account with access to one workspace, and it creates one key in that workspace and deletes it at the end.
+
+```sh
+docker run -d --name aiup-keycloak -p 127.0.0.1:8080:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  -v "$PWD/dev/keycloak:/opt/keycloak/data/import:ro" \
+  quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm
+SCM_CREDS_FILE=path/to/creds GATEWAY_URL=https://your-gateway/v1 WORKSPACE=YourWorkspace bun dev/e2e-keycloak.js
+```
+
+The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its client secret and passwords are public.
+
 ## Where things are
 
 | Path | What it is |

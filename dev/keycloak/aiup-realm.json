@@ -1,0 +1,135 @@
+{
+  "realm": "aiup",
+  "enabled": true,
+  "sslRequired": "none",
+  "displayName": "AI User Portal test",
+  "groups": [
+    {
+      "name": "ml-team"
+    },
+    {
+      "name": "platform"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "ai-user-portal",
+      "name": "AI User Portal",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only-keycloak-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/auth/callback",
+        "http://localhost:3001/auth/callback",
+        "http://localhost:3002/auth/callback",
+        "http://localhost:3003/auth/callback",
+        "http://localhost:3004/auth/callback",
+        "http://localhost:3005/auth/callback",
+        "http://localhost:3006/auth/callback",
+        "http://localhost:3007/auth/callback",
+        "http://localhost:3008/auth/callback",
+        "http://localhost:3009/auth/callback",
+        "http://localhost:3010/auth/callback"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ana",
+      "email": "ana@example.com",
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "Lopez",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ana-password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/ml-team"
+      ]
+    },
+    {
+      "username": "ben",
+      "email": "ben@example.com",
+      "emailVerified": true,
+      "firstName": "Ben",
+      "lastName": "Okafor",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ben-password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/platform"
+      ]
+    },
+    {
+      "username": "cara",
+      "email": "cara@example.com",
+      "emailVerified": true,
+      "firstName": "Cara",
+      "lastName": "Singh",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "cara-password",
+          "temporary": false
+        }
+      ],
+      "groups": []
+    },
+    {
+      "username": "dan",
+      "email": "dan@example.com",
+      "emailVerified": false,
+      "firstName": "Dan",
+      "lastName": "Meyer",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dan-password",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/ml-team"
+      ]
+    }
+  ]
+}
