@@ -94,13 +94,17 @@ jobs:
         run: |
           sha=$(gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # The push of the version commit also makes pull_request runs that GitHub holds for approval
+          # (action_required). Those never run; the run prepare started is the one to wait for.
           for i in $(seq 1 40); do
-            id=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId // empty')
+            id=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$sha" --json databaseId,conclusion \
+              -q '[.[] | select(.conclusion != "action_required" and .conclusion != "cancelled" and .conclusion != "skipped")][0].databaseId // empty')
             [ -n "$id" ] && break
             sleep 15
           done
           if [ -z "$id" ]; then echo "::error::CI did not start on $sha"; exit 1; fi
-          gh run watch "$id" --repo "$REPO" --exit-status --interval 20 > /dev/null
+          echo "CI run $id on $sha"
+          gh run watch "$id" --repo "$REPO" --exit-status --compact --interval 20
       - id: merge
         name: Merge
         if: env.MAJOR != 'true'
@@ -120,5 +124,5 @@ jobs:
           MERGE: ${{ steps.merge.outcome }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$CI" = failure ]; then why="CI failed on the latest commit"; elif [ "$MERGE" = failure ]; then why="GitHub refused the merge (a workflow cannot merge changes to workflow files, or main moved on)"; else why="a step failed"; fi
+          if [ "$CI" = failure ]; then why="CI did not pass on the latest commit"; elif [ "$MERGE" = failure ]; then why="GitHub refused the merge (a workflow cannot merge changes to workflow files, or main moved on)"; else why="a step failed"; fi
           gh pr comment "$PR" --repo "$REPO" --body "Not merged automatically: $why. Details: $RUN. Merge it by hand, or comment \`@dependabot recreate\`."
