@@ -205,7 +205,8 @@ img, svg { max-width: 100%; }
 
 /* Footer */
 .foot { border-top: 1px solid var(--line); }
-.foot .wrap { height: 72px; display: flex; align-items: center; justify-content: space-between; font-size: var(--text-sm); color: var(--muted); }
+.foot .wrap { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); padding-block: var(--space-6); font-size: var(--text-sm); color: var(--muted); }
+.foot .note { margin: 0; max-width: var(--prose); line-height: var(--lh-sm); }
 
 /* Docs: a slim sidebar and one text column */
 .docs { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-7); padding-top: var(--space-7); padding-bottom: var(--space-9); }
@@ -346,7 +347,7 @@ td.w code { white-space: normal; }
   .diagram svg { min-width: 800px; }
   .prose h1 { font-size: 30px; line-height: 36px; }
   .prose h2 { margin-top: var(--space-7); }
-  .foot .wrap { height: 64px; }
+  .foot .wrap { flex-direction: column; gap: var(--space-3); padding-block: var(--space-5); }
 }
 
 /* Changelog: one release per row, version and date on the left. */
