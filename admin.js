@@ -19,6 +19,7 @@ import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADM
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import { scanTenant } from './scan.js';
 import { plan, suggestMappings } from './plan.js';
+import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic,
@@ -105,7 +106,7 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {} } = {}) {
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -1173,6 +1174,67 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ...(await demoState()), notes };
   }
 
+  /* ── Decisions: optional /v1/decisions settings, readiness checks, and in-console assistant routing ── */
+  const decisionsCfg = () => decisionsConfigFromEnv({
+    GATEWAY_URL: cfg.gateway.url,
+    DECISIONS_ENABLED: cfg.decisions?.enabled ? 'on' : 'off',
+    DECISIONS_MODEL: cfg.decisions?.model || '',
+    DECISIONS_API_KEY: cfg.decisions?.apiKey || '',
+  });
+
+  function setupDecisions(b) {
+    const enabled = b.enabled !== false;
+    const next = draft();
+    if (!enabled) {
+      next.decisions = { enabled: false, model: '', apiKey: '' };
+      save(next);
+      return { ok: true, decisions: { enabled: false, model: '', hasApiKey: false } };
+    }
+    const model = text(b.model, 'Decision model slug', { max: 200 });
+    const apiKey = text(b.apiKey, 'Gateway API key', { required: false, max: 500 }) || cfg.decisions?.apiKey || '';
+    if (!apiKey) fail('Gateway API key is required when Decisions is enabled.');
+    next.decisions = { enabled: true, model, apiKey };
+    save(next);
+    return { ok: true, decisions: { enabled: true, model, hasApiKey: true } };
+  }
+
+  // Batched `noul` readiness checks over the selected workspace (or first workspace) and tenant setup state.
+  // Falls back deterministically when /v1/decisions is unconfigured or unavailable on the customer's gateway.
+  async function readinessInfo(params) {
+    needScm();
+    const g = gateway();
+    const workspaces = await listWorkspaces(g);
+    const chosenId = params.get('workspace');
+    const ws = (chosenId && workspaces.find(w => w.id === chosenId)) || workspaces[0] || null;
+    let detail = null, keys = [];
+    if (ws) {
+      const [dRes, kRes] = await Promise.allSettled([within(g.wsDetail(ws.id), 15), within(g.listKeys(ws, 'users'), 15)]);
+      if (dRes.status === 'fulfilled') detail = dRes.value;
+      if (kRes.status === 'fulfilled') keys = kRes.value;
+    }
+    const snapshot = {
+      workspace: ws ? { id: ws.id, name: ws.name, slug: detail?.slug || null } : null,
+      ssoConfigured: !!cfg.steps.sso,
+      demoSignIn: demoSignsIn(),
+      jwtEnabled: jwtForPeople(cfg),
+      directoryConnected: cfg.onboard?.connected || null,
+      securitySettings: detail?.security_settings || {},
+      settings: detail?.settings || {},
+      keys,
+    };
+    const result = await evaluateReadiness(decisionsCfg(), snapshot, { fetchImpl: decisionsFetch });
+    return { ok: true, ...result, workspaces, decisionsConfigured: decisionsCfg().enabled };
+  }
+
+  async function consoleAssistantRoute(b) {
+    const question = text(b.question, 'Question', { max: 2000 });
+    const result = await routeAssistantQuestion(decisionsCfg(), {
+      question,
+      context: { surface: 'admin-console', ssoConfigured: !!cfg.steps.sso, jwtEnabled: jwtForPeople(cfg) },
+    }, { fetchImpl: decisionsFetch });
+    return { ok: true, ...result };
+  }
+
   function finishSetup() {
     const missing = REQUIRED_STEPS.filter(s => !cfg.steps[s]);
     if (missing.length) fail(`Finish these steps first: ${missing.map(s => STEP_NAMES[s]).join(', ')}.`, { missing });
@@ -1199,6 +1261,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
       serviceKeys: cfg.serviceKeys,
+      decisions: { enabled: !!cfg.decisions?.enabled, model: cfg.decisions?.model || '', hasApiKey: !!cfg.decisions?.apiKey },
     },
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
@@ -1778,6 +1841,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/demo/token': () => demoToken(body),
       'GET /api/keys/jwt': () => jwtInfo(),
       'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
+      'GET /api/readiness': () => readinessInfo(url.searchParams),
+      'POST /api/settings/decisions': () => setupDecisions(body),
+      'POST /api/assistant/route': () => consoleAssistantRoute(body),
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.17.0 · 10 December 2026
+## 1.18.0 · 10 December 2026
 
 Security fixes for the admin console, `up` and `down`, and the user portal.
 
@@ -12,6 +12,15 @@ Security fixes for the admin console, `up` and `down`, and the user portal.
 - **Dev sign-in only works on this computer.** With `DEV_LOGIN_EMAIL`, `serve` listens on 127.0.0.1 only and refuses requests from other computers.
 - **People shows conflicting entries.** An email you added by hand for a user ID that the directory gives a different email is listed as a conflict, so you can remove it. The user portal ignores that entry.
 - Sign-in refuses an email that is not plain ASCII, and `email_verified` set to `"false"`. Setup sends the sign-in client secret only to a token endpoint on the issuer's address, and never reuses the saved secret for another issuer or client. A service key owner named `__proto__` no longer breaks the page. Sessions last a week at most. Settings cannot hold control characters, and the Ingress host is quoted.
+
+## 1.17.0 · 10 December 2026
+
+Guided model selection, workspace readiness checks, and question routing powered by `/v1/decisions`.
+
+- **Guided model and workspace selection.** On Catalog, describe a use case to get a recommended catalog model, optional workspace suggestion, and guardrail/PII protection flags via Prisma AIRS AI Gateway `/v1/decisions` (`choice`, `score`, and `noul`), with a clean local fallback when `/v1/decisions` is unavailable.
+- **Guardrail and onboarding readiness checks.** In the admin console's Settings page, batched `noul` checks evaluate missing budget caps, guardrail policies, key expiration, and SSO readiness, surfacing clear readiness badges instead of brittle heuristics.
+- **In-console assistant question routing.** On Getting started, developer questions are classified via `/v1/decisions` (`choice` + `noul`) into quickstart/SDK help, access/key requests, guardrail troubleshooting, or admin escalation before invoking heavier LLM flows.
+- **Configurable and stateless.** Gate `/v1/decisions` on a decision-model slug (`DECISIONS_MODEL`), gateway key (`DECISIONS_API_KEY`), and `DECISIONS_ENABLED` flag from Settings or environment variables, with automatic fallback when unconfigured or unsupported.
 
 ## 1.16.1 · 10 December 2026
 

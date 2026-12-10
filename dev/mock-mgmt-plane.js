@@ -541,6 +541,62 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         return send(200, { access_token, token_type: 'Bearer', expires_in: expiresIn });
       }
 
+      // AI Gateway /v1/decisions stand-in for local dev and integration tests.
+      // Supports configurable overrides via s.decisionsHandler(body, req) or s.decisionsUnavailable.
+      if (req.method === 'POST' && url.pathname === '/v1/decisions') {
+        if (s.decisionsUnavailable) return send(404, { error: { message: 'Route /v1/decisions not found', type: 'not_found' } });
+        const auth = String(req.headers.authorization || '');
+        if (!auth.startsWith('Bearer ') || auth.length < 10) return send(401, { error: { message: 'Invalid API key' } });
+        let body = {};
+        try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: { message: 'Invalid JSON' } }); }
+        if (typeof s.decisionsHandler === 'function') {
+          const out = await s.decisionsHandler(body, req);
+          if (Array.isArray(out)) return send(out[0], out[1]);
+          return send(200, out);
+        }
+        const qs = body.questions && typeof body.questions === 'object' ? body.questions : {};
+        const stateText = typeof body.state === 'string'
+          ? body.state.toLowerCase()
+          : typeof body.state?.question === 'string'
+            ? body.state.question.toLowerCase()
+            : JSON.stringify(body.state || '').toLowerCase();
+        const answers = {};
+        for (const [id, q] of Object.entries(qs)) {
+          if (q.type === 'choice') {
+            const keys = Array.isArray(q.criteria) ? q.criteria : Object.keys(q.criteria || {});
+            let pick = keys[0] || 'other';
+            if (id === 'recommended_model') {
+              if (/fast|low[- ]?latency|routing|triage/.test(stateText)) pick = keys.find(k => /haiku|mini|flash/i.test(k)) || pick;
+              else if (/cod|debug|refactor|sql/.test(stateText)) pick = keys.find(k => /sonnet|gpt-4o/i.test(k)) || pick;
+              else if (/document|legal|research|analysis/.test(stateText)) pick = keys.find(k => /opus|sonnet/i.test(k)) || pick;
+            } else if (id === 'route') {
+              if (/guardrail|block|pii|redact|policy|446/.test(stateText)) pick = 'guardrail_troubleshooting';
+              else if (/key|token|jwt|rotate|access|401|403/.test(stateText)) pick = 'access_key_request';
+              else if (/admin|budget|sso|oidc|escalat|billing/.test(stateText)) pick = 'admin_escalation';
+              else pick = 'quickstart_sdk';
+            }
+            const probs = Object.fromEntries(keys.map(k => [k, k === pick ? 0.88 : Number(((0.12) / Math.max(1, keys.length - 1)).toFixed(3))]));
+            answers[id] = { type: 'choice', choice: pick, probabilities: probs, confidence: 0.88 };
+          } else if (q.type === 'score') {
+            const high = /pii|ssn|hipaa|sensitive|customer|patient|financial/.test(stateText);
+            const med = /prod|production|external|support/.test(stateText);
+            const score = high ? 1.85 : med ? 1.05 : 0.2;
+            answers[id] = { type: 'score', score, confidence: 0.82, probabilities: { '0': high ? 0.05 : 0.7, '1': med ? 0.7 : 0.2, '2': high ? 0.85 : 0.1 } };
+          } else if (q.type === 'noul') {
+            let p = 0.15;
+            if (id === 'needs_pii_protection') p = /pii|ssn|hipaa|sensitive|patient|customer data|confidential/.test(stateText) ? 0.94 : 0.12;
+            else if (id === 'needs_guardrails') p = /pii|sensitive|prod|production|external|customer|public/.test(stateText) ? 0.91 : 0.2;
+            else if (id === 'missing_budget_cap') p = body.state?.activeKeySummary && body.state.activeKeySummary.withBudgetCap < body.state.activeKeySummary.total ? 0.92 : 0.08;
+            else if (id === 'missing_guardrail_policy') p = !Object.keys(body.state?.securitySettings || {}).length ? 0.95 : 0.07;
+            else if (id === 'missing_key_expiry') p = body.state?.activeKeySummary && body.state.activeKeySummary.total > 0 && body.state.activeKeySummary.withExpiry === 0 ? 0.86 : 0.1;
+            else if (id === 'sso_not_ready') p = (!body.state?.ssoConfigured || body.state?.demoSignIn) ? 0.93 : 0.05;
+            else if (id === 'needs_escalation') p = /admin|budget|sso|outage|incident|urgent|escalat/.test(stateText) ? 0.89 : 0.14;
+            answers[id] = { type: 'noul', noul: p };
+          }
+        }
+        return send(200, { model: body.model || 'jev-latest', answers, usage: { input_tokens: 96, output_tokens: 0 }, provider: 'typesafe' });
+      }
+
       // AI Gateway itself, called with a JWT: the portal's token check, and anyone trying a token locally.
       if (url.pathname === '/v1/models' || (req.method === 'POST' && url.pathname === '/v1/chat/completions')) {
         // A JWKS URL off the platform's own host is a provider someone set up in Strata Cloud Manager: read it.

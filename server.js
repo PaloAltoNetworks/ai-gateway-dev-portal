@@ -12,6 +12,7 @@ import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
 import { createRevealLog } from './reveals.js';
+import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from './decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
@@ -145,7 +146,10 @@ export function createApp(env = process.env, opts = {}) {
       // Whether people get tokens here (JWT_AUTH on or first), so API keys offers one; first: the token leads.
       jwt: ['on', 'first'].includes(env.JWT_AUTH),
       jwtFirst: env.JWT_AUTH === 'first',
+      // Whether /v1/decisions is configured on this portal (otherwise guidance & routing use local fallbacks).
+      decisions: decisionsConfigFromEnv(env).enabled,
     },
+    decisions: decisionsConfigFromEnv(env),
     // JWT_AUTH=on: people get an access token from the SSO provider here, to call AI Gateway with instead of a key.
     // first: the same, and the pages lead with the token, with API keys behind a link.
     // JWT_SCOPES: what the token request asks for, on top of OIDC_SCOPES.
@@ -399,6 +403,25 @@ export function createApp(env = process.env, opts = {}) {
 
   /* ── HTTP ── */
   const json = (res, status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+  const readJsonBody = (req, limit = 16 * 1024) => new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length']) > limit) return reject(new HttpError(413, 'Request is too large.', 'TOO_LARGE'));
+    const chunks = []; let size = 0, over = false;
+    req.on('data', c => {
+      if (over) return;
+      size += c.length;
+      if (size > limit) { over = true; reject(new HttpError(413, 'Request is too large.', 'TOO_LARGE')); } else chunks.push(c);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return reject(new HttpError(400, 'Send a JSON object.', 'BAD_REQUEST'));
+        resolve(parsed);
+      } catch { reject(new HttpError(400, 'Request body is not valid JSON.', 'BAD_REQUEST')); }
+    });
+    req.on('error', reject);
+  });
   const page = (req, res) => {
     const nonce = newNonce(), headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache',
       'content-security-policy': userCsp(nonce), vary: 'accept-encoding' };
@@ -461,19 +484,24 @@ export function createApp(env = process.env, opts = {}) {
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
 
     // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus POST to show
-    // a key's value (a user key once, a service key handed to the person as often as they need it) and to pick
-    // up the token the SSO provider just gave them. Nothing else is left to forge cross-site.
+    // a key's value (a user key once, a service key handed to the person as often as they need it), to pick
+    // up the token the SSO provider just gave them, and to run stateless /v1/decisions guidance and routing.
     const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/(keys|service-keys)\/([A-Za-z0-9_-]{1,128})\/reveal$/);
     const pickUp = req.method === 'POST' && p === TOKEN_PATH;
-    if (req.method !== 'GET' && !reveal && !pickUp) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
+    const guide = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/guide$/);
+    const assist = req.method === 'POST' && p === '/api/assistant/route';
+    if (req.method !== 'GET' && !reveal && !pickUp && !guide && !assist) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
     const session = status.value;
-    // A key value or a token is shown only to the page itself, never to a request another site starts.
-    if (reveal || pickUp) {
+    // A key value, token, or stateless decision request is accepted only from this portal's origin.
+    if (reveal || pickUp || guide || assist) {
       const site = req.headers['sec-fetch-site'];
       if (req.headers.origin !== new URL(cfg.publicUrl).origin || (site && site !== 'same-origin')) return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
-      return reveal ? revealApi(res, session, ...reveal) : tokenApi(req, res, session);
+      if (reveal) return revealApi(res, session, ...reveal);
+      if (pickUp) return tokenApi(req, res, session);
+      if (guide) return guideApi(req, res, session, guide[0]);
+      return assistantRouteApi(req, res, session);
     }
     return userApi(res, p, session);
   }
@@ -545,6 +573,41 @@ export function createApp(env = process.env, opts = {}) {
       workspace: slug ? user.workspaces.find(w => w.slug === slug)?.name || slug : null,
       missing, gateway,
     }));
+  }
+
+  /* Stateless /v1/decisions helpers: guided model & workspace selection, and assistant question routing.
+     Both degrade cleanly to local deterministic fallbacks when DECISIONS_MODEL / DECISIONS_API_KEY is unset
+     or the gateway does not serve /v1/decisions. */
+  async function guideApi(req, res, session, wsId) {
+    const body = await readJsonBody(req);
+    const useCase = typeof body.useCase === 'string' ? body.useCase.trim() : '';
+    if (!useCase) return json(res, 400, { error: 'Describe your use case first.', code: 'BAD_REQUEST' });
+    if (useCase.length > 2000) return json(res, 400, { error: 'Keep the use case under 2000 characters.', code: 'BAD_REQUEST' });
+    const user = await loadUser(session);
+    const ws = user.workspaces.find(w => w.id === wsId);
+    if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+    const cat = await gw.catalog(ws);
+    const result = await guideModelSelection(cfg.decisions, {
+      useCase,
+      models: cat.models,
+      workspaces: user.workspaces,
+      currentWorkspaceId: ws.id,
+    }, { fetchImpl: opts.decisionsFetch });
+    return json(res, 200, result);
+  }
+
+  async function assistantRouteApi(req, res, session) {
+    const body = await readJsonBody(req);
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) return json(res, 400, { error: 'Enter a question to route.', code: 'BAD_REQUEST' });
+    if (question.length > 2000) return json(res, 400, { error: 'Keep the question under 2000 characters.', code: 'BAD_REQUEST' });
+    const user = await loadUser(session);
+    const ws = body.workspaceId ? user.workspaces.find(w => w.id === body.workspaceId) : user.workspaces[0];
+    const result = await routeAssistantQuestion(cfg.decisions, {
+      question,
+      context: { workspace: ws?.name || null, jwtEnabled: !!cfg.jwt },
+    }, { fetchImpl: opts.decisionsFetch });
+    return json(res, 200, result);
   }
 
   async function revealApi(res, session, wsId, kind, keyId) {

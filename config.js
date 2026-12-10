@@ -64,6 +64,9 @@ export const emptyConfig = () => ({
   // demo: the demo tenant's list of people (roster), the console's directory, the groups it made there, when it
   // last wrote to it (a full sync after that brings the changes in), and when the demo was built.
   onboard: { connected: null, at: null, created: { workspaces: [], mappings: [] }, demo: { roster: null, directoryId: null, groups: [], wroteAt: 0, at: null } },
+  // Optional /v1/decisions model slug and gateway key for guided model selection, readiness checks and routing.
+  // When unset or disabled, both apps fall back cleanly to deterministic local heuristics.
+  decisions: { enabled: false, model: '', apiKey: '' },
   endpoints: {},
   steps: {},
   setupDone: false,
@@ -197,6 +200,11 @@ export function configToEnv(cfg) {
   if (jwtForPeople(cfg)) {
     add('JWT_AUTH', jwtLead(cfg) === 'tokens' ? 'first' : 'on');
     if (cfg.jwt.scope && cfg.jwt.scope !== JWT_SCOPE) add('JWT_SCOPES', cfg.jwt.scope);
+  }
+  if (cfg.decisions?.enabled && cfg.decisions.model && cfg.decisions.apiKey) {
+    add('DECISIONS_ENABLED', 'on');
+    add('DECISIONS_MODEL', cfg.decisions.model);
+    add('DECISIONS_API_KEY', cfg.decisions.apiKey, true);
   }
   const ep = cfg.endpoints || {};
   if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);
