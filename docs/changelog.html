@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-21-0">
+<div class="when"><a href="#v1-21-0">1.21.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>The user portal and the admin console can reach your sign-in provider at a second address, for a provider whose public address sits behind a gate that signs people in.</p>
+<ul><li><strong>A backchannel address for the sign-in provider.</strong> Set <code>OIDC_BACKCHANNEL_URL</code>, or <strong>Reach your provider at another address</strong> in setup's sign-in step, to an address the portal's server can reach, such as <code>http://keycloak.example.svc:8080/realms/example</code>. The server fetches the OpenID configuration and calls the token endpoint there. Browsers still go to the issuer URL, and tokens must still name it as their issuer.</li><li><strong>The console uses it too.</strong> Checking the sign-in step, reading the provider's signing keys for JWT, and the deploy check all call the provider at that address. The deploy check still compares the sign-in redirect with the public address.</li><li><strong>The demo Keycloak at a URL works behind a gate.</strong> When <code>AIUP_DEMO_KEYCLOAK_URL</code> and <code>AIUP_DEMO_KEYCLOAK_PUBLIC_URL</code> differ, <strong>Use for sign-in</strong> sets the backchannel address to the first, and JWT reads the demo provider's keys there. Going back to your own provider puts your setting back.</li><li><strong>The saved client secret stays where it was.</strong> Changing the backchannel address in setup asks for the client secret again, so it is never sent to a new address unasked.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-20-0">
 <div class="when"><a href="#v1-20-0">1.20.0</a><span>10 December 2026</span></div>
 <div class="notes">

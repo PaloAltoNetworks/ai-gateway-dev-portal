@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.21.0 · 10 December 2026
+
+The user portal and the admin console can reach your sign-in provider at a second address, for a provider whose public address sits behind a gate that signs people in.
+
+- **A backchannel address for the sign-in provider.** Set `OIDC_BACKCHANNEL_URL`, or **Reach your provider at another address** in setup's sign-in step, to an address the portal's server can reach, such as `http://keycloak.example.svc:8080/realms/example`. The server fetches the OpenID configuration and calls the token endpoint there. Browsers still go to the issuer URL, and tokens must still name it as their issuer.
+- **The console uses it too.** Checking the sign-in step, reading the provider's signing keys for JWT, and the deploy check all call the provider at that address. The deploy check still compares the sign-in redirect with the public address.
+- **The demo Keycloak at a URL works behind a gate.** When `AIUP_DEMO_KEYCLOAK_URL` and `AIUP_DEMO_KEYCLOAK_PUBLIC_URL` differ, **Use for sign-in** sets the backchannel address to the first, and JWT reads the demo provider's keys there. Going back to your own provider puts your setting back.
+- **The saved client secret stays where it was.** Changing the backchannel address in setup asks for the client secret again, so it is never sent to a new address unasked.
+
 ## 1.20.0 · 10 December 2026
 
 Both apps can run under a path, behind a proxy that serves other things on the same host, and the admin console can be hosted on a site that signs people in, with view-only access for everyone but its editors.

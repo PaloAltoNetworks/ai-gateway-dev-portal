@@ -349,7 +349,7 @@ test('sign-in: a working setup is saved with a generated session secret, and the
   const saved = loadConfig(configPath);
   assert.equal(saved.portal.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(saved.portal.sessionSecret.length, 64);
-  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, emailClaim: 'email' });
+  assert.deepEqual(saved.sso, { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, emailClaim: 'email', backchannelUrl: '' });
   // Saving again keeps the session secret (rotating it would sign everyone out) and the client secret.
   await api('POST', '/api/setup/sso', SSO({ clientSecret: '' }));
   const again = loadConfig(configPath);

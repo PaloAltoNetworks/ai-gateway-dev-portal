@@ -155,6 +155,10 @@ export function createApp(env = process.env, opts = {}) {
     oidc: {
       issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, clientSecret: env.OIDC_CLIENT_SECRET,
       emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
+      // OIDC_BACKCHANNEL_URL: where this server reaches the provider when the issuer's own address does not work from
+      // here, such as an in-cluster address next to a public issuer behind a sign-in gate. Every call the server makes
+      // goes there; browsers, and every check of the issuer, keep OIDC_ISSUER.
+      backchannel: trim(env.OIDC_BACKCHANNEL_URL),
     },
     devEmail: env.DEV_LOGIN_EMAIL?.toLowerCase(),
     // What the browser code is told.
@@ -193,6 +197,12 @@ export function createApp(env = process.env, opts = {}) {
   if (cfg.jwt && !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(cfg.jwt.scopes)) throw new Error('JWT_SCOPES must be scope names split by single spaces');
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
+  }
+  if (cfg.oidc.backchannel) {
+    let u; try { u = new URL(cfg.oidc.backchannel); } catch { u = null; }
+    if (!u || !['https:', 'http:'].includes(u.protocol) || u.username || u.password || /[?#]/.test(env.OIDC_BACKCHANNEL_URL)) {
+      throw new Error('OIDC_BACKCHANNEL_URL must be an https:// or http:// address with no user name, password, ? or # part');
+    }
   }
   // Opens the key values the admin console seals for each person (seal.js). Unset: new keys wait for it.
   const deliveryKey = env.KEY_DELIVERY_KEY ? checkDeliveryKey(env.KEY_DELIVERY_KEY) : null;
@@ -284,15 +294,23 @@ export function createApp(env = process.env, opts = {}) {
   // HTTPS (or loopback, to test locally): a tampered discovery document cannot send the client secret elsewhere.
   const sameIssuer = (a, b) => String(a || '').replace(/\/$/, '') === String(b || '').replace(/\/$/, '');
   const onIssuerOrigin = u => { try { const x = new URL(u), i = new URL(cfg.oidc.issuer); return x.origin === i.origin && (x.protocol === 'https:' || isLoopback(u)); } catch { return false; } };
+  // With OIDC_BACKCHANNEL_URL, the server makes its calls there: an endpoint under the issuer moves under the
+  // backchannel address. The browser is still sent to the endpoints as discovered, on the issuer's address.
+  const issuerBase = () => String(cfg.oidc.issuer || '').replace(/\/+$/, '');
+  const underBase = (u, b) => typeof u === 'string' && !!b && (u === b || u.startsWith(`${b}/`) || u.startsWith(`${b}?`));
+  const serverSide = u => (cfg.oidc.backchannel && underBase(u, issuerBase()) ? cfg.oidc.backchannel + u.slice(issuerBase().length) : u);
+  // A provider that already names its backchannel address for server calls (Keycloak with a dynamic backchannel
+  // hostname) is fine too: that address is the admin's own setting.
+  const tokenEndpointOk = u => onIssuerOrigin(u) || (!!cfg.oidc.backchannel && underBase(u, cfg.oidc.backchannel) && u !== cfg.oidc.backchannel);
   const discovery = () => cached('oidc', 3_600_000, async () => {
     let r, d;
-    try { r = await fetch(`${cfg.oidc.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { redirect: 'error', signal: AbortSignal.timeout(10_000) }); } catch (err) {
+    try { r = await fetch(`${cfg.oidc.backchannel || issuerBase()}/.well-known/openid-configuration`, { redirect: 'error', signal: AbortSignal.timeout(10_000) }); } catch (err) {
       signInFail('provider_unavailable', `discovery: ${err.name === 'TimeoutError' ? 'no answer in 10 s' : err.message}`);
     }
     if (r.status >= 500) signInFail('provider_unavailable', `discovery answered ${r.status}`);
     if (!r.ok) signInFail('provider_error', `discovery answered ${r.status}`);
     try { d = await r.json(); } catch { signInFail('provider_error', 'discovery document is not JSON'); }
-    if (!sameIssuer(d?.issuer, cfg.oidc.issuer) || !onIssuerOrigin(d.token_endpoint) || !isUrl(d.authorization_endpoint)) {
+    if (!sameIssuer(d?.issuer, cfg.oidc.issuer) || !tokenEndpointOk(d.token_endpoint) || !isUrl(d.authorization_endpoint)) {
       signInFail('provider_error', `discovery refused: issuer ${d?.issuer}, token endpoint ${d?.token_endpoint}`);
     }
     return d;
@@ -345,7 +363,7 @@ export function createApp(env = process.env, opts = {}) {
     const d = await discovery();
     let r;
     try {
-      r = await fetch(d.token_endpoint, {
+      r = await fetch(serverSide(d.token_endpoint), {
         method: 'POST', redirect: 'error', verbose: false, signal: AbortSignal.timeout(10_000),
         headers: {
           'content-type': 'application/x-www-form-urlencoded',

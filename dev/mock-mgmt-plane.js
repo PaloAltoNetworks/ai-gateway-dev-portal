@@ -663,7 +663,12 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
 //   state.accessClaims: claims to add to (or, set to undefined, remove from) the access token
 //   state.opaque: hand out an access token that is not a JWT
 //   state.rotate(): sign with a new key from now on (the old one stays listed); state.retire(): drop the oldest
-export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [], style = 'rfc', orgId = 'org-mock' } = {}) {
+//   state.calls: every request it answered, as 'METHOD /path' under its path
+//   state.discoveryIssuer: the issuer its discovery document names, in place of its own
+//   state.idIss: the iss of the ID tokens it hands out, in place of its issuer
+// path: serve under a path (/idp/realms/x), answering nothing outside it. publicIssuer: the issuer it calls itself
+// and builds its endpoints on, as a provider behind a public address does, while it answers at url (its own address).
+export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'portal-secret', email = 'sarah.chen@example.com', groups = [], style = 'rfc', orgId = 'org-mock', path = '', publicIssuer = null } = {}) {
   const rsa = bits => crypto.generateKeyPairSync('rsa', { modulusLength: bits });
   const signing = [];
   let made = 0;
@@ -671,9 +676,9 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
   addKey();
   const weak = rsa(1024).publicKey.export({ format: 'jwk' });
   const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
-  const state = { tokenRequests: 0, authorizeRequests: [], email, groups, orgId, accessClaims: {},
+  const state = { tokenRequests: 0, authorizeRequests: [], calls: [], email, groups, orgId, accessClaims: {},
     rotate: addKey, retire: () => signing.shift(), kids: () => signing.map(k => k.kid) };
-  let issuer;
+  let issuer, url;
   const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
   const sign = claims => {
     const key = signing[signing.length - 1];
@@ -684,10 +689,13 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', () => {
-      const url = new URL(req.url, issuer);
       const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+      const full = new URL(req.url, 'http://stub');
+      if (path && full.pathname !== path && !full.pathname.startsWith(`${path}/`)) return send(404, { error: 'not_found' });
+      const url = new URL(full.pathname.slice(path.length) + full.search, 'http://stub');
+      state.calls.push(`${req.method} ${url.pathname}`);
       if (url.pathname === '/.well-known/openid-configuration') {
-        return send(200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/keys`,
+        return send(200, { issuer: state.discoveryIssuer || issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/keys`,
           response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['none'] });
       }
       if (url.pathname === '/keys') {
@@ -722,7 +730,7 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
         let code;
         try { code = JSON.parse(Buffer.from(form.get('code') || '', 'base64url')); } catch { return send(400, { error: 'invalid_grant' }); }
         const who = code.email || state.email, now = Math.floor(Date.now() / 1000);
-        const claims = { iss: issuer, aud: clientId, sub: who, email: who, email_verified: true, name: who,
+        const claims = { iss: state.idIss || issuer, aud: clientId, sub: who, email: who, email_verified: true, name: who,
           groups: state.groups, nonce: code.nonce, exp: now + 300 };
         const access = state.opaque ? `opaque-${crypto.randomBytes(16).toString('hex')}` : sign({ iss: issuer, aud: 'ai-gateway', sub: who, iat: now, exp: now + 3600,
           scope: code.scope, email_id: who, organisation_id: state.orgId, ...state.accessClaims });
@@ -732,7 +740,8 @@ export function startStubIdp({ port = 0, clientId = 'portal', clientSecret = 'po
     });
   });
   return new Promise(resolve => server.listen(port, () => {
-    issuer = `http://localhost:${server.address().port}`;
-    resolve({ issuer, clientId, clientSecret, state, close: () => new Promise(r => server.close(r)) });
+    url = `http://localhost:${server.address().port}${path}`;
+    issuer = publicIssuer ? publicIssuer.replace(/\/+$/, '') : url;
+    resolve({ issuer, url, clientId, clientSecret, state, close: () => new Promise(r => server.close(r)) });
   }));
 }

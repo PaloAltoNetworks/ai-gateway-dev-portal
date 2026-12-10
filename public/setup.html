@@ -652,8 +652,9 @@ const SsoStep = ({ setup, reload, go, doc }) => {
   // A provider AI Gateway already takes tokens from, as the scan found it, is the one to try first.
   const scanned = !v.issuer && v.scannedIssuer;
   const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || (scanned ? scanned.issuer : ''), clientId: v.clientId || '', clientSecret: '',
-    emailClaim: v.emailClaim || 'email' };
+    emailClaim: v.emailClaim || 'email', backchannelUrl: v.backchannelUrl || '' };
   const [f, setF] = useState(init);
+  const [showBack, setShowBack] = useState(!!v.backchannelUrl);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const dirty = Object.keys(init).some(k => f[k] !== init[k]);
@@ -668,7 +669,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
     const r = await post('api/setup/sso', { publicUrl: origin.address, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
-      clientSecret: f.clientSecret, emailClaim: f.emailClaim.trim() || 'email' });
+      clientSecret: f.clientSecret, emailClaim: f.emailClaim.trim() || 'email', backchannelUrl: f.backchannelUrl.trim() });
     setBusy(false);
     setResult(r);
     if (r.ok) { setF(p => ({ ...p, publicUrl: origin.address, clientSecret: '' })); reload(); }
@@ -705,6 +706,14 @@ const SsoStep = ({ setup, reload, go, doc }) => {
       <Field label="Email claim" help="The ID token claim with a person's email. Microsoft Entra ID may need preferred_username.">
         <Input value={f.emailClaim} onChange={set('emailClaim')} width={200} />
       </Field>
+      {showBack ? (
+        <Field label="Address the portal uses to reach your provider, if different" optional
+          help="Use this when the user portal's server cannot reach the issuer URL, for example when your provider runs next to it and the public address is behind a sign-in gate. The server sends its own calls here. Browsers still go to the issuer URL. http:// is allowed.">
+          <Input value={f.backchannelUrl} onChange={set('backchannelUrl')} placeholder="http://keycloak.example.svc:8080/realms/example" />
+        </Field>
+      ) : (
+        <div><Button variant="ghost" onClick={() => setShowBack(true)}>Reach your provider at another address</Button></div>
+      )}
       {result?.ok && (
         <Alert tone="success">
           <div>Your identity provider answered and the issuer matches.{result.credentials === 'accepted' ? ' It accepted the client ID and secret.' : ''}</div>

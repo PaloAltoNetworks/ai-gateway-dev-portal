@@ -100,7 +100,8 @@ const SetupSummary = ({ setup, edit }) => {
       body: <KeyValue rows={[['User portal address', v.portal?.publicUrl],
         ['Redirect URI', setup.redirectUri ? <CopyField value={setup.redirectUri} aria-label="Redirect URI" /> : null],
         ['Issuer', v.sso?.demo ? <>{v.sso.issuer} <Tag>Demo provider</Tag></> : v.sso?.issuer], ['Client ID', mono(v.sso?.clientId)], ['Client secret', saved(v.sso?.hasSecret)],
-        ['Email claim', v.sso?.emailClaim || 'email']]} /> },
+        ['Email claim', v.sso?.emailClaim || 'email'],
+        ...(v.sso?.backchannelUrl ? [['Server reaches it at', mono(v.sso.backchannelUrl)]] : [])]} /> },
     { key: 'people', title: 'People', optional: true, done: steps.people,
       body: dir.length ? <KeyValue rows={dir.map(([email, uid]) => [email, mono(uid)])} />
         : <p className="muted">No one added by hand. Developers synced from your directory are found by email.</p> },
