@@ -45,7 +45,7 @@ bun test
 
 ## Releases
 
-Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml). It runs the tests, builds `ai-user-portal-<darwin|linux>-<arm64|x64>` with `SHA256SUMS`, publishes release `v<major.minor>.<run number>`, and pushes the image for `linux/amd64` and `linux/arm64`. Major and minor come from `package.json`.
+Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml). When `package.json` has a version not yet released, it runs the tests, builds `ai-user-portal-<darwin|linux>-<arm64|x64>` with `SHA256SUMS`, publishes release `v<version>`, and pushes the image for `linux/amd64` and `linux/arm64`, tagged `v<version>` and `latest`. The admin console's deploy files use the `v<version>` tag of its own version. Each binary, `SHA256SUMS` and the image get a build attestation; [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) shows how to check one.
 
 A new image package on GitHub starts private. An organization admin must set it to Public once in the package settings, or pulls without credentials fail.
 
