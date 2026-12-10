@@ -41,10 +41,11 @@ jobs:
       # CHANGELOG.md has a section for the version in package.json, and the site's page matches it.
       - name: Changelog
         run: node .github/scripts/changelog.mjs check
-      # A pull request that changes the app raises the version, so merging it publishes a release.
+      # A pull request that changes the app raises the version, so merging it publishes a release. A run started
+      # by hand on a branch checks it too: dependencies.yml starts one on Dependabot's branch after its version commit.
       - name: Version raised for app changes
-        if: github.event_name == 'pull_request'
-        run: node .github/scripts/changelog.mjs bumped "origin/${{ github.base_ref }}"
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+        run: node .github/scripts/changelog.mjs bumped "origin/${{ github.base_ref || 'main' }}"
       - name: Test
         run: bun test
       - name: Build the binary
@@ -87,6 +88,13 @@ jobs:
           persist-credentials: false
       - name: Build the image
         run: docker build -t ai-user-portal:ci .
+      # The binary runs on the image's base, so a newer base image cannot break it unnoticed.
+      - name: Smoke test
+        run: |
+          out=$(docker run --rm ai-user-portal:ci ai-user-portal --version)
+          echo "$out"
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json)
+          case "$out" in *"$version"*) ;; *) echo "::error::--version printed '$out', expected $version"; exit 1 ;; esac
       - name: Install Trivy
         run: |
           cd "$RUNNER_TEMP"

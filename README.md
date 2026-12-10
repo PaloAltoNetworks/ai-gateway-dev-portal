@@ -54,3 +54,5 @@ Every push to `main` that changes the app runs [release.yml](.github/workflows/r
 A new image package on GitHub starts private. An organization admin must set it to Public once in the package settings, or pulls without credentials fail.
 
 Changes to `docs/` deploy the site through [pages.yml](.github/workflows/pages.yml).
+
+Dependabot keeps the pinned actions and base images current ([dependabot.yml](.github/dependabot.yml)): one pull request a week per ecosystem, for releases at least 7 days old. [dependencies.yml](.github/workflows/dependencies.yml) merges it once CI passes. A base image update gets a patch version and changelog section first, so it ships as a release. Major updates, and anything else that will not merge, get a comment on the pull request saying so, and wait for a person.
