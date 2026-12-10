@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.1 · 10 December 2026
+
+A demo directory you connected yourself gets the whole demo.
+
+- **The demo, not only sync.** When AI Gateway syncs from the console's demo directory, `ai-user-portal-demo`, and this setup did not build the demo there, Your tenant and `up` build it. They map and sync its groups, start the demo sign-in provider and let AI Gateway accept its tokens. Before, they only finished directory sync, so nobody could sign in.
+- The demo plan leaves out what is done already: connecting a directory AI Gateway syncs from, and a full sync the directory has had, which now reads "if its people changed".
+
 ## 1.16.0 · 10 December 2026
 
 Set up from the terminal, in one command.
