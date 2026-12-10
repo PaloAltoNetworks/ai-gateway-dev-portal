@@ -85,8 +85,11 @@ function seed(orgId) {
           { id: 'grp-all', name: 'Everyone', members: ['ana.lee@example.com', 'diana.prince@example.com', 'sarah.chen@example.com'] }] }],
     },
     // AI Gateway's directory sync: the connected directory (null: none) and its group → workspace mappings.
+    // syncHangs: a forced sync never finishes; syncFails: it fails with this reason.
     sync: { domain: 'corp.example.com', attribute: 'Mail', mappings: [{ id: 'map-data', group: 'grp-data', workspace: 'ws-data', created_at: '2026-12-01T00:00:00Z' }],
-      lastRun: '2026-12-10T06:00:00Z', lastStatus: 'delta_sync_success' },
+      lastRun: '2026-12-10T06:00:00Z', lastStatus: 'delta_sync_success', lastStrategy: 'delta', failure: null, syncHangs: false, syncFails: null },
+    // IAM scopes by name. Each workspace has its own.
+    scopes: ['ws_quant_research', 'ws_data_platform'],
   };
 }
 
@@ -163,6 +166,20 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     settings: s.settings, security_settings: {}, users: w.users, object: 'workspace' });
   const dir = domain => s.cie?.directories.find(d => d.domain === domain);
   const groupOf = id => s.cie?.directories.flatMap(d => d.groups.map(g => ({ ...g, domain: d.domain }))).find(g => g.id === id);
+  // Each mapped workspace's synced people: the members of its groups in the connected directory, once its cache is built.
+  const person = email => {
+    const [first, last = ''] = email.split('@')[0].split('.');
+    const cap = v => v.charAt(0).toUpperCase() + v.slice(1);
+    return { object: 'workspace-user', id: `gu-${first}`, email, first_name: cap(first), last_name: cap(last), role: 'member', status: 'active' };
+  };
+  const resync = () => {
+    const d = s.sync.domain && dir(s.sync.domain);
+    for (const w of s.workspaces) {
+      const emails = d && d.status === 'cache_applied' ? new Set(s.sync.mappings.filter(m => m.workspace === w.id)
+        .flatMap(m => d.groups.find(g => g.id === m.group)?.members || [])) : new Set();
+      w.people = [...emails].map(e => (w.people || []).find(u => u.email === e) || person(e));
+    }
+  };
   const synced = () => s.sync.domain ? new Set(s.sync.mappings.flatMap(m => [...(ws(m.workspace)?.users || []), ...(ws(m.workspace)?.people || [])]).map(u => u.email)).size : 0;
   const findKey = (type, id, q) => s.keys.find(k => k.id === id && k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`);
   const fresh = () => `sk-mock-${crypto.randomBytes(12).toString('hex')}`;
@@ -176,6 +193,15 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       return { workspaces: s.workspaces.slice(offset, offset + limit).map(wsRecord), total_count: s.workspaces.length, limit, offset };
     }],
     ['workspace', 'GET', /^\/workspaces\/([^/]+)$/, (q, [id]) => ws(id) ? wsRecord(ws(id)) : 404],
+    // A new workspace, on a scope that exists and has no workspace yet.
+    ['workspace', 'POST', /^\/workspaces$/, (q, p, b = {}) => {
+      if (!s.scopes.includes(b.scope_name)) return [400, { message: 'scope_name does not exist in this tenant' }];
+      if (s.workspaces.some(w => w.scope_name === b.scope_name)) return [409, { message: 'A workspace already exists for this scope' }];
+      const id = `ws-${crypto.randomBytes(4).toString('hex')}`;
+      const w = { id, slug: `${id}-new`, name: b.name, scope_name: b.scope_name, users: [], people: [] };
+      s.workspaces.push(w);
+      return [201, wsRecord(w)];
+    }],
     // s.unreadable: a workspace the Workspace Service lists but whose detail SCM refuses (no role on its scope).
     ['control', 'GET', /^\/workspaces\/([^/]+)$/, (q, [id]) => id === s.unreadable ? [403, { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } }]
       : ws(id) && q.get('workspace_id') === id ? wsDetail(ws(id)) : [403, backend('You do not have enough permissions to execute this request', 'AB03')]],
@@ -265,12 +291,51 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     // AI Gateway's directory sync, as the admin plane answers it (View Only reads it). No Cloud Identity Engine:
     // 404, as a guess; the console treats any failure as "could not tell".
     ['admin', 'GET', /^\/directory-sync$/, () => (!s.cie ? [404, backend('Directory sync is not available for this organisation', 'AB08')] : {
-      status: s.sync.domain ? 'active' : 'inactive', tenant_id: s.cie.tenantId, region: s.cie.region, domains: s.sync.domain ? [s.sync.domain] : [],
+      status: s.sync.domain ? 'active' : 'not_configured', tenant_id: s.cie.tenantId, region: s.cie.region, domains: s.sync.domain ? [s.sync.domain] : [],
       user_identity_attr: s.sync.domain ? s.sync.attribute : null, settings: {}, object: 'directory-sync' })],
     ['admin', 'GET', /^\/directory-sync\/status$/, () => (!s.cie ? 404 : {
       domains: s.sync.domain ? [s.sync.domain] : [], total_mapped_groups: s.sync.domain ? s.sync.mappings.length : 0, total_synced_users: synced(),
       sync_types: s.sync.domain ? [{ type: 'membership', domain: s.sync.domain, sync_status: s.sync.lastStatus, last_successful_sync: s.sync.lastRun, last_failed_sync: null,
-        last_sync_run: s.sync.lastRun, last_strategy: 'delta', consecutive_failures: 0, failure_reason: null }] : [], object: 'directory-sync' })],
+        last_sync_run: s.sync.lastRun, last_strategy: s.sync.lastStrategy, consecutive_failures: s.sync.failure ? 1 : 0, failure_reason: s.sync.failure }] : [], object: 'directory-sync' })],
+    // Connecting: a partial update, validated as live. Another directory removes every mapping and synced person.
+    ['admin', 'PUT', /^\/directory-sync$/, (q, p, b = {}) => {
+      if (!s.cie) return [404, backend('Directory sync is not available for this organisation', 'AB08')];
+      if ('user_identity_attr' in b && !['Mail', 'User Principal Name'].includes(b.user_identity_attr)) return [400, backend('user_identity_attr must be "User Principal Name" or "Mail"', 'AB01')];
+      if ('domains' in b && !Array.isArray(b.domains)) return [400, backend('domains must be an array', 'AB01')];
+      if (Array.isArray(b.domains) && (b.domains[0] || null) !== s.sync.domain) {
+        s.sync.domain = b.domains[0] || null;
+        s.sync.mappings = [];
+        for (const w of s.workspaces) w.people = [];
+      }
+      if (b.user_identity_attr) s.sync.attribute = b.user_identity_attr;
+      return { status: s.sync.domain ? 'active' : 'not_configured', domains: s.sync.domain ? [s.sync.domain] : [], user_identity_attr: s.sync.attribute, settings: {}, object: 'directory-sync' };
+    }],
+    // Mappings. AI Gateway does not check the group; it checks the workspace and that the group is mapped once.
+    ['admin', 'POST', /^\/directory-sync\/group-workspace-mappings$/, (q, p, b = {}) => {
+      if (!ws(b.workspace_id)) return [404, backend('Workspace not found', 'AB08')];
+      if (s.sync.mappings.some(m => m.group === b.group_unique_identifier)) return [409, backend('This group is already mapped to another workspace', 'AB09')];
+      const m = { id: `map-${crypto.randomBytes(4).toString('hex')}`, group: b.group_unique_identifier, workspace: b.workspace_id, created_at: new Date().toISOString() };
+      s.sync.mappings.push(m);
+      return { id: m.id, group: { unique_identifier: m.group, name: groupOf(m.group)?.name ?? m.group }, workspace_id: m.workspace };
+    }],
+    ['admin', 'DELETE', /^\/directory-sync\/group-workspace-mappings\/([^/]+)$/, (q, [id]) => {
+      const m = s.sync.mappings.find(x => x.id === id);
+      if (!m) return [404, backend('Mapping not found', 'AB08')];
+      s.sync.mappings = s.sync.mappings.filter(x => x !== m);
+      const before = ws(m.workspace)?.people?.length || 0;
+      resync();
+      return { status: 'archived', group: m.group, workspace_id: m.workspace, workspace_name: ws(m.workspace)?.name, users_removed: before - (ws(m.workspace)?.people?.length || 0) };
+    }],
+    // A full sync runs at once: each mapped workspace gets the people of its groups (a directory's cache must be built).
+    ['admin', 'POST', /^\/directory-sync\/force-sync$/, () => {
+      if (!s.sync.domain) return [400, backend('Directory sync is not configured', 'AB01')];
+      if (s.sync.syncHangs) return { message: 'Sync already in progress, full sync will follow' };
+      s.sync.lastRun = new Date().toISOString();
+      s.sync.lastStrategy = 'full';
+      if (s.sync.syncFails) { s.sync.lastStatus = 'full_sync_failed'; s.sync.failure = s.sync.syncFails; }
+      else { resync(); s.sync.lastStatus = 'full_sync_success'; s.sync.failure = null; }
+      return { message: 'Full sync enqueued', job_id: crypto.randomUUID() };
+    }],
     ['admin', 'GET', /^\/directory-sync\/domains$/, () => (!s.cie ? 404 : {
       domains: s.cie.directories.map(d => ({ domain: d.domain, provider: d.provider, count: d.status === 'cache_applied' ? { group: d.groups.length, user: d.users.length } : { group: 0, user: 0 } })), object: 'directory-sync' })],
     ['admin', 'GET', /^\/directory-sync\/groups$/, (q) => {
@@ -287,6 +352,14 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       directoryId: d.directoryId, domain: d.domain, provider: d.provider, sync_state: { state: 'IDLE', timestamp: null },
       status: { description: d.status, warning: d.status === 'waiting_initial_sync' ? [{ message: 'The initial full sync not completed', attention: 'customer', pseverity: 'blocker' }] : [] },
       count: d.status === 'cache_applied' ? { group: d.groups.length, user: d.users.length } : [] })) })],
+    // IAM scopes: a workspace needs one of its own, made first.
+    ['iam', 'GET', /^\/scopes$/, () => ({ count: s.scopes.length, items: s.scopes.map(n => ({ id: `${n}:${tsgId}`, name: n, description: '', resources: [], tsg_id: tsgId })) })],
+    ['iam', 'POST', /^\/scopes$/, (q, p, b = {}) => {
+      if (!/^[A-Za-z0-9_]+$/.test(b.name || '')) return [400, { message: 'name must contain only letters, digits and underscores' }];
+      if (s.scopes.includes(b.name)) return [409, { message: 'Scope already exists' }];
+      s.scopes.push(b.name);
+      return [201, { id: `${b.name}:${tsgId}`, name: b.name, description: b.description, resources: [] }];
+    }],
     // IAM: every access policy in the tenant, as View Only reads them.
     ['iam', 'GET', /^\/access_policies$/, () => ({ count: s.policies.length, items: s.policies })],
     // The workspace's directory-provisioned members, each with their email and gateway user ID. search is a

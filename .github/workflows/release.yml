@@ -19,6 +19,7 @@ on:
       - 'demo-idp.js'
       - 'scan.js'
       - 'plan.js'
+      - 'onboard.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

@@ -15,10 +15,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createApp, compilePage, newNonce, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
 import * as demoIdp from './demo-idp.js';
-import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import { scanTenant } from './scan.js';
-import { plan } from './plan.js';
+import { plan, suggestMappings } from './plan.js';
+import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
   text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, isLocalHost,
@@ -85,7 +86,7 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {} } = {}) {
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {} } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -987,7 +988,133 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId }), 30); } catch (err) {
       fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager took too long to answer the scan. Try again.');
     }
-    return { ok: true, ...profile, plan: plan(profile), at: now() };
+    return { ok: true, ...profile, plan: plan(profile), suggestions: profile.sync.connected ? suggestMappings(profile) : [], at: now() };
+  }
+
+  /* ── Setup's changes to the tenant (onboard.js), made with the key admin account ── */
+  // Its own client, on ONBOARD_ROUTES, used only here.
+  let ob = null, obKey = '';
+  const onboarder = () => {
+    if (!cfg.keyAdmin.clientId || !cfg.keyAdmin.clientSecret) fail('Setup makes these changes with a Superuser account. Add one under Key admin first.');
+    const k = JSON.stringify([cfg.keyAdmin, cfg.endpoints]);
+    if (!ob || obKey !== k) { ob = createGateway(gatewayConfigFromEnv(keyAdminEnv(cfg)), { routes: ONBOARD_ROUTES }); obKey = k; }
+    return ob;
+  };
+  const because = err => (err.detail ? `: ${String(err.detail).replace(/\.$/, '')}` : '');
+  const onboardText = (err, doing) => (err instanceof OnboardError || err instanceof Fail ? err.message
+    : err.code === 'SCM_AUTH' ? 'Strata Cloud Manager did not accept the key admin account. Check it under Key admin.'
+    : err.code === 'SCM_DENIED' ? `The key admin account may not ${doing}. Give it the Superuser role on All Apps & Services.`
+    : err.code === 'GATEWAY_REFUSED' ? `AI Gateway would not ${doing}${because(err)}.`
+    : unreachable(err) ? unreachableText(err) : `Strata Cloud Manager would not ${doing}${because(err)}.`);
+  // What setup made, by ID, so a later step (or Remove) touches only those.
+  const record = (kind, item) => save({ ...draft(), onboard: { ...cfg.onboard, created: { ...cfg.onboard.created, [kind]: [...(cfg.onboard.created?.[kind] || []), { ...item, at: now() }] } } });
+
+  // One run at a time. Each step: todo | running | done | waiting (not finished in time, carries on by itself) | failed.
+  let job = null;
+  const jobView = () => job && { kind: job.kind, running: job.running, error: job.error, at: job.at, done: job.done || null,
+    steps: job.steps.map(({ id, title, state, detail }) => ({ id, title, state, detail })) };
+  function startJob(kind, steps) {
+    if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
+    const j = job = { kind, running: true, error: null, at: now(), steps: steps.map(st => ({ ...st, state: 'todo', detail: null })) };
+    (async () => {
+      for (const st of j.steps) {
+        st.state = 'running';
+        try {
+          const out = await st.run(line => { st.detail = line; });
+          st.state = out?.waiting ? 'waiting' : 'done';
+          if (out?.detail) st.detail = out.detail;
+        } catch (err) {
+          st.state = 'failed';
+          j.error = onboardText(err, st.doing || 'make this change');
+          if (!(err instanceof OnboardError || err instanceof Fail || err instanceof HttpError)) console.error(err);
+          break;
+        }
+      }
+      j.running = false;
+      j.done = now();
+    })();
+    return { ok: true, job: jobView() };
+  }
+
+  // Connect AI Gateway to a directory. The admin types its name: it changes directory sync for the whole organisation.
+  async function onboardConnect(b) {
+    const g = onboarder();
+    const domain = text(b.directory, 'Directory', { max: 200 });
+    const attribute = b.attribute ?? 'Mail';
+    if (!ATTRIBUTES.includes(attribute)) fail('Match people by Mail or User Principal Name.');
+    if (text(b.confirm, 'Confirmation', { required: false, max: 200 }) !== domain) fail(`Type ${domain} to confirm. Connecting changes directory sync for the whole organisation.`);
+    if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
+    let r;
+    try { r = await within(connectDirectory(g, { domain, attribute }), 30); } catch (err) {
+      audit('onboard.connect', { outcome: 'error', domain, reason: err.detail || err.message });
+      fail(onboardText(err, 'connect the directory'));
+    }
+    if (r.changed) {
+      save({ ...draft(), onboard: { ...cfg.onboard, connected: domain, at: now() } });
+      audit('onboard.connect', { outcome: 'ok', domain, attribute });
+    }
+    return { ok: true, changed: r.changed };
+  }
+
+  // Map groups to workspaces (making the new ones first), then a full sync, as one run.
+  const WS_ID = /^[A-Za-z0-9_-]{1,128}$/;
+  function onboardMap(b) {
+    const g = onboarder();
+    const list = Array.isArray(b.mappings) ? b.mappings : [];
+    if (!list.length) fail('Choose at least one group.');
+    if (list.length > 50) fail('Map up to 50 groups at a time.');
+    const items = list.map(m => {
+      const groupId = text(m?.groupId, 'Group', { max: 128 });
+      const group = text(m?.group, 'Group name', { required: false, max: 256 }) || groupId;
+      if (m?.workspaceId) {
+        if (typeof m.workspaceId !== 'string' || !WS_ID.test(m.workspaceId)) fail('That workspace ID is not valid.');
+        return { groupId, group, workspaceId: m.workspaceId, name: null };
+      }
+      return { groupId, group, workspaceId: null, name: text(m?.name, 'Workspace name', { max: 128 }) };
+    });
+    if (new Set(items.map(i => i.groupId)).size !== items.length) fail('Each group maps to one workspace.');
+    const made = {};
+    const steps = [...new Set(items.filter(i => !i.workspaceId).map(i => i.name))].map(name => ({
+      id: `workspace:${name}`, title: `Create the ${name} workspace`, doing: 'create the workspace',
+      run: async () => {
+        const w = await ensureWorkspace(g, name);
+        made[name] = w.id;
+        if (w.created) { record('workspaces', { id: w.id, name: w.name, scope: w.scope }); audit('onboard.workspace', { outcome: 'ok', id: w.id, name: w.name, scope: w.scope }); }
+        return { detail: w.created ? 'Created.' : 'A workspace with this name exists, so setup uses it.' };
+      },
+    }));
+    const wsIds = () => [...new Set(items.map(i => i.workspaceId || made[i.name]))];
+    steps.push({
+      id: 'map', title: items.length === 1 ? `Map ${items[0].group} to its workspace` : `Map ${items.length} groups to workspaces`, doing: 'map the groups',
+      run: async line => {
+        const [groups, mappings] = await Promise.all([g.tenant.syncGroups(), g.tenant.mappings()]);
+        let n = 0;
+        for (const i of items) {
+          const r = await mapGroup(g, { groupId: i.groupId, workspaceId: i.workspaceId || made[i.name] }, { groups, mappings });
+          if (r.changed) { record('mappings', { id: r.id, group: i.groupId, workspace: i.workspaceId || made[i.name] }); audit('onboard.map', { outcome: 'ok', id: r.id, group: i.groupId, workspace: i.workspaceId || made[i.name] }); }
+          line(`${++n} of ${items.length} mapped.`);
+        }
+        return { detail: `${items.length} mapped.` };
+      },
+    });
+    steps.push(syncStep(g, wsIds));
+    return startJob('map', steps);
+  }
+  const syncStep = (g, wsIds) => ({
+    id: 'sync', title: 'Run a full sync and wait until people appear', doing: 'start a full sync',
+    run: async line => {
+      const r = await syncAndWait(g, wsIds(), { ...syncWait, onProgress: p => line(`${p.synced} ${p.synced === 1 ? 'person' : 'people'} synced so far.`) });
+      audit('onboard.sync', { outcome: r.done ? 'ok' : r.failure ? 'error' : 'waiting', synced: r.synced, reason: r.failure || undefined });
+      if (r.failure) throw new OnboardError(`AI Gateway says the sync failed: ${r.failure}`);
+      if (!r.done) return { waiting: true, detail: 'AI Gateway has not finished yet. It also syncs every 15 minutes, so people still arrive. Scan again in a few minutes.' };
+      return { detail: `${r.synced} ${r.synced === 1 ? 'person' : 'people'} synced.` };
+    },
+  });
+  // A full sync on its own, for mapped groups whose people have not arrived.
+  async function onboardSync() {
+    const g = onboarder();
+    const ids = [...new Set((await within(g.tenant.mappings(), 20).catch(err => fail(onboardText(err, 'read the mappings')))).map(m => m.workspace?.id).filter(Boolean))];
+    return startJob('sync', [syncStep(g, () => ids)]);
   }
 
   /* ── What Deploy and Settings need beyond /api/setup ── */
@@ -1201,6 +1328,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'GET /api/setup': () => setupState(),
       'POST /api/setup/scm': () => setupScm(body),
       'GET /api/setup/scan': () => scan(),
+      'POST /api/setup/connect': () => onboardConnect(body),
+      'POST /api/setup/map': () => onboardMap(body),
+      'POST /api/setup/sync': () => onboardSync(),
+      'GET /api/setup/job': () => ({ ok: true, job: jobView() }),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
       'GET /api/setup/people': () => people(),

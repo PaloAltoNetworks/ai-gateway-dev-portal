@@ -1,6 +1,6 @@
 FROM oven/bun:1.4-alpine AS build
 WORKDIR /src
-COPY package.json main.js server.js gateway.js config.js admin.js seal.js reveals.js demo-idp.js scan.js plan.js ./
+COPY package.json main.js server.js gateway.js config.js admin.js seal.js reveals.js demo-idp.js scan.js plan.js onboard.js ./
 COPY public ./public
 RUN bun build main.js --compile --minify --outfile /portal
 

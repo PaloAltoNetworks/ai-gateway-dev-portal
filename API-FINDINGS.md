@@ -155,9 +155,12 @@ All under `/ai_gw/admin/v2/directory-sync`. The backend is Express: a route that
 | **`POST /directory-sync/group-workspace-mappings`** | `{group_unique_identifier, workspace_id}` → `{id, group, workspace_id}` | 403 |
 | **`DELETE /directory-sync/group-workspace-mappings/{id}`** | → `{status: "archived", group, workspace_id, workspace_name, users_removed}`; an unknown ID: 404 "Mapping not found" | 403 |
 | **`POST /directory-sync/force-sync`** | `{}` → `{"message": "Full sync enqueued", job_id}` | 403 |
-| `PUT /directory-sync` | partial update: `{user_identity_attr}` alone answers 200 and keeps everything else; unknown keys are ignored | 403 |
+| `PUT /directory-sync` | partial update: `{user_identity_attr}` alone answers 200 and keeps everything else; unknown keys are ignored. `{domains: [<domain>], user_identity_attr}` connects a directory. | 403 |
+| `DELETE /directory-sync` | → `{"message": "Directory sync disabled and data archived", domain, groups_archived, users_removed}`. Every mapping and synced person goes. | 403 |
 
 - **The gateway does not check the group.** A mapping with an all-zero `group_unique_identifier` was accepted for a real workspace (and then deleted). A missing workspace answers 404 "Workspace not found"; a group already mapped answers 409 "This group is already mapped to another workspace". A workspace with a mapping took a second one. So the console checks the group against `/groups` and the workspace against existing mappings itself.
+- **Disconnected**, `GET /directory-sync` answers `status: "not_configured"` with `domains: []`, and `/status` has totals of 0 and `sync_types: []`. `PUT {}` alone makes the status "active" with no domains, so the console reads `domains`, not `status`.
+- **Connecting the same directory again brings everyone back.** After a disconnect, connecting the same directory, mapping the same groups and a forced sync brought the members back in about 15 seconds, with the same dp-member IDs. The console's live run (`dev/e2e-onboard.js`): connect in 6 seconds with its checks, then mapping two groups and a full sync in 11.
 - `PUT /directory-sync` validation: `user_identity_attr must be "User Principal Name" or "Mail"`, `domains must be an array`, `settings must be an object`.
 - Names that do not exist (Cannot POST/PUT): `sync`, `full-sync`, `resync`, `mappings`, `group-mappings`, `groups/{id}`, `connect`, `disconnect`, `settings`, `auth-profile(s)`, `workspaces`, and 70 more.
 - With `?workspace_id=` on `/groups` or `/status` the answer is 403 "You do not have enough permissions" for every role: the query is checked before routing, so it says nothing about a route.
@@ -192,6 +195,7 @@ Host `https://api.sase.paloaltonetworks.com`.
 
 ## Workspaces and scopes (verified 2026-12-10)
 
+- `GET /iam/v1/scopes` → `{count, items: [{id: "<name>:<tsg>", name, description, resources, tsg_id}]}`, every scope in the tenant on one page.
 - **A workspace needs a scope first.** `POST /iam/v1/scopes` `{name, description}` → 201 `{id: "<name>:<tsg>", name, resources: []}`; the name takes only letters, digits and underscores. `DELETE /iam/v1/scopes/{name}` (the name, not the ID) deletes it, even with a workspace on it.
 - `POST /airs/workspace/v1/workspaces` `{name, description, scope_name}` → 201. An unknown scope: 400 "scope_name does not exist in this tenant"; one workspace per scope (409). AI Gateway saw the new workspace 2 seconds later.
 - **There is no API to delete a workspace.** The Workspace Service answers 405 to DELETE, and `DELETE /ai_gw/admin/v2/workspaces/{id}` answers 403 "Workspaces are managed in Strata Cloud Manager". A `status` in a PUT is ignored. So the console reuses workspaces by name and never promises to remove them.

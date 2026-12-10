@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-12-0">
+<div class="when"><a href="#v1-12-0">1.12.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Setup finishes directory sync for you.</p>
+<ul><li><strong>Connect a directory.</strong> When the Cloud Identity Engine has a directory with people that AI Gateway does not sync, Your tenant offers it. Choose how people are matched, by email address or user principal name, and type the directory's name to confirm, since directory sync is shared by the whole organisation. The console never switches a directory AI Gateway already syncs from.</li><li><strong>Map groups to workspaces.</strong> The console lists the directory's groups and suggests the workspace with the same name. Pick another, or name a new one and the console makes it with a scope of its own.</li><li><strong>Sync and see people arrive.</strong> The console runs a full sync and shows each step as it goes, until people are synced. A sync that takes longer carries on by itself.</li><li>The console makes these changes with the key admin account. Each step checks first, so running it again changes nothing. Every change goes to <code>audit.log</code>.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-11-0">
 <div class="when"><a href="#v1-11-0">1.11.0</a><span>10 December 2026</span></div>
 <div class="notes">

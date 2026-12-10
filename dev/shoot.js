@@ -5,7 +5,7 @@
 // OUT_DIR/<n>-<slug>-<width>-<scheme>.png. A URL prefixed with "visit:" is opened before every shot
 // and not shot itself (to sign in, say). A URL may end with "#click=<css selector>" to click that
 // element after load, then shoot; repeat it ("#click=a#click=b") to click several in turn. "#click=fill:<selector>|<text>"
-// types text into that input instead, as a person would (React sees it). Every shot gets a fresh browser, and a shot that hangs is tried once
+// types text into that input (or picks that option of a select) instead, as a person would (React sees it). Every shot gets a fresh browser, and a shot that hangs is tried once
 // more, then reported. Prints horizontal overflow and page errors. CHROME overrides the browser path.
 // Keep each session short: with these flags a CDP session can stop answering a few seconds after load on
 // any page, even a blank one, so a stall in a long scripted run says nothing about the page.
@@ -73,8 +73,9 @@ const fill = (sel, text) => {
   const el = document.querySelector(sel);
   if (!el) return;
   el.focus();
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  // A select takes the value of one of its options; React hears a select's change event.
+  Object.getOwnPropertyDescriptor(el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, text);
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 };
 async function shoot(url, clicks, width, scheme, file) {
   const b = await browser();
