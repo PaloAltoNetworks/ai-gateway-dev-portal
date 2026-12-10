@@ -50,7 +50,7 @@
 <nav class="side" aria-label="Docs">
   <div class="side-title">Docs</div>
   <ul>
-    <li><a class="page" href="install.html" aria-current="page">Install and set up</a>
+    <li><details open><summary><a class="page" href="install.html" aria-current="page">Install and set up</a></summary>
       <ul>
         <li><a href="#install">Install</a></li>
         <li><a href="#service-account">Service account</a></li>
@@ -66,8 +66,8 @@
         <li><a href="#update">Update</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
       </ul>
-    </li>
-    <li><a class="page" href="deploy.html">Deploy and scale</a>
+    </details></li>
+    <li><details><summary><a class="page" href="deploy.html">Deploy and scale</a></summary>
       <ul>
         <li><a href="deploy.html#docker">Docker</a></li>
         <li><a href="deploy.html#kubernetes">Kubernetes</a></li>
@@ -76,7 +76,14 @@
         <li><a href="deploy.html#scale">Scale</a></li>
         <li><a href="deploy.html#reference">Reference</a></li>
       </ul>
-    </li>
+    </details></li>
+    <li><details><summary><a class="page" href="architecture.html">Architecture</a></summary>
+      <ul>
+        <li><a href="architecture.html#topology">Topology</a></li>
+        <li><a href="architecture.html#data-flow">Data flow</a></li>
+        <li><a href="architecture.html#portals">Admin console and user portal</a></li>
+      </ul>
+    </details></li>
   </ul>
 </nav>
 <main class="prose">

@@ -21,6 +21,7 @@ const REPO = 'https://github.com/PaloAltoNetworks/ai-user-portal';
 const ANCHORS = {
   'install.html': ['install', 'service-account', 'tenant', 'gateway', 'sso', 'people', 'key-admin', 'service-keys', 'jwt', 'demo', 'update', 'troubleshooting'],
   'deploy.html': ['docker', 'kubernetes', 'linux', 'check', 'scale', 'reference'],
+  'architecture.html': ['topology', 'data-flow', 'portals'],
 };
 const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];
 // Earlier releases link to these pages; they redirect and stay out of every nav.
