@@ -643,7 +643,9 @@ const parseOrigin = s => {
 
 const SsoStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.sso || {}, pv = setup.values.portal || {};
-  const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || '', clientId: v.clientId || '', clientSecret: '',
+  // A provider AI Gateway already takes tokens from, as the scan found it, is the one to try first.
+  const scanned = !v.issuer && v.scannedIssuer;
+  const init = { publicUrl: pv.publicUrl || '', issuer: v.issuer || (scanned ? scanned.issuer : ''), clientId: v.clientId || '', clientSecret: '',
     emailClaim: v.emailClaim || 'email' };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
@@ -685,7 +687,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
             : <div className="before-sub muted">Enter the address above to see it.</div>}</>,
         <>Allow <Code>openid</Code>, <Code>email</Code> and <Code>profile</Code>, and mark people's email addresses as verified.</>,
       ]} />
-      <Field label="Issuer URL">
+      <Field label="Issuer URL" help={scanned && f.issuer === scanned.issuer ? `From the scan: AI Gateway already takes tokens from ${scanned.provider || 'this provider'}.` : null}>
         <Input value={f.issuer} onChange={set('issuer')} placeholder="https://login.example.com" />
       </Field>
       <Field label="Client ID">
@@ -703,9 +705,32 @@ const SsoStep = ({ setup, reload, go, doc }) => {
           {result.credentials === 'unconfirmed' && <div className="alert-sub">It did not confirm the client ID and secret. Some providers check them only at sign-in.</div>}
         </Alert>
       )}
+      {(result?.ok || passed) && <TokensFound jwt={result?.ok ? result.jwt : setup.values.jwt} reload={reload} />}
       <Failed result={result} />
     </StepFrame>
   );
+};
+
+// Whether AI Gateway takes the sign-in provider's tokens, and so whether people get one in the user portal.
+const TOKEN_FROM = {
+  console: 'The console copied its signing keys to AI Gateway.',
+  jwks_url: 'Its JWKS URL is set in Strata Cloud Manager.',
+  keys: 'Someone added its signing keys in Strata Cloud Manager.',
+};
+const TokensFound = ({ jwt, reload }) => {
+  if (!jwt) return null;
+  const o = jwt.outside;
+  if (jwt.forPeople) return <>
+    <Alert tone="success">
+      <div>AI Gateway takes tokens from this provider. {TOKEN_FROM[jwt.console ? 'console' : o?.by] || ''}</div>
+      <div className="alert-sub">People get a token in the user portal from their sign-in, so they need no API key.</div>
+    </Alert>
+    <Field label="The user portal puts first"><JwtLead lead={jwt.lead} onChange={reload} /></Field>
+  </>;
+  if (!o) return null;
+  if (o.error) return <Alert tone="warning">Could not check whether AI Gateway takes tokens from this provider. {o.error}</Alert>;
+  if (o.held > 0) return <Alert tone="warning">AI Gateway holds {o.held} of the {o.keys} signing keys this provider publishes now, so it would refuse some of its tokens. People use API keys. To hand out tokens, turn on JWT on Keys after setup.</Alert>;
+  return <div className="hint">AI Gateway does not take tokens from this provider, so people use API keys. To add tokens, turn on JWT on Keys after setup.</div>;
 };
 
 /* ── People (optional) ──────────────────────────────────────────────────── */

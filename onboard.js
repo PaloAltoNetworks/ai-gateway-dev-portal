@@ -159,7 +159,7 @@ export async function syncRoster(g, directoryId, roster, { before = [], password
     onProgress(`${missing.length} added.`);
   }
   const extra = users.filter(u => !want.has(u.email));
-  if (extra.length) { await cie.deleteUsers(directoryId, extra.map(u => u.id)); changed = true; onProgress(`${extra.length} removed.`); }
+  if (extra.length) { await cie.deleteUsers(directoryId, extra); changed = true; onProgress(`${extra.length} removed.`); }
   if (missing.length || extra.length) users = await cie.users(directoryId);
   const absent = roster.people.filter(p => !users.some(u => u.email === p.email));
   if (absent.length) refuse(`The Cloud Identity Engine did not keep ${absent.map(p => p.email).join(', ')}.`);

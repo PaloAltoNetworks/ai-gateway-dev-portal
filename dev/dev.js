@@ -30,7 +30,7 @@ const app = createApp({
   SESSION_SECRET: 'dev-only-secret-dev-only-secret-0000',
   PUBLIC_URL: `http://localhost:${port}`,
   OIDC_ISSUER: idp.issuer, OIDC_CLIENT_ID: idp.clientId, OIDC_CLIENT_SECRET: idp.clientSecret,
-  JWT_AUTH: 'on',
+  JWT_AUTH: process.env.JWT_AUTH || 'on',   // JWT_AUTH=first bun run dev: the token leads
   GATEWAY_URL: process.env.GATEWAY_URL || `${mock.url}/v1`,
 });
 app.listen(port, process.env.HOST || '127.0.0.1', () => {

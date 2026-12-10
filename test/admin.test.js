@@ -322,7 +322,9 @@ test('sign-in: credentials the provider will not confirm are a note, not a failu
 test('sign-in: a working setup is saved with a generated session secret, and the redirect URI to register', async () => {
   const r = await api('POST', '/api/setup/sso', SSO({ publicUrl: `http://localhost:${portalPort}/` }));
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { ok: true, redirectUri: `http://localhost:${portalPort}/auth/callback`, credentials: 'accepted' });
+  const { jwt, ...rest } = r.body;
+  assert.deepEqual(rest, { ok: true, redirectUri: `http://localhost:${portalPort}/auth/callback`, credentials: 'accepted' });
+  assert.equal(jwt.forPeople, false);
   const saved = loadConfig(configPath);
   assert.equal(saved.portal.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(saved.portal.sessionSecret.length, 64);

@@ -6,6 +6,7 @@
 // Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
 // stand-ins at start, so Deploy and Settings can be opened at once. Demo runs a stand-in Keycloak too;
 // DEMO=docker runs the real one in Docker instead. TENANT=b|b0|c|d starts the stand-in tenant in another state.
+// TRUST=url|keys has AI Gateway take the stub SSO provider's tokens already.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
 import { startFakeKeycloak } from './fake-keycloak.js';
@@ -28,6 +29,10 @@ if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories 
 mock.state.cieAutoSyncMs = Number(process.env.CIE_SYNC_MS ?? 8000);
 if (tenant === 'd') mock.state.cie = null;
 const idp = await startStubIdp({ port: 4021 });
+// TRUST=url|keys: AI Gateway already takes the stub SSO provider's tokens, set up in Strata Cloud Manager by its JWKS
+// URL or by its key, so the sign-in step and Keys show JWT first.
+if (process.env.TRUST === 'url') mock.state.auth.jwks_url = `${idp.issuer}/keys`;
+if (process.env.TRUST === 'keys') mock.state.auth.jwks = { keys: (await (await fetch(`${idp.issuer}/keys`)).json()).keys.filter(k => k.kid === 'stub-1') };
 const kc = process.env.DEMO === 'docker' ? null : await startFakeKeycloak({ port: 4022 });
 const configPath = path.resolve(import.meta.dir, '..', '.data', 'admin-config.json');
 const cfg = loadConfig(configPath);

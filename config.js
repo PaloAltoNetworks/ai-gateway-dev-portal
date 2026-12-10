@@ -48,7 +48,10 @@ export const emptyConfig = () => ({
   serviceKeys: { metadataKeys: [], owners: {} },
   // JWT: the identity provider whose public signing keys the console copied to AI Gateway (jwksUri, at), the
   // key IDs it copied (so Update and Turn off touch only those), and the scope the user portal asks for.
-  jwt: { enabled: false, issuer: '', scope: JWT_SCOPE, jwksUri: '', kids: [], at: null },
+  // trusted: { issuer, by, at } when AI Gateway already took the sign-in provider's tokens without the console
+  // (by its JWKS URL, or keys someone added), as setup last found. lead: what the user portal puts first, 'tokens'
+  // (keys behind a link) or 'both'; null picks tokens when the trust was there already, both otherwise.
+  jwt: { enabled: false, issuer: '', scope: JWT_SCOPE, jwksUri: '', kids: [], at: null, trusted: null, lead: null },
   // Demo mode: a Keycloak the console runs in Docker on this computer as the sign-in provider (demo-idp.js). Its
   // port, admin password and client secret, the people in it with their passwords, the sign-in settings it
   // replaced (put back when the admin goes back to their provider), and when it was last set up.
@@ -178,9 +181,10 @@ export function configToEnv(cfg) {
     add('SERVICE_KEY_METADATA', cfg.serviceKeys.metadataKeys.join(','));
     if (Object.keys(cfg.serviceKeys.owners || {}).length) add('SERVICE_KEY_OWNERS', compact(cfg.serviceKeys.owners));
   }
-  // People get tokens in the user portal from the provider they sign in with, so only when JWT uses that issuer.
+  // People get tokens in the user portal from the provider they sign in with, so only when AI Gateway takes that
+  // provider's tokens. first: the portal leads with a token and keeps keys behind a link.
   if (jwtForPeople(cfg)) {
-    add('JWT_AUTH', 'on');
+    add('JWT_AUTH', jwtLead(cfg) === 'tokens' ? 'first' : 'on');
     if (cfg.jwt.scope && cfg.jwt.scope !== JWT_SCOPE) add('JWT_SCOPES', cfg.jwt.scope);
   }
   const ep = cfg.endpoints || {};
@@ -191,7 +195,12 @@ export function configToEnv(cfg) {
   return e;
 }
 
-export const jwtForPeople = cfg => !!(cfg.jwt?.enabled && cfg.sso?.issuer && cfg.jwt.issuer === cfg.sso.issuer);
+// Whether AI Gateway takes tokens from the sign-in provider: the console copied its keys, or it trusted them already.
+const consoleJwt = cfg => !!(cfg.jwt?.enabled && cfg.sso?.issuer && cfg.jwt.issuer === cfg.sso.issuer);
+export const outsideJwt = cfg => !!(cfg.sso?.issuer && cfg.jwt?.trusted?.issuer === cfg.sso.issuer);
+export const jwtForPeople = cfg => consoleJwt(cfg) || outsideJwt(cfg);
+export const JWT_LEADS = ['tokens', 'both'];
+export const jwtLead = cfg => (!jwtForPeople(cfg) ? null : JWT_LEADS.includes(cfg.jwt.lead) ? cfg.jwt.lead : outsideJwt(cfg) ? 'tokens' : 'both');
 
 // The same, as an env object for createApp(). Unset values are left out, as they would be in a real environment.
 export const envObject = cfg => Object.fromEntries(configToEnv(cfg).filter(v => v.value !== '').map(v => [v.name, v.value]));

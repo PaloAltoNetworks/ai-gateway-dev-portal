@@ -2,7 +2,8 @@
 // Engine directory has no API and someone has to click it.
 //
 // Part 1 (default): the console's directory. Makes or reuses ai-user-portal-demo, writes the default people and
-// groups, checks the directory holds exactly them and that a second write changes nothing, and reads whether its
+// groups, checks the directory holds exactly them, that a second write changes nothing, and that a list with one
+// person fewer removes them (the full list is written again after), and reads whether its
 // cache is built. When AI Gateway syncs from another directory, it also checks that the console refuses to build a
 // demo there and writes nothing. Then it says whether the Full Sync is still needed.
 //
@@ -86,6 +87,14 @@ const inGroup = (w) => users.filter(u => u.groups.some(x => x.id === first.group
 check('each group has its people', DEFAULT_ROSTER.workspaces.every(w => JSON.stringify(inGroup(w)) === JSON.stringify(DEFAULT_ROSTER.people.filter(p => p.workspaces.includes(w)).map(p => p.email).sort())),
   DEFAULT_ROSTER.workspaces.map(w => inGroup(w).length).join(' and '));
 check('writing the list again changes nothing', (await syncRoster(g, dir.id, DEFAULT_ROSTER, { password: pw, before: DEFAULT_ROSTER.workspaces.map(groupName) })).changed === false);
+// Removing a person: a list without the last one deletes them from the directory, and the full list brings them back.
+const fewer = { ...DEFAULT_ROSTER, people: DEFAULT_ROSTER.people.slice(0, -1) };
+await syncRoster(g, dir.id, fewer, { password: pw, before: DEFAULT_ROSTER.workspaces.map(groupName) });
+const left = (await g.onboard.cie.users(dir.id)).map(u => u.email).sort();
+check('a list with one person fewer removes them', JSON.stringify(left) === JSON.stringify(fewer.people.map(p => p.email).sort()), `${left.length} people`);
+await syncRoster(g, dir.id, DEFAULT_ROSTER, { password: pw, before: DEFAULT_ROSTER.workspaces.map(groupName) });
+const back = (await g.onboard.cie.users(dir.id)).map(u => u.email).sort();
+check('the full list brings them back', JSON.stringify(back) === JSON.stringify(want), `${back.length} people`);
 const cache = await directoryCache(g, dir.id);
 console.log(`      cache: ${cache.built ? `built, ${cache.users} people, ${cache.groups} groups` : 'not built yet'}`);
 

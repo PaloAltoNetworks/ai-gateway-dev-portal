@@ -12,7 +12,7 @@
 <!-- Deploy and Settings only. Tokens only, no raw colours. -->
 <style>
   /* One 880px column (.page.column) beside the sidebar */
-  .console .seg { margin-bottom: var(--space-6); }
+  .console .deploy-target { margin-bottom: var(--space-6); }
   .gap-below { margin-bottom: var(--space-6); }
 
   /* Under the steps: indented to the step text (28px circle plus the 16px gap) */
@@ -350,7 +350,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
           Set up sign-in before you deploy. The user portal does not start without it.
         </Alert>
       )}
-      <Segmented aria-label="Target" value={target} onChange={choose} block={phone}
+      <Segmented aria-label="Target" className="deploy-target" value={target} onChange={choose} block={phone}
         options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
       <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
         <>
@@ -584,9 +584,11 @@ const JwtSection = ({ doc, go }) => {
     else if (!on) setAskOff(true);
   };
   const org = d?.orgs?.length === 1 ? d.orgs[0] : d?.orgs?.join(', ');
+  // AI Gateway took the sign-in provider's tokens already, set up in Strata Cloud Manager: nothing for the console to copy.
+  const outside = d && !d.enabled && d.outside?.trusted;
   return (
     <Section title="JWT" description="People and apps call AI Gateway with tokens from your identity provider, in place of API keys."
-      actions={d && !d.error && <Switch checked={d.enabled || !!form} disabled={!!busy} onChange={toggle} aria-label="JWT" />}>
+      actions={d && !d.error && !outside && <Switch checked={d.enabled || !!form} disabled={!!busy} onChange={toggle} aria-label="JWT" />}>
       <Loaded state={info} what="JWT" skeleton={<SkeletonLines rows={2} />}>{d => <>
         {d.error && <Alert tone="danger">{d.error}</Alert>}
         {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
@@ -613,6 +615,17 @@ const JwtSection = ({ doc, go }) => {
             </div>
           </div>
         )}
+        {d.forPeople && !d.deployed && <Alert tone="warning" action={<Button size="sm" onClick={() => go('deploy')}>Go to Deploy</Button>}>
+          Redeploy the user portal, then run the check on Deploy, so people get tokens there.</Alert>}
+        {outside && !form && <KeyValue rows={[
+          ['Issuer', <Code>{d.signInIssuer}</Code>],
+          ['Signing keys', d.outside.by === 'jwks_url' ? 'AI Gateway reads them from your provider\'s JWKS URL, set in Strata Cloud Manager.'
+            : `Someone added your provider's ${plural(d.outside.keys, 'signing key')} in Strata Cloud Manager.`],
+          ['User portal', <JwtLead lead={d.lead} onChange={info.reload} />],
+        ]} />}
+        {!d.enabled && !outside && !form && d.outside?.held > 0 && <Alert tone="warning">
+          AI Gateway holds {d.outside.held} of the {d.outside.keys} signing keys your sign-in provider publishes now, so it refuses some of its tokens. Turn on JWT to copy them all.</Alert>}
+        {!d.enabled && !form && d.outside?.error && <div className="hint">{d.outside.error}</div>}
         {d.enabled && <>
           {d.changed && <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'on'} onClick={update}>Update</Button>}>
             <div>Your identity provider has new signing keys.</div>
@@ -621,16 +634,15 @@ const JwtSection = ({ doc, go }) => {
             AI Gateway no longer holds {plural(d.missing.length, 'key')} copied here. Someone may have changed them in Strata Cloud Manager.</Alert>}
           {d.providerError && <Alert tone="warning">{d.providerError}</Alert>}
           {d.gatewayError && <Alert tone="danger">{d.gatewayError}</Alert>}
-          {d.forPeople && !d.deployed && <Alert tone="warning" action={<Button size="sm" onClick={() => go('deploy')}>Go to Deploy</Button>}>
-            Redeploy the user portal, then run the check on Deploy, so people can get tokens there.</Alert>}
           <KeyValue rows={[
             ['Issuer', <Code>{d.issuer}</Code>],
             ['Signing keys', <>{plural(d.kids.length, 'key')} copied to AI Gateway{d.at ? ` on ${fmtDate(d.at, 'date')}` : ''}{' '}
               {!d.changed && <Button size="sm" variant="ghost" loading={busy === 'on'} onClick={update}>Update</Button>}</>],
-            ['People', d.forPeople ? 'Get a token on API keys in the user portal.' : `Use tokens from apps only. People get tokens in the user portal when the issuer is your sign-in issuer${d.signInIssuer ? `, ${d.signInIssuer}` : ''}.`],
+            d.forPeople ? ['User portal', <JwtLead lead={d.lead} onChange={info.reload} />]
+              : ['People', `Use tokens from apps only. People get tokens in the user portal when the issuer is your sign-in issuer${d.signInIssuer ? `, ${d.signInIssuer}` : ''}.`],
           ]} />
         </>}
-        {(d.enabled || form) && org && (
+        {(d.enabled || form || outside) && org && (
           <div className="jwt-claims">
             <h3>Claims your identity provider adds to its access tokens</h3>
             <Table label="Claims" rows={[

@@ -292,7 +292,7 @@ test('a portal without JWT_AUTH offers no token, and JWT_AUTH needs SSO', async 
   assert.equal((await p.pickUp()).status, 404);
   const env = { ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET };
   assert.throws(() => createApp({ ...env, DEV_LOGIN_EMAIL: 'a@b.c', JWT_AUTH: 'on' }), /needs SSO/);
-  assert.throws(() => createApp({ ...env, DEV_LOGIN_EMAIL: 'a@b.c', JWT_AUTH: 'yes' }), /on or off/);
+  assert.throws(() => createApp({ ...env, DEV_LOGIN_EMAIL: 'a@b.c', JWT_AUTH: 'yes' }), /on, first or off/);
 });
 
 /* ── Turning it off ── */

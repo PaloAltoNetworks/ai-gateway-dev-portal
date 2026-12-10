@@ -112,17 +112,18 @@ function logRecords(s, wsId, from, to) {
   return out;
 }
 
-// What AI Gateway answers a JWT, from live: the signature against the organisation's static keys, exp, the
+// What AI Gateway answers a JWT, from live: the signature against the organisation's static keys or the keys at its
+// JWKS URL (urlKeys, read by the caller), exp, the
 // organisation, a scope, then the workspace (a workspace_slug claim, or a workspace the email_id is a member of;
 // the x-portkey-workspace header picks one, and must name a workspace they are a member of).
 const failure = (status, message) => [status, { status: 'failure', message, error: { message } }];
-function gatewayAuth(s, req) {
+function gatewayAuth(s, req, urlKeys = []) {
   const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
   const parts = token.split('.');
   let head, claims;
   try { head = JSON.parse(Buffer.from(parts[0], 'base64url')); claims = JSON.parse(Buffer.from(parts[1], 'base64url')); } catch { return failure(401, 'Invalid API key. Error Code: 03'); }
   if (head.alg !== 'RS256') return failure(401, 'JWT verification failed: unsupported algorithm. Error Code: 03');
-  const jwk = (s.auth.jwks?.keys || []).find(k => k.kid === head.kid);
+  const jwk = [...(s.auth.jwks?.keys || []), ...urlKeys].find(k => k.kid === head.kid);
   if (!jwk) return failure(401, `JWT verification failed: No matching key found for kid: ${head.kid}. Error Code: 03`);
   const good = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), crypto.createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(parts[2] || '', 'base64url'));
   if (!good) return failure(401, 'JWT verification failed: signature verification failed. Error Code: 03');
@@ -411,7 +412,13 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     ['cie', 'DELETE', /^\/directory-sync\/v1\/cie-directory\/users$/, (q, p, b = {}) => {
       const d = scimDir(b.directoryId);
       if (!d) return [400, joi('"directoryId" is not valid')];
-      const ids = new Set(Array.isArray(b.users) ? b.users : []);
+      // Each person as { id, email }, as live: a bare ID is refused.
+      const users = Array.isArray(b.users) ? b.users : [];
+      for (const [i, u] of users.entries()) {
+        if (!u || typeof u !== 'object') return [400, joi(`"users[${i}]" must be of type object`)];
+        for (const k of ['id', 'email']) if (!u[k]) return [400, joi(`"users[${i}].${k}" is required`)];
+      }
+      const ids = new Set(users.map(u => u.id));
       d.scim.users = d.scim.users.filter(u => !ids.has(u.id));
       for (const g of d.scim.groups) g.members = g.members.filter(id => !ids.has(id));
       cieChanged(d);
@@ -486,7 +493,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     req.on('data', c => { raw += c; });
     // s.hold: a promise that holds every answer until it settles, to test what waits on the management plane.
     req.on('end', () => (s.hold ? s.hold.then(answer) : answer()));
-    function answer() {
+    async function answer() {
       const url = new URL(req.url, 'http://mock');
       const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(status === 204 ? undefined : JSON.stringify(data)); };
 
@@ -506,7 +513,10 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
 
       // AI Gateway itself, called with a JWT: the portal's token check, and anyone trying a token locally.
       if (url.pathname === '/v1/models' || (req.method === 'POST' && url.pathname === '/v1/chat/completions')) {
-        const r = gatewayAuth(s, req);
+        // A JWKS URL off the platform's own host is a provider someone set up in Strata Cloud Manager: read it.
+        let urlKeys = [];
+        try { if (!/(^|\.)paloaltonetworks\.com$/.test(new URL(s.auth.jwks_url).hostname)) urlKeys = (await (await fetch(s.auth.jwks_url)).json()).keys || []; } catch { /* none */ }
+        const r = gatewayAuth(s, req, urlKeys);
         if (Array.isArray(r)) return send(r[0], r[1]);
         if (url.pathname === '/v1/models') return send(200, { object: 'list', data: s.models.anthropic.map(([m]) => ({ id: m, object: 'model' })) });
         s.jwtCalls.push({ ws: r.ws.id, slug: r.ws.slug, user: r.user, at: Date.now() });

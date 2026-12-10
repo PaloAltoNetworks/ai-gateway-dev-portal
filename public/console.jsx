@@ -114,3 +114,27 @@ const SetupSummary = ({ setup, edit }) => {
     </section>
   );
 };
+
+/* ── What the user portal puts first while people get tokens ──────────── */
+// Setup's sign-in step and Keys both show it once AI Gateway takes the sign-in provider's tokens.
+const LEADS = [{ value: 'tokens', label: 'Token first' }, { value: 'both', label: 'Token and keys' }];
+const JwtLead = ({ lead, onChange }) => {
+  const [value, setValue] = useState(lead);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const choose = async v => {
+    if (v === value || busy) return;
+    const was = value;
+    setValue(v); setBusy(true); setError(null);
+    const r = await post('/api/setup/jwt-lead', { lead: v });
+    setBusy(false);
+    if (r.ok) onChange?.(r.lead); else { setValue(was); setError(r.error); }
+  };
+  return (
+    <div className="stack tight">
+      <Segmented size="sm" value={value} onChange={choose} options={LEADS} aria-label="What the user portal puts first" />
+      <div className="hint">{value === 'tokens' ? 'People see a token first, with API keys behind a link.' : 'People see a token next to their API keys.'}</div>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </div>
+  );
+};

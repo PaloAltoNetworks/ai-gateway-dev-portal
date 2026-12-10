@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-14-0">
+<div class="when"><a href="#v1-14-0">1.14.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>When AI Gateway already takes your sign-in provider's tokens, the user portal leads with a token.</p>
+<ul><li><strong>Found for you.</strong> Sign-in checks whether AI Gateway takes tokens from your provider already: your organisation's JWKS URL is the provider's, or someone added every signing key it publishes now. The console copies nothing then. When the scan on Your tenant found such a provider, its issuer is filled in.</li><li><strong>Token first.</strong> The user portal's API keys page becomes Token: Get a token is the first thing people see, and their keys wait behind Use an API key instead. Getting started asks for a token too. The deploy files carry <code>JWT_AUTH=first</code>.</li><li><strong>Your choice.</strong> Pick Token first or Token and keys in setup's sign-in step, or later under JWT on Keys. With JWT turned on by the console, Token and keys stays the default.</li><li><strong>Checked on deploy.</strong> The deploy check says whether the portal leads the way you chose, and whether AI Gateway still takes your provider's tokens. If someone takes the keys away in Strata Cloud Manager, the next files hand out no tokens.</li><li>Removing people from the console's Cloud Identity Engine directory works. The demo tenant's Remove and an edited list of people sent only each person's ID, which Cloud Identity Engine refuses.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-13-0">
 <div class="when"><a href="#v1-13-0">1.13.0</a><span>10 December 2026</span></div>
 <div class="notes">
