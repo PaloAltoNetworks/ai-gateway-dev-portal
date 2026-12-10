@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      merge:
+        description: A commit of main to merge before checking, so the run checks what merging would give (dependencies.yml sets it)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -35,6 +40,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Merge main as of the given commit
+        if: inputs.merge != ''
+        env:
+          MERGE: ${{ inputs.merge }}
+        run: |
+          [[ "$MERGE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::merge must be a commit SHA"; exit 1; }
+          git -c user.name=ci -c user.email=ci@localhost merge --no-ff --no-edit "$MERGE"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -86,6 +98,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.merge != '' && '0' || '1' }}
+      - name: Merge main as of the given commit
+        if: inputs.merge != ''
+        env:
+          MERGE: ${{ inputs.merge }}
+        run: |
+          [[ "$MERGE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::merge must be a commit SHA"; exit 1; }
+          git -c user.name=ci -c user.email=ci@localhost merge --no-ff --no-edit "$MERGE"
       - name: Build the image
         run: docker build -t ai-user-portal:ci .
       # The binary runs on the image's base, so a newer base image cannot break it unnoticed.
