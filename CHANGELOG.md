@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.1 · 10 December 2026
+
+Newer base images for the container image.
+
+- **alpine** from 3.22 to 3.24.
+
 ## 1.19.0 · 10 December 2026
 
 Sign-in time limits that admins set, a real sign-out, keys that open only for the key they were made for, and signed releases.
