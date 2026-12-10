@@ -1,0 +1,33 @@
+# Keeps the pinned actions (by commit SHA) and base images (by digest) current.
+# Each week, at most one pull request per ecosystem for minor and patch updates, and only for releases at
+# least 7 days old, so a bad or compromised release has time to be caught first.
+# .github/workflows/dependencies.yml gets each one ready and merges it once CI passes. Major updates come
+# in their own pull requests and wait for a person.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      base-images:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # Bun's version is also BUN_VERSION in ci.yml and release.yml, which build the binaries. Move them
+      # together, by hand. Newer builds of the same tag still come.
+      - dependency-name: oven/bun
+        update-types: [version-update:semver-major, version-update:semver-minor]

@@ -7,6 +7,9 @@
 //   node .github/scripts/changelog.mjs notes 1.2.0    print that version's section (the release notes)
 //   node .github/scripts/changelog.mjs bumped BASE    fail if the app changed since BASE (a git ref) but the
 //                                                    version did not go up
+//   node .github/scripts/changelog.mjs deps BASE      raise the patch version past BASE's and add a section for
+//                                                    the base images in $DEPS (Dependabot's updated-dependencies-json),
+//                                                    unless the version is already raised
 //
 // A section is "## <version> · <day month year>", an optional one-line summary, then bullets.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -106,6 +109,24 @@ ${items}
 `;
 }
 
+// A release that only updates the container's base images (.github/workflows/dependencies.yml).
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const day = (d = new Date()) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+const plain = s => String(s ?? '').replace(/[^\w.:@/+-]/g, '');
+export function depsRelease(md, base, deps, date = day()) {
+  const [a, b, c] = base.split('.').map(Number);
+  const v = `${a}.${b}.${c + 1}`;
+  const lines = deps.map(d => {
+    const name = plain(d.dependencyName), from = plain(d.prevVersion), to = plain(d.newVersion);
+    const tag = x => x && !x.startsWith('sha256:');
+    return tag(from) && tag(to) && from !== to ? `- **${name}** from ${from} to ${to}.` : `- **${name}**: a newer build of the same tag.`;
+  });
+  if (!lines.length) lines.push('- **Base images**: newer builds.');
+  const section = `## ${v} · ${date}\n\nNewer base images for the container image.\n\n${lines.join('\n')}\n\n`;
+  const at = md.indexOf('\n## ');
+  return { version: v, md: at < 0 ? md + '\n' + section : md.slice(0, at + 1) + section + md.slice(at + 1) };
+}
+
 const version = () => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const die = msg => { console.error(msg); process.exit(1); };
@@ -140,7 +161,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const before = JSON.parse(execFileSync('git', ['show', `${arg}:package.json`], { cwd: root, encoding: 'utf8' })).version;
     if (!newer(version(), before)) die(`These app files changed: ${app.join(', ')}.\nRaise the version in package.json (now ${before}) and add its section at the top of CHANGELOG.md, saying what people will notice.`);
     console.log(`Version ${before} -> ${version()}.`);
+  } else if (cmd === 'deps') {
+    if (!arg) die('usage: DEPS=<json> changelog.mjs deps <base ref>');
+    const before = JSON.parse(execFileSync('git', ['show', `${arg}:package.json`], { cwd: root, encoding: 'utf8' })).version;
+    if (newer(version(), before)) { console.log(`Version already raised: ${before} -> ${version()}.`); process.exit(0); }
+    let deps;
+    try { deps = JSON.parse(process.env.DEPS || '[]'); } catch { die('DEPS is not JSON'); }
+    if (!Array.isArray(deps)) die('DEPS is not a list');
+    const r = depsRelease(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), before, deps);
+    const pkgFile = join(root, 'package.json'), pkg = readFileSync(pkgFile, 'utf8');
+    writeFileSync(pkgFile, pkg.replace(/"version": "[^"]+"/, `"version": "${r.version}"`));
+    writeFileSync(join(root, 'CHANGELOG.md'), r.md);
+    writeFileSync(OUT, page());
+    console.log(`Version ${before} -> ${r.version}.`);
   } else {
-    die('usage: changelog.mjs build | check | notes [version] | bumped <base ref>');
+    die('usage: changelog.mjs build | check | notes [version] | bumped <base ref> | deps <base ref>');
   }
 }
