@@ -5,7 +5,7 @@
 // after each --watch restart, and dev/shoot.js can open it for every screenshot.
 // Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
 // stand-ins at start, so Deploy and Settings can be opened at once. Demo runs a stand-in Keycloak too;
-// DEMO=docker runs the real one in Docker instead.
+// DEMO=docker runs the real one in Docker instead. TENANT=b|c|d starts the stand-in tenant in another state.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
 import { startFakeKeycloak } from './fake-keycloak.js';
@@ -13,11 +13,17 @@ import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig } from '../config.js';
 
 const mock = await startMockMgmtPlane({ port: 4020 });
+// TENANT=b|c|d starts the stand-in tenant in another state, to see each track of Your tenant: b, no group mapped;
+// c, no directory with people; d, no Cloud Identity Engine.
+const tenant = (process.env.TENANT || '').toLowerCase();
+if (tenant === 'b') mock.state.sync.mappings = [];
+if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories = []; }
+if (tenant === 'd') mock.state.cie = null;
 const idp = await startStubIdp({ port: 4021 });
 const kc = process.env.DEMO === 'docker' ? null : await startFakeKeycloak({ port: 4022 });
 const configPath = path.resolve(import.meta.dir, '..', '.data', 'admin-config.json');
 const cfg = loadConfig(configPath);
-cfg.endpoints = { authUrl: mock.env.SCM_AUTH_URL, controlUrl: mock.env.AIGW_API_BASE_URL, workspaceUrl: mock.env.WORKSPACE_API_URL };
+cfg.endpoints = mock.endpoints;
 saveConfig(configPath, cfg);
 
 const port = Number(process.env.PORT) || 4100;

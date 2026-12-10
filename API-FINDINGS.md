@@ -140,3 +140,63 @@ SCM's authorization layer only passes routes on its allow-list. `AUTHZ_DENIED` m
 - `GET /deployments/{id}` returns the deployment with `last_synced_at`. `GET /deployments/{id}/ping` answers 400 "Gateway base URL not configured" until `auth_settings.gateway_base_url` is set.
 - A self-hosted gateway on that deployment's credentials syncs with the organisation every minute and takes the same tokens: it checks the signature against the organisation's keys (a changed signature: 401 "JWT verification failed"). With JWT just-in-time user access on, a token for someone in no workspace is taken as a workspace the deployment allows, where the hosted gateway answers 403 "No workspace could be resolved".
 - Provider credentials are separate: on the self-hosted gateway, Vertex AI calls were refused by Google (401 "invalid authentication credentials") while the hosted gateway's answered.
+
+## Directory sync: what onboarding reads and writes (verified 2026-12-10)
+
+All under `/ai_gw/admin/v2/directory-sync`. The backend is Express: a route that does not exist answers 404 with an HTML page "Cannot <METHOD> <path>", so any other answer means the route is there. IAM lists the writes as `airs_gw.organisations.update` (`POST|PUT|DELETE /directory-sync/**`, `PUT|DELETE /directory-sync`).
+
+| Call | What it does | View Only |
+| --- | --- | --- |
+| `GET /directory-sync` | `{status, tenant_id, region, domains: [<connected domain>], user_identity_attr, settings}` | yes |
+| `GET /directory-sync/status` | `total_mapped_groups`, `total_synced_users`, and per domain `sync_types[]` with `sync_status` (e.g. `delta_sync_success`), last run times and `last_sync_stats` | yes |
+| `GET /directory-sync/domains` | every Cloud Identity Engine directory: `{domain, provider, count: {group, user}}`, including one with no users yet | yes |
+| `GET /directory-sync/groups` | groups of the connected domain: `{unique_identifier, name, domain}`, paged (`page`, `page_size` 50) | yes |
+| **`GET /directory-sync/group-workspace-mappings`** | `{mappings: [{id, group: {id, unique_identifier, name}, workspace: {id, name}, status, created_at}]}`. `workspace_id=` is ignored. | **yes** |
+| **`POST /directory-sync/group-workspace-mappings`** | `{group_unique_identifier, workspace_id}` → `{id, group, workspace_id}` | 403 |
+| **`DELETE /directory-sync/group-workspace-mappings/{id}`** | → `{status: "archived", group, workspace_id, workspace_name, users_removed}`; an unknown ID: 404 "Mapping not found" | 403 |
+| **`POST /directory-sync/force-sync`** | `{}` → `{"message": "Full sync enqueued", job_id}` | 403 |
+| `PUT /directory-sync` | partial update: `{user_identity_attr}` alone answers 200 and keeps everything else; unknown keys are ignored | 403 |
+
+- **The gateway does not check the group.** A mapping with an all-zero `group_unique_identifier` was accepted for a real workspace (and then deleted). A missing workspace answers 404 "Workspace not found"; a group already mapped answers 409 "This group is already mapped to another workspace". A workspace with a mapping took a second one. So the console checks the group against `/groups` and the workspace against existing mappings itself.
+- `PUT /directory-sync` validation: `user_identity_attr must be "User Principal Name" or "Mail"`, `domains must be an array`, `settings must be an object`.
+- Names that do not exist (Cannot POST/PUT): `sync`, `full-sync`, `resync`, `mappings`, `group-mappings`, `groups/{id}`, `connect`, `disconnect`, `settings`, `auth-profile(s)`, `workspaces`, and 70 more.
+- With `?workspace_id=` on `/groups` or `/status` the answer is 403 "You do not have enough permissions" for every role: the query is checked before routing, so it says nothing about a route.
+
+## Cloud Identity Engine directory (verified 2026-12-10)
+
+Host `https://api.sase.paloaltonetworks.com`, base `/cie/directory-sync/v1`. Hapi with Joi: a bad body answers 400 naming one field at a time (`validation.keys`). **Unknown keys are accepted**, so an extra key does not stop a create.
+
+| Call | Body or query | Result |
+| --- | --- | --- |
+| `GET /domains` | | `{success, result: [{directoryId, domain, provider, status: {description, resource, warning[]}, sync_state, count, …}]}`. View Only reads it. |
+| `POST /cie-directory` | `{name}` | 200 `{directoryId, tenantId, group: {displayName: "Everyone", id}}`. The new directory appears in `/domains` at once. |
+| `POST /cie-directory/users` | `{directoryId, users: [{firstName, email, password, lastName?}]}` | 200 SCIM BulkResponse: a POST per user and a PATCH adding them to "Everyone". `groups` on a user is ignored. |
+| `GET /cie-directory/users` | `?directoryId=` | SCIM ListResponse (25 a page). Users carry `groups[]` with `display`; the localdirectory extension has `forcePasswordChangeOnNextLogin: true`. |
+| `DELETE /cie-directory/users` | `{directoryId, users: [<id>]}` | |
+| `POST /cie-directory/groups` | `{directoryId, displayName}` | 201 SCIM Group. **`displayName` must match `/^[a-zA-Z0-9]+$/`**. `members` is ignored. |
+| `GET /cie-directory/groupId` | `?directoryId=&groupName=` | SCIM ListResponse of matching groups (`id`, `displayName`); `groupName` is required. |
+| `PATCH /cie-directory/groups/{id}` | `{directoryId, operations: [{op: "add", path: "members", value: [{value: <userId>}]}]}` | 204. Group membership is set only this way. An unknown group: 404 (a foreign-key error). |
+| `DELETE /cie-directory/groups/{id}` | `{directoryId}` | 204, also for an unknown ID |
+
+- **There is no API to delete a directory** (`DELETE /cie-directory` and `/cie-directory/{id}`: AUTHZ_DENIED) **or to start its first full sync.** A new directory stays at `status.description: "waiting_initial_sync"` with the warning "The initial full sync not completed" (action: "invoke full sync from the Actions dropdown", attention: customer, severity: blocker), and AI Gateway lists it with 0 users and 0 groups. Every sync-like route under `/cie/directory-sync/v1` tried is AUTHZ_DENIED, and no IAM permission lists one. Someone has to click **Full Sync** once in Cloud Identity Engine.
+- A directory that has had its full sync shows `status.description: "cache_applied"` with per-resource timestamps.
+
+## IAM: the portal's View Only account (verified 2026-12-10)
+
+Host `https://api.sase.paloaltonetworks.com`.
+
+- `POST /iam/v1/service_accounts` `{name, description}` → 201 `{id, name, tsg_id, description, client_id, client_secret, type}`. The secret is returned only here.
+- `POST /iam/v1/access_policies` `{principal: <client_id>, resource: "prn:<tsg>::::", role: "view_only_admin"}` → 201. The View Only Administrator role's name is `view_only_admin`.
+- The new account's token worked 7 seconds after it was made: it listed every workspace, read the directory-sync mappings, and was refused a key create (403).
+- `DELETE /iam/v1/service_accounts/{id}` → 200, and its access policies go with it.
+
+## Workspaces and scopes (verified 2026-12-10)
+
+- **A workspace needs a scope first.** `POST /iam/v1/scopes` `{name, description}` → 201 `{id: "<name>:<tsg>", name, resources: []}`; the name takes only letters, digits and underscores. `DELETE /iam/v1/scopes/{name}` (the name, not the ID) deletes it, even with a workspace on it.
+- `POST /airs/workspace/v1/workspaces` `{name, description, scope_name}` → 201. An unknown scope: 400 "scope_name does not exist in this tenant"; one workspace per scope (409). AI Gateway saw the new workspace 2 seconds later.
+- **There is no API to delete a workspace.** The Workspace Service answers 405 to DELETE, and `DELETE /ai_gw/admin/v2/workspaces/{id}` answers 403 "Workspaces are managed in Strata Cloud Manager". A `status` in a PUT is ignored. So the console reuses workspaces by name and never promises to remove them.
+
+## Gateway URL (verified 2026-12-10)
+
+- `GET /ai_gw/admin/v2/organisations/{org}/info` (View Only) has `settings.dashboard_gateway_url` and `settings.dashboard_mcp_gateway_url`, but they name an upstream host, not the URL customers call. The console keeps asking for the gateway URL and checks it (`/v1/models` answers 401 without a key).
+- The same `settings` has the organisation's user key defaults: `user_api_key_ttl`, `user_api_key_max_ttl`, `user_api_key_rotation_period`, `user_api_key_auto_create`, `default_workspace_user_api_key_auto_create`, `user_key_metadata`.

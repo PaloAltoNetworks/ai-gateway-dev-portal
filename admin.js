@@ -17,6 +17,8 @@ import { createApp, compilePage, newNonce, SIGN_IN_NOTICES, claimsOf, headOf, to
 import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
+import { scanTenant } from './scan.js';
+import { plan } from './plan.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
   text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, isLocalHost,
@@ -96,8 +98,11 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // so its token and caches survive unrelated saves.
   let gw = null, gwKey = '';
   const gatewayKey = c => JSON.stringify([c.scm, c.endpoints, c.directory]);
+  // The user portal's settings, plus the Cloud Identity Engine and IAM endpoints only the console calls (set in
+  // tests and dev; never in the portal's settings).
+  const consoleEnv = c => ({ ...envObject(c), ...(c.endpoints?.cieUrl && { CIE_API_URL: c.endpoints.cieUrl }), ...(c.endpoints?.iamUrl && { IAM_API_URL: c.endpoints.iamUrl }) });
   const gateway = () => {
-    if (!gw || gwKey !== gatewayKey(cfg)) { gw = createGateway(gatewayConfigFromEnv(envObject(cfg)), { routes: CONSOLE_ROUTES }); gwKey = gatewayKey(cfg); }
+    if (!gw || gwKey !== gatewayKey(cfg)) { gw = createGateway(gatewayConfigFromEnv(consoleEnv(cfg)), { routes: CONSOLE_ROUTES }); gwKey = gatewayKey(cfg); }
     return gw;
   };
   const draft = () => structuredClone(cfg);
@@ -120,7 +125,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   };
   // The optional key admin account: its own client, on the only route list that writes, and only here.
   let ka = null, kaKey = '';
-  const keyAdminEnv = c => ({ ...envObject(c), SCM_CLIENT_ID: c.keyAdmin.clientId, SCM_CLIENT_SECRET: c.keyAdmin.clientSecret, SCM_TSG_ID: c.keyAdmin.tsgId });
+  const keyAdminEnv = c => ({ ...consoleEnv(c), SCM_CLIENT_ID: c.keyAdmin.clientId, SCM_CLIENT_SECRET: c.keyAdmin.clientSecret, SCM_TSG_ID: c.keyAdmin.tsgId });
   const keyAdmin = () => {
     if (!cfg.keyAdmin.clientId || !cfg.keyAdmin.clientSecret) fail('Add a key admin account in Settings first.');
     if (!ka || kaKey !== JSON.stringify([cfg.keyAdmin, cfg.endpoints])) {
@@ -141,7 +146,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!clientSecret) fail('Client secret is required.');
     const next = draft();
     next.scm = { clientId, clientSecret, tsgId };
-    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(envObject(next)), { routes: CONSOLE_ROUTES }));
+    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(consoleEnv(next)), { routes: CONSOLE_ROUTES }));
     if (!workspaces.length) {
       fail('The service account signed in, but it cannot see any AI Gateway workspace. Give it the View Only Administrator role on All Apps & Services, then check again.');
     }
@@ -970,6 +975,21 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
 
+  /* ── Scan: what the tenant already has, and what setup would do about it (scan.js, plan.js) ── */
+  // Read-only, with the user portal's own account. The organisation comes from one workspace's detail.
+  async function scan() {
+    needScm();
+    const g = gateway();
+    const ws = await listWorkspaces(g);
+    let orgId = null;
+    if (ws.length) orgId = (await within(g.wsDetail(ws[0].id), 20).catch(() => null))?.organisation_id || null;
+    let profile;
+    try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId }), 30); } catch (err) {
+      fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager took too long to answer the scan. Try again.');
+    }
+    return { ok: true, ...profile, plan: plan(profile), at: now() };
+  }
+
   /* ── What Deploy and Settings need beyond /api/setup ── */
   async function adminMe() {
     // Deploy and Settings work from the saved setup alone, so an unreachable Strata Cloud Manager empties
@@ -1180,6 +1200,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const setup = {
       'GET /api/setup': () => setupState(),
       'POST /api/setup/scm': () => setupScm(body),
+      'GET /api/setup/scan': () => scan(),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
       'GET /api/setup/people': () => people(),

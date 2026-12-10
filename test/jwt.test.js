@@ -117,7 +117,7 @@ test('turning JWT on copies the provider\'s RS256 keys of 2048 bits or more next
   assert.deepEqual(heldKids(), ['manual-1', 'stub-1'], 'the 1024-bit and EC keys are left out');
   const copied = mock.state.auth.jwks.keys[1];
   assert.deepEqual(Object.keys(copied).sort(), ['alg', 'e', 'kid', 'kty', 'n', 'use'], 'public parts only');
-  assert.equal(mock.state.auth.jwks_url, 'https://keys.example.net/jwks');
+  assert.equal(mock.state.auth.jwks_url, 'https://keys.paloaltonetworks.com/mock-tenant/jwks');
   const put = mock.state.calls.filter(c => c.plane === 'admin' && c.method === 'PUT').at(-1);
   assert.deepEqual(Object.keys(put.body), ['settings']);
   assert.deepEqual(Object.keys(put.body.settings), ['jwks']);

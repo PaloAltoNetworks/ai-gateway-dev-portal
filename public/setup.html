@@ -74,6 +74,11 @@
   .file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sk-people { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
   .people-foot .hint { margin-left: auto; }
+  /* Your tenant: lists inside the key-value rows, and the sentence above the plan. */
+  .tenant-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .tenant-list li { overflow-wrap: anywhere; }
+  .tenant-why { margin: 0 0 var(--space-3); max-width: 65ch; }
+  .tenant-later { margin-top: var(--space-3); }
   .tcard .input { min-width: 0; }
 
   @media (max-width: 959px) {
@@ -143,6 +148,7 @@
 
 const STEPS = [
   { key: 'scm', title: 'Service account' },
+  { key: 'tenant', title: 'Your tenant' },
   { key: 'gateway', title: 'Gateway' },
   { key: 'sso', title: 'Sign-in' },
   { key: 'people', title: 'People', optional: true },
@@ -229,7 +235,7 @@ const ScmStep = ({ setup, reload, go, doc }) => {
   return (
     <StepFrame title="Service account" guide={doc('install.html#service-account')}
       intro="The user portal reads your workspaces with this account. Developers never see it."
-      actions={<CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('gateway')} />}>
+      actions={<CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('tenant')} />}>
       <Before items={[
         <>In Strata Cloud Manager, open <a href={SCM_ACCESS} {...ext}>Identity &amp; Access</a>. Choose <b>Add Identity</b>, then <b>Service Account</b>.</>,
         'Name it. Copy the client ID and client secret, and paste them below.',
@@ -252,6 +258,92 @@ const ScmStep = ({ setup, reload, go, doc }) => {
         </Alert>
       )}
       <Failed result={result} />
+    </StepFrame>
+  );
+};
+
+/* ── Your tenant ────────────────────────────────────────────────────────── */
+// Read-only: what Strata Cloud Manager already has (the Cloud Identity Engine, directory sync, workspaces, JWT
+// trust), which way setup goes from there, and the steps it takes. scan.js and plan.js on the server.
+const TRACKS = {
+  A: { title: 'Ready', tone: 'success', text: 'Connect sign-in and you are done.' },
+  B: { title: 'Finish directory sync', tone: 'warning', text: 'Its people need to be synced into workspaces.' },
+  C: { title: 'Build a demo tenant', tone: 'info', text: 'A demo tenant gives you people, groups and workspaces to try everything with.' },
+  D: { title: 'Activate the Cloud Identity Engine', tone: 'warning', text: 'Activate it first, then build a demo tenant.' },
+};
+const ROLE_NAMES = { view_only_admin: 'View Only Administrator', superuser: 'Superuser', msp_superuser: 'Superuser' };
+const PROVIDERS = { okta: 'Okta', azure: 'Entra ID', azure_ad: 'Entra ID', entra: 'Entra ID', cie_directory: 'Cloud Identity Engine directory', ad: 'Active Directory', google: 'Google', scim: 'SCIM' };
+const KIND_TAGS = { manual: ['warning', 'In Strata Cloud Manager'], input: [null, 'You choose'] };
+
+const Directories = ({ list, connected }) => !list.length ? <span className="unset">None</span> : (
+  <ul className="tenant-list">
+    {list.map(d => (
+      <li key={d.id}>
+        <b>{d.name}</b> · {PROVIDERS[d.type] || d.type || 'Directory'} · {d.waiting ? 'waiting for its first full sync' : d.ready ? plural(d.users, 'person', 'people') : d.status || 'not ready'}
+        {d.name === connected && <> <Tag tone="success">Synced</Tag></>}
+        {d.demo && <> <Tag>Made by the console</Tag></>}
+      </li>
+    ))}
+  </ul>
+);
+
+const TenantStep = ({ setup, go, doc }) => {
+  const [state, setState] = useState({});
+  const run = useCallback(() => {
+    setState(s => ({ data: s.data, busy: true }));
+    api('/api/setup/scan').then(data => setState({ data }), error => setState(s => ({ data: s.data, error })));
+  }, []);
+  useEffect(() => { if (setup.steps.scm) run(); }, [run, setup.steps.scm]);
+
+  const actions = <>
+    <Back to="scm" go={go} />
+    {setup.steps.scm && <Button onClick={run} loading={state.busy}>Scan again</Button>}
+    <Button variant="primary" onClick={() => go('gateway')}>Continue</Button>
+  </>;
+  if (!setup.steps.scm) return (
+    <StepFrame title="Your tenant" intro="What your tenant already has, and what setup does next." actions={actions}>
+      <NeedScm go={go}>Set up the service account first. The console reads your tenant with it.</NeedScm>
+    </StepFrame>
+  );
+  const p = state.data;
+  const t = p && TRACKS[p.track];
+  const members = p ? Object.values(p.workspaces.members).filter(n => n != null).reduce((a, b) => a + b, 0) : 0;
+  return (
+    <StepFrame title="Your tenant" guide={doc('install.html#tenant')} actions={actions}
+      intro="What your tenant already has, and what setup does next. The scan only reads.">
+      {state.error && <Alert tone="danger" action={<Button size="sm" onClick={run}>Try again</Button>}>{state.error.message}</Alert>}
+      {!p && !state.error && <SkeletonLines rows={6} />}
+      {p && (
+        <>
+          <KeyValue rows={[
+            ['Cloud Identity Engine', p.cie.tenant === null ? <span className="unset">Could not tell</span> : p.cie.tenant ? `Active${p.cie.region ? ` (${p.cie.region})` : ''}` : 'Not active'],
+            ['Directories', <Directories list={p.cie.directories} connected={p.sync.connected} />],
+            ['Directory sync', p.sync.connected ? `From ${p.sync.connected}, matching people by ${p.sync.attribute === 'Mail' ? 'email address' : p.sync.attribute || 'email address'}` : 'Off'],
+            p.sync.connected && ['Groups and workspaces', p.sync.mappings.length ? (
+              <ul className="tenant-list">
+                {p.sync.mappings.map(m => <li key={m.id}><b>{m.group.name}</b> → {m.workspace.name}{p.workspaces.members[m.workspace.id] != null && <span className="unset"> · {plural(p.workspaces.members[m.workspace.id], 'member', 'members')}</span>}</li>)}
+              </ul>) : <span className="unset">No group is mapped to a workspace</span>],
+            p.sync.connected && ['People synced', p.sync.syncedUsers ? `${p.sync.syncedUsers}${p.sync.last?.at ? `, last sync ${fmtDate(p.sync.last.at, 'datetime')}` : ''}` : <span className="unset">None yet</span>],
+            ['Workspaces', `${p.workspaces.total}${members ? `, ${plural(members, 'member', 'members')} in the mapped ones` : ''}`],
+            ['Tokens AI Gateway trusts', p.jwt.issuer ? `${p.jwt.issuer.provider || 'An identity provider'}: ${p.jwt.issuer.issuer}`
+              : p.jwt.trust ? plural(p.jwt.outsideKids.length, 'signing key someone added', 'signing keys someone added') : <span className="unset">No identity provider of yours</span>],
+            ['This service account', p.account.roles.length ? p.account.roles.map(r => ROLE_NAMES[r] || r).join(', ') : <span className="unset">Role not listed</span>],
+          ]} />
+          {Object.keys(p.problems).length > 0 && (
+            <Alert tone="warning">Strata Cloud Manager did not answer every read ({Object.keys(p.problems).join(', ')}). What is shown is what it answered.</Alert>
+          )}
+          {t ? (
+            <Card title={t.title}>
+              <p className="tenant-why">{p.why.join(' ')} {t.text}</p>
+              <Steps size="sm" titleAs="h3" items={p.plan.steps.map(s => ({
+                key: s.id, title: <>{s.title}{KIND_TAGS[s.kind] && <> <Tag tone={KIND_TAGS[s.kind][0] || 'neutral'}>{KIND_TAGS[s.kind][1]}</Tag></>}{s.tenant && <> <Tag>Whole organisation</Tag></>}</>,
+                text: s.detail,
+              }))} />
+              {p.track !== 'A' && <div className="hint tenant-later">The console cannot make these changes yet. Make them in Strata Cloud Manager, then scan again.</div>}
+            </Card>
+          ) : <Alert tone="warning">{p.why.join(' ')}</Alert>}
+        </>
+      )}
     </StepFrame>
   );
 };
@@ -282,7 +374,7 @@ const GatewayStep = ({ setup, reload, go, doc }) => {
   return (
     <StepFrame title="Gateway" guide={doc('install.html#gateway')}
       intro="Where developers send AI requests, and the name they see."
-      actions={<><Back to="scm" go={go} /><CheckButtons passed={passed} busy={busy === 'check'} onCheck={() => save(false)} onNext={() => go('sso')} /></>}>
+      actions={<><Back to="tenant" go={go} /><CheckButtons passed={passed} busy={busy === 'check'} onCheck={() => save(false)} onNext={() => go('sso')} /></>}>
       <Field label="Gateway URL" help="Example requests in the user portal use this address.">
         <Input value={f.url} onChange={set('url')} placeholder="https://gateway.example.com/v1" />
       </Field>
@@ -711,11 +803,12 @@ const ReviewStep = ({ setup, go }) => {
 };
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
-const PAGES = { scm: ScmStep, gateway: GatewayStep, sso: SsoStep, people: PeopleStep, keyadmin: KeyAdminStep, servicekeys: ServiceKeysStep, review: ReviewStep };
+const PAGES = { scm: ScmStep, tenant: TenantStep, gateway: GatewayStep, sso: SsoStep, people: PeopleStep, keyadmin: KeyAdminStep, servicekeys: ServiceKeysStep, review: ReviewStep };
 
 // Where to land without a hash: the first unfinished required step, or Review.
 const firstStep = s => (s.setupDone ? 'review' : REQUIRED.find(k => !s.steps[k]) || 'review');
-const isDone = (setup, key) => (key === 'review' ? setup.setupDone : !!setup.steps[key]);
+// Your tenant only reads, so it counts as done once the service account is.
+const isDone = (setup, key) => (key === 'review' ? setup.setupDone : key === 'tenant' ? !!setup.steps.scm : !!setup.steps[key]);
 
 const StepNum = ({ n, done, className }) => (
   <span className={cx('rail-num', done && 'done', className)} aria-hidden="true">{done ? <Icon name="check" size={10} /> : n}</span>
