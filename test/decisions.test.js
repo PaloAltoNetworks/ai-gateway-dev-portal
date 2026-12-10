@@ -18,7 +18,7 @@ import {
 } from '../decisions.js';
 import { createApp } from '../server.js';
 import { createAdminConsole } from '../admin.js';
-import { emptyConfig, saveConfig, configToEnv } from '../config.js';
+import { emptyConfig, saveConfig, configToEnv, deployFiles } from '../config.js';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
 
 const listen = server => new Promise(r => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
@@ -37,6 +37,7 @@ test('decisionsConfigFromEnv gates cleanly on model slug, key, gateway URL and f
 
   const on = decisionsConfigFromEnv({
     GATEWAY_URL: 'https://gw.example.com/v1',
+    DECISIONS_ENABLED: 'true',
     DECISIONS_MODEL: '@typesafe/jev-latest',
     DECISIONS_API_KEY: 'test-decisions-key',
   });
@@ -51,6 +52,15 @@ test('decisionsConfigFromEnv gates cleanly on model slug, key, gateway URL and f
   });
   assert.equal(explicitlyOff.enabled, false);
   assert.equal(explicitlyOff.disabled, true);
+
+  const falseFlag = decisionsConfigFromEnv({
+    GATEWAY_URL: 'https://gw.example.com/v1',
+    DECISIONS_ENABLED: 'false',
+    DECISIONS_MODEL: '@typesafe/jev-latest',
+    DECISIONS_API_KEY: 'test-decisions-key',
+  });
+  assert.equal(falseFlag.enabled, false);
+  assert.equal(falseFlag.disabled, true);
 });
 
 test('parseAnswer handles Jev shape, OpenAI shape, refusals, and malformed payloads', () => {
@@ -342,6 +352,22 @@ test('configToEnv includes DECISIONS_* only when enabled with model and apiKey',
   assert.equal(withDec.find(e => e.name === 'DECISIONS_ENABLED')?.value, 'on');
   assert.equal(withDec.find(e => e.name === 'DECISIONS_MODEL')?.value, '@typesafe/jev-latest');
   assert.equal(withDec.find(e => e.name === 'DECISIONS_API_KEY')?.secret, true);
+
+  // Generated deploy templates (Docker, Kubernetes, Linux) all carry DECISIONS_* when enabled.
+  const dockerEnv = deployFiles(cfg, 'docker').files.find(f => f.name === 'portal.env').content;
+  assert.ok(dockerEnv.includes('DECISIONS_ENABLED=on'));
+  assert.ok(dockerEnv.includes('DECISIONS_MODEL=@typesafe/jev-latest'));
+  assert.ok(dockerEnv.includes('DECISIONS_API_KEY=test-decisions-secret'));
+
+  const k8sYaml = deployFiles(cfg, 'kubernetes').files.find(f => f.name === 'portal.yaml').content;
+  assert.ok(k8sYaml.includes('DECISIONS_ENABLED: "on"'));
+  assert.ok(k8sYaml.includes('DECISIONS_MODEL: "@typesafe/jev-latest"'));
+  assert.ok(k8sYaml.includes('DECISIONS_API_KEY: "test-decisions-secret"'));
+
+  const linuxEnv = deployFiles(cfg, 'linux').files.find(f => f.name === 'portal.env').content;
+  assert.ok(linuxEnv.includes("DECISIONS_ENABLED='on'"));
+  assert.ok(linuxEnv.includes("DECISIONS_MODEL='@typesafe/jev-latest'"));
+  assert.ok(linuxEnv.includes("DECISIONS_API_KEY='test-decisions-secret'"));
 });
 
 test('end-to-end: user portal /guide and /assistant/route work with /v1/decisions and degrade cleanly when unavailable', async () => {
