@@ -23,6 +23,8 @@ const OUT = join(root, 'docs/changelog.html');
 // What a release ships: a change to any of these needs a new version and a changelog section.
 export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'headless.js', 'decisions.js', 'public/', 'Dockerfile'];
 
+// The site's footer note, as docs/index.html has it, so the changelog page says the same.
+const footNote = () => { const m = readFileSync(join(root, 'docs/index.html'), 'utf8').match(/<p class="note">[\s\S]*?<\/p>/); return m ? `    ${m[0]}\n` : ''; };
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const inline = s => esc(s)
   .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -102,8 +104,7 @@ ${items}
 <footer class="foot">
   <div class="wrap">
     <span>AI User Portal</span>
-    <p class="note">AI User Portal is an open-source project maintained by its community. It is updated from time to time and is not an actively supported product. Review the code fully before you run it. You are responsible for any security or other risks that come from running it.</p>
-  </div>
+${footNote()}  </div>
 </footer>
 </body>
 </html>
