@@ -128,8 +128,15 @@ test('the route lists are exactly these', () => {
   ];
   assert.deepEqual(show(PORTAL_ROUTES), portal);
   assert.equal(READ_ROUTES, PORTAL_ROUTES);
-  // The portal reads service keys too, to list the ones handed to each person; the console reads the same.
-  assert.equal(CONSOLE_ROUTES, PORTAL_ROUTES);
+  // The portal reads service keys too, to list the ones handed to each person; the console reads the same, and
+  // what its scan of the tenant needs.
+  assert.deepEqual(show(CONSOLE_ROUTES), [...portal,
+    'GET admin ^\\/directory-sync(\\/status|\\/domains|\\/group-workspace-mappings)?$ ',
+    'GET admin ^\\/directory-sync\\/groups$ page,page_size',
+    'GET admin ^\\/organisations\\/[A-Za-z0-9_-]{1,128}\\/auth-settings$ ',
+    'GET cie ^\\/directory-sync\\/v1\\/domains$ ',
+    'GET iam ^\\/access_policies$ ',
+  ]);
 });
 
 test('a workspace ID from upstream that would change the path is never called', async () => {

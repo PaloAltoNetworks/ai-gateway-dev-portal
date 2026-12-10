@@ -11,6 +11,8 @@
 !seal.js
 !reveals.js
 !demo-idp.js
+!scan.js
+!plan.js
 !public/*.html
 !public/*.jsx
 !public/*.css

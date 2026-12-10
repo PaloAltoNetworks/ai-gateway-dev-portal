@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0 · 10 December 2026
+
+Setup reads what your tenant already has and says what to do next.
+
+- **Your tenant in setup.** After the service account, the console reads your tenant with the same View Only account: whether the Cloud Identity Engine is active, its directories and how many people each has, which directory AI Gateway syncs, which groups map to which workspaces, how many people are synced, and the account's roles.
+- **Tokens your organisation trusts.** The scan finds signing keys someone added for your organisation and a JWKS URL of your own identity provider, and names the likely provider and issuer, such as Okta or Entra ID. The platform's own keys on `paloaltonetworks.com` do not count. The registry credentials and SCIM token that come back with them are never shown.
+- **One way forward.** Ready, Finish directory sync, Build a demo tenant, or Activate the Cloud Identity Engine, each with its steps in order. Steps that need someone in Strata Cloud Manager, or change settings for the whole organisation, say so. For now the console shows the steps; make them in Strata Cloud Manager, then scan again.
+
 ## 1.10.0 · 10 December 2026
 
 Try sign-in and JWT end to end with a demo identity provider on your own computer.

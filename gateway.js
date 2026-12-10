@@ -18,6 +18,9 @@ export const DEFAULT_ENDPOINTS = {
   authUrl: 'https://auth.apps.paloaltonetworks.com/oauth2/access_token',
   apiBase: 'https://api.apps.paloaltonetworks.com/ai_gw',
   workspaceUrl: 'https://api.sase.paloaltonetworks.com/airs/workspace/v1',
+  // Cloud Identity Engine and IAM: only the admin console calls them.
+  cieUrl: 'https://api.sase.paloaltonetworks.com/cie',
+  iamUrl: 'https://api.sase.paloaltonetworks.com/iam/v1',
 };
 
 // Every management call the apps may make, and nothing else. mgmt() refuses any call that is not on this
@@ -41,8 +44,18 @@ export const PORTAL_ROUTES = Object.freeze([
   // The workspace's directory-provisioned members, searched by the signed-in person's email: their gateway user ID.
   route('GET', 'control', /^\/dp-members$/, ['workspace_id', 'search', 'page_size', 'current_page']),
 ]);
-// The admin console reads the same lists.
-export const CONSOLE_ROUTES = PORTAL_ROUTES;
+// The admin console reads the same lists, and what its scan of the tenant needs (scan.js): directory sync, the
+// Cloud Identity Engine's directories, the organisation's JWT trust (only the trust fields leave gateway.js) and
+// who holds which role. View Only Administrator reads all of these. The user portal never gets them.
+const AUTH_SETTINGS = new RegExp(`^/organisations/${SEG}/auth-settings$`);
+export const SCAN_ROUTES = Object.freeze([
+  route('GET', 'admin', /^\/directory-sync(\/status|\/domains|\/group-workspace-mappings)?$/, []),
+  route('GET', 'admin', /^\/directory-sync\/groups$/, ['page', 'page_size']),
+  route('GET', 'admin', AUTH_SETTINGS, []),
+  route('GET', 'cie', /^\/directory-sync\/v1\/domains$/, []),
+  route('GET', 'iam', /^\/access_policies$/, []),
+]);
+export const CONSOLE_ROUTES = Object.freeze([...PORTAL_ROUTES, ...SCAN_ROUTES]);
 export const READ_ROUTES = PORTAL_ROUTES;
 // The console's optional key admin account (a Superuser) also makes, changes, rotates and deletes user keys,
 // makes service keys and changes and rotates them to hand them off (never deletes one), and reads and changes the
@@ -50,7 +63,6 @@ export const READ_ROUTES = PORTAL_ROUTES;
 // The user portal never gets this list, and never holds that account.
 const USER_KEY = new RegExp(`^/api-keys/user/${SEG}$`);
 const SERVICE_KEY = new RegExp(`^/api-keys/service/${SEG}$`);
-const AUTH_SETTINGS = new RegExp(`^/organisations/${SEG}/auth-settings$`);
 export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('POST', 'control', /^\/api-keys\/user$/, ['workspace_id'], { body: true }),
   route('GET', 'control', USER_KEY, ['workspace_id']),
@@ -61,7 +73,6 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('GET', 'control', SERVICE_KEY, ['workspace_id']),
   route('PUT', 'control', SERVICE_KEY, ['workspace_id'], { body: true }),
   route('POST', 'control', new RegExp(`^/api-keys/service/${SEG}/rotate$`), ['workspace_id'], { body: true }),
-  route('GET', 'admin', AUTH_SETTINGS, []),
   route('PUT', 'admin', AUTH_SETTINGS, [], { body: true }),
 ]);
 
@@ -154,7 +165,8 @@ export function gatewayConfigFromEnv(env) {
     for (const [email, id] of Object.entries(parsed)) userDirectory[email.toLowerCase()] = String(id);
   }
   // The token and the client secret go only to Palo Alto Networks over HTTPS, or to a loopback mock in tests.
-  for (const [name, v] of [['SCM_AUTH_URL', env.SCM_AUTH_URL], ['AIGW_API_BASE_URL', env.AIGW_API_BASE_URL], ['WORKSPACE_API_URL', env.WORKSPACE_API_URL]]) {
+  for (const [name, v] of [['SCM_AUTH_URL', env.SCM_AUTH_URL], ['AIGW_API_BASE_URL', env.AIGW_API_BASE_URL], ['WORKSPACE_API_URL', env.WORKSPACE_API_URL],
+    ['CIE_API_URL', env.CIE_API_URL], ['IAM_API_URL', env.IAM_API_URL]]) {
     if (v && !trustedEndpoint(v)) throw new Error(`${name} must be an https:// address on paloaltonetworks.com`);
   }
   return {
@@ -166,13 +178,15 @@ export function gatewayConfigFromEnv(env) {
       control: `${trim(env.AIGW_API_BASE_URL || DEFAULT_ENDPOINTS.apiBase)}/v2`,
       admin: `${trim(env.AIGW_API_BASE_URL || DEFAULT_ENDPOINTS.apiBase)}/admin/v2`,
       workspace: trim(env.WORKSPACE_API_URL || DEFAULT_ENDPOINTS.workspaceUrl),
+      cie: trim(env.CIE_API_URL || DEFAULT_ENDPOINTS.cieUrl),
+      iam: trim(env.IAM_API_URL || DEFAULT_ENDPOINTS.iamUrl),
     },
     userDirectory,
     serviceKeys: parseServiceKeys(env.SERVICE_KEY_METADATA, env.SERVICE_KEY_OWNERS),
   };
 }
 
-// cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, admin, workspace}, userDirectory, serviceKeys }
+// cfg = { scm:{clientId, clientSecret, tsgId, authUrl}, planes:{control, admin, workspace, cie, iam}, userDirectory, serviceKeys }
 // The SCM token lives only inside this closure: nothing returned from here hands it out, it is never
 // logged, and it is sent only to the configured management APIs, never along a redirect.
 export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {}) {
@@ -274,8 +288,9 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
   };
 
   /* ── Management API client ── */
-  // plane: 'control' (/ai_gw/v2), 'admin' (/ai_gw/admin/v2, organisation settings) or 'workspace' (Workspace
-  // Service). Every control-plane call is workspace-scoped: SCM authorises it against the role on that workspace's scope.
+  // plane: 'control' (/ai_gw/v2), 'admin' (/ai_gw/admin/v2, organisation settings), 'workspace' (Workspace
+  // Service), 'cie' (Cloud Identity Engine) or 'iam'. Every control-plane call is workspace-scoped: SCM authorises
+  // it against the role on that workspace's scope.
   // quiet: an answer that is expected to fail (the key admin's write check) is not logged as an error.
   async function mgmt(method, path, { query, body, plane = 'control', quiet = false, seconds = CALL_SECONDS } = {}, retried = false) {
     const keys = Object.keys(query || {}).filter(k => query[k] != null);
@@ -495,6 +510,35 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     set: (orgId, keys) => mgmt('PUT', `/organisations/${orgId}/auth-settings`, { plane: 'admin', body: { settings: { jwks: keys.length ? { keys } : null } } }),
   };
 
+  /* ── The tenant, for the admin console's scan (SCAN_ROUTES; scan.js reads these) ── */
+  // Never cached: the scan runs after the admin changed something in Strata Cloud Manager.
+  const tenant = {
+    sync: () => mgmt('GET', '/directory-sync', { plane: 'admin' }),
+    syncStatus: () => mgmt('GET', '/directory-sync/status', { plane: 'admin' }),
+    syncDomains: () => mgmt('GET', '/directory-sync/domains', { plane: 'admin' }),
+    async syncGroups() {
+      const rows = [];
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const r = await mgmt('GET', '/directory-sync/groups', { plane: 'admin', query: { page, page_size: 50 } });
+        rows.push(...(r.groups || []));
+        if ((r.groups || []).length < 50 || rows.length >= (r.total ?? Infinity)) break;
+      }
+      return rows;
+    },
+    mappings: async () => (await mgmt('GET', '/directory-sync/group-workspace-mappings', { plane: 'admin' })).mappings || [],
+    cieDirectories: async () => (await mgmt('GET', '/directory-sync/v1/domains', { plane: 'cie' })).result || [],
+    accessPolicies: async () => (await mgmt('GET', '/access_policies', { plane: 'iam' })).items || [],
+    // What the organisation trusts tokens from. The GET also answers with registry credentials and the SCIM token:
+    // only the key IDs, the JWKS URL and whether JWT settings exist leave this function.
+    async jwtTrust(orgId) {
+      const a = (await mgmt('GET', `/organisations/${orgId}/auth-settings`, { plane: 'admin' }))?.data?.auth_settings || {};
+      const kids = (Array.isArray(a.jwks?.keys) ? a.jwks.keys : []).map(k => k?.kid).filter(k => typeof k === 'string');
+      return { kids, jwksUrl: typeof a.jwks_url === 'string' && a.jwks_url ? a.jwks_url : null, jwtSettings: !!(a.jwt_settings && Object.keys(a.jwt_settings).length) };
+    },
+    // How many people are synced into a workspace, up to 100.
+    memberCount: async wsId => ((await mgmt('GET', '/dp-members', { query: { workspace_id: wsId, page_size: 100, current_page: 0 } })).data || []).length,
+  };
+
   // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come
   // from labelledServiceKeys, so a refused service list never hides people's keys).
   async function listKeys(ws, scope) {
@@ -568,6 +612,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     membership, members, ownSealedKey, userKeys, userDirectory: cfg.userDirectory,
-    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys, orgKeys,
+    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys, orgKeys, tenant,
   };
 }

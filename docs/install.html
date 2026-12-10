@@ -54,6 +54,7 @@
       <ul>
         <li><a href="#install">Install</a></li>
         <li><a href="#service-account">Service account</a></li>
+        <li><a href="#tenant">Your tenant</a></li>
         <li><a href="#gateway">Gateway</a></li>
         <li><a href="#sso">Sign-in</a></li>
         <li><a href="#keycloak">Keycloak</a></li>
@@ -145,6 +146,25 @@
   <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has View Only Administrator on All Apps &amp; Services, with no scopes. See step 4.</td></tr>
   <tr><td>"The service account signed in, but it cannot see any AI Gateway workspace. ..."</td><td>Give it View Only Administrator on All Apps &amp; Services and remove its scopes, so it covers the whole tenant. Then check again. See step 4.</td></tr>
 </table></div>
+
+<h2 id="tenant">Your tenant</h2>
+<p>With the service account saved, the console reads what your tenant already has and says what setup does next. It only reads, with the same View Only account.</p>
+<ul>
+  <li><strong>Cloud Identity Engine</strong>: whether it is active, and its directories, with how many people each has and whether its first full sync is done.</li>
+  <li><strong>Directory sync</strong>: which directory AI Gateway syncs people from, how it matches them (email address or user principal name), which groups are mapped to which workspaces, and how many people are synced.</li>
+  <li><strong>Tokens AI Gateway trusts</strong>: signing keys someone added for your organisation, and a JWKS URL of your own identity provider. Keys on <code>paloaltonetworks.com</code> are the platform's own and do not count. From a JWKS URL the console names the likely provider and issuer, for example Okta or Entra ID.</li>
+  <li><strong>This service account</strong>: the roles it holds.</li>
+</ul>
+<p>From that, it shows one of four ways forward and its steps:</p>
+<div class="table"><table>
+  <tr><th>When</th><th>Setup</th></tr>
+  <tr><td>People are synced into mapped workspaces</td><td><strong>Ready</strong>: connect sign-in. When your organisation trusts tokens from your provider, the user portal can lead with tokens.</td></tr>
+  <tr><td>A directory has people, but AI Gateway does not sync it, or no group is mapped</td><td><strong>Finish directory sync</strong>: connect the directory, map each group to the workspace with its name, run a full sync.</td></tr>
+  <tr><td>No directory has people</td><td><strong>Build a demo tenant</strong>: demo people and groups in a directory the console makes, workspaces for the groups, sync, and Keycloak to sign them in.</td></tr>
+  <tr><td>The Cloud Identity Engine is not active</td><td><strong>Activate the Cloud Identity Engine</strong> in Strata Cloud Manager, then build a demo tenant.</td></tr>
+</table></div>
+<p>Steps marked <strong>In Strata Cloud Manager</strong> need a person there. A new directory needs its first full sync started in Cloud Identity Engine once, as there is no API for it. Steps marked <strong>Whole organisation</strong> change settings that every workspace shares. Strata Cloud Manager cannot delete a directory or a workspace, so a demo leaves both behind and the next demo reuses them.</p>
+<p>The console never shows the registry credentials or the SCIM token that come back with the organisation's auth settings. For now it only shows the steps: make them in Strata Cloud Manager, then click <strong>Scan again</strong>.</p>
 
 <h2 id="gateway">Gateway</h2>
 <p>Enter the gateway URL your applications send model requests to, for example <code>https://gateway.example.com/v1</code>. The portal shows it in its code samples and never calls it. It must start with <code>https://</code>, except for localhost.</p>

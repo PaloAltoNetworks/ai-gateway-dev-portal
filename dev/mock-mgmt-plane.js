@@ -4,6 +4,8 @@
 //   /ai_gw/v2/...                  control plane; API keys only with the type in the path
 //   /ai_gw/admin/v2/...            admin plane: the organisation's auth settings (JWT signing keys)
 //   /airs/workspace/v1/...         Workspace Service
+//   /cie/...                       Cloud Identity Engine: its directories
+//   /iam/v1/...                    IAM: who holds which role
 //   /v1/models, /v1/chat/completions  AI Gateway itself, for JWTs only: checks a token as the gateway does
 // Every API call needs `Authorization: Bearer <token>` with a token this mock issued. Routes SCM's
 // authorization layer refuses on the live tenant answer 403 {"error":{"code":"AUTHZ_DENIED"}} here too.
@@ -68,11 +70,23 @@ function seed(orgId) {
     orgRole: false,
     calls: [],
     // The organisation's auth settings, as the admin plane answers them: credentials included, which the
-    // console must never pass on. jwks_url points somewhere else, as on the live tenant.
-    auth: { jwks: null, jwks_url: 'https://keys.example.net/jwks', ch_db: 'mock', allowed_registries: [],
+    // console must never pass on. jwks_url is the platform's own, on paloaltonetworks.com, as on the live tenant.
+    auth: { jwks: null, jwks_url: 'https://keys.paloaltonetworks.com/mock-tenant/jwks', ch_db: 'mock', allowed_registries: [],
       registry_credentials: { username: 'mock', password: 'mock-registry-password' }, scim_token: 'mock-scim-token' },
     // Calls made with a JWT, as they show in the logs: { ws, user (the part of email_id before the @), at }.
     jwtCalls: [],
+    // The Cloud Identity Engine (null: the tenant has none) and its directories. status: cache_applied once a
+    // directory's cache is built, waiting_initial_sync before its first full sync.
+    cie: {
+      tenantId: 'cie-mock-tenant', region: 'americas',
+      directories: [{ directoryId: 'dir-corp', domain: 'corp.example.com', provider: 'okta', status: 'cache_applied',
+        users: ['ana.lee@example.com', 'diana.prince@example.com', 'sarah.chen@example.com'],
+        groups: [{ id: 'grp-data', name: 'Data Platform', members: ['ana.lee@example.com'] }, { id: 'grp-quant', name: 'Quant Research', members: [] },
+          { id: 'grp-all', name: 'Everyone', members: ['ana.lee@example.com', 'diana.prince@example.com', 'sarah.chen@example.com'] }] }],
+    },
+    // AI Gateway's directory sync: the connected directory (null: none) and its group → workspace mappings.
+    sync: { domain: 'corp.example.com', attribute: 'Mail', mappings: [{ id: 'map-data', group: 'grp-data', workspace: 'ws-data', created_at: '2026-12-01T00:00:00Z' }],
+      lastRun: '2026-12-10T06:00:00Z', lastStatus: 'delta_sync_success' },
   };
 }
 
@@ -122,7 +136,7 @@ function gatewayAuth(s, req) {
   return { ws, user: email.split('@')[0] || claims.sub };
 }
 
-const PLANES = [['control', '/ai_gw/v2'], ['admin', '/ai_gw/admin/v2'], ['workspace', '/airs/workspace/v1']];
+const PLANES = [['control', '/ai_gw/v2'], ['admin', '/ai_gw/admin/v2'], ['workspace', '/airs/workspace/v1'], ['cie', '/cie'], ['iam', '/iam/v1']];
 const DENIED = { error: { code: 'AUTHZ_DENIED', message: 'Access denied.' } };
 const backend = (message, errorCode) => ({ success: false, data: { message, errorCode } });
 
@@ -136,6 +150,8 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   s.writers = new Set();   // tokens issued to the Superuser
   s.tokenRequests = 0;
   s.raw = [];   // every request that arrives, before any check, for the security tests
+  const policy = (principal, role) => ({ id: crypto.randomUUID(), principal, principal_type: 'service_account', principal_display_name: principal.split('@')[0], resource: `prn:${tsgId}::::`, role, inherited_from: tsgId });
+  s.policies = [policy(clientId, 'view_only_admin'), policy(keysClientId, 'superuser'), policy('someone@example.com', 'superuser')];
   const page = (rows, q) => {
     const size = Number(q.get('page_size')) || rows.length || 1, cur = Number(q.get('current_page')) || 0;
     return { object: 'list', total: rows.length, data: rows.slice(cur * size, cur * size + size) };
@@ -145,6 +161,9 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     status: 'active', tsg_id: tsgId, created_at: '2026-01-01T00:00:00Z', updated_at: null, created_by: 'mock' });
   const wsDetail = w => ({ id: w.id, name: w.name, slug: w.slug, scope_name: w.scope_name, organisation_id: orgId,
     settings: s.settings, security_settings: {}, users: w.users, object: 'workspace' });
+  const dir = domain => s.cie?.directories.find(d => d.domain === domain);
+  const groupOf = id => s.cie?.directories.flatMap(d => d.groups.map(g => ({ ...g, domain: d.domain }))).find(g => g.id === id);
+  const synced = () => s.sync.domain ? new Set(s.sync.mappings.flatMap(m => [...(ws(m.workspace)?.users || []), ...(ws(m.workspace)?.people || [])]).map(u => u.email)).size : 0;
   const findKey = (type, id, q) => s.keys.find(k => k.id === id && k.workspace_id === q.get('workspace_id') && k.type === `workspace-${type}`);
   const fresh = () => `sk-mock-${crypto.randomBytes(12).toString('hex')}`;
 
@@ -243,6 +262,33 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       }
       return { success: true, data: {} };
     }],
+    // AI Gateway's directory sync, as the admin plane answers it (View Only reads it). No Cloud Identity Engine:
+    // 404, as a guess; the console treats any failure as "could not tell".
+    ['admin', 'GET', /^\/directory-sync$/, () => (!s.cie ? [404, backend('Directory sync is not available for this organisation', 'AB08')] : {
+      status: s.sync.domain ? 'active' : 'inactive', tenant_id: s.cie.tenantId, region: s.cie.region, domains: s.sync.domain ? [s.sync.domain] : [],
+      user_identity_attr: s.sync.domain ? s.sync.attribute : null, settings: {}, object: 'directory-sync' })],
+    ['admin', 'GET', /^\/directory-sync\/status$/, () => (!s.cie ? 404 : {
+      domains: s.sync.domain ? [s.sync.domain] : [], total_mapped_groups: s.sync.domain ? s.sync.mappings.length : 0, total_synced_users: synced(),
+      sync_types: s.sync.domain ? [{ type: 'membership', domain: s.sync.domain, sync_status: s.sync.lastStatus, last_successful_sync: s.sync.lastRun, last_failed_sync: null,
+        last_sync_run: s.sync.lastRun, last_strategy: 'delta', consecutive_failures: 0, failure_reason: null }] : [], object: 'directory-sync' })],
+    ['admin', 'GET', /^\/directory-sync\/domains$/, () => (!s.cie ? 404 : {
+      domains: s.cie.directories.map(d => ({ domain: d.domain, provider: d.provider, count: d.status === 'cache_applied' ? { group: d.groups.length, user: d.users.length } : { group: 0, user: 0 } })), object: 'directory-sync' })],
+    ['admin', 'GET', /^\/directory-sync\/groups$/, (q) => {
+      const d = s.sync.domain && dir(s.sync.domain);
+      const rows = d && d.status === 'cache_applied' ? d.groups.map(g => ({ unique_identifier: g.id, name: g.name, domain: d.domain })) : [];
+      const page = Number(q.get('page')) || 1, size = Number(q.get('page_size')) || 50;
+      return { groups: rows.slice((page - 1) * size, page * size), total: rows.length, page, page_size: size, object: 'directory-sync' };
+    }],
+    ['admin', 'GET', /^\/directory-sync\/group-workspace-mappings$/, () => ({
+      mappings: (s.sync.domain ? s.sync.mappings : []).map(m => ({ id: m.id, group: { id: `g-${m.group}`, unique_identifier: m.group, name: groupOf(m.group)?.name ?? m.group },
+        workspace: { id: m.workspace, name: ws(m.workspace)?.name }, status: 'active', created_at: m.created_at })), object: 'group-workspace-mapping' })],
+    // The Cloud Identity Engine's directories.
+    ['cie', 'GET', /^\/directory-sync\/v1\/domains$/, () => ({ success: true, result: (s.cie?.directories || []).map(d => ({
+      directoryId: d.directoryId, domain: d.domain, provider: d.provider, sync_state: { state: 'IDLE', timestamp: null },
+      status: { description: d.status, warning: d.status === 'waiting_initial_sync' ? [{ message: 'The initial full sync not completed', attention: 'customer', pseverity: 'blocker' }] : [] },
+      count: d.status === 'cache_applied' ? { group: d.groups.length, user: d.users.length } : [] })) })],
+    // IAM: every access policy in the tenant, as View Only reads them.
+    ['iam', 'GET', /^\/access_policies$/, () => ({ count: s.policies.length, items: s.policies })],
     // The workspace's directory-provisioned members, each with their email and gateway user ID. search is a
     // case-insensitive substring match over email and names, '_' and '%' literal, as live. No workspace_id: 404.
     ['control', 'GET', /^\/dp-members$/, (q) => {
@@ -319,6 +365,8 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         SCM_CLIENT_ID: clientId, SCM_CLIENT_SECRET: clientSecret, SCM_TSG_ID: tsgId,
         SCM_AUTH_URL: `${url}/oauth2/access_token`, AIGW_API_BASE_URL: `${url}/ai_gw`, WORKSPACE_API_URL: `${url}/airs/workspace/v1`,
       },
+      // The console's endpoints (cfg.endpoints) that point at this mock.
+      endpoints: { authUrl: `${url}/oauth2/access_token`, controlUrl: `${url}/ai_gw`, workspaceUrl: `${url}/airs/workspace/v1`, cieUrl: `${url}/cie`, iamUrl: `${url}/iam/v1` },
       keyAdmin: { clientId: keysClientId, clientSecret: keysClientSecret, tsgId },
       state: s,
       close: () => new Promise(r => server.close(r)),

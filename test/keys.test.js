@@ -101,13 +101,15 @@ test('a delivery key is 32 bytes in base64url, and its fingerprint names it with
 /* ── Allowlists ── */
 
 test('only the key admin list writes: user keys, making, changing or rotating service keys, and the organisation\'s JWT keys; the portal and console lists read', () => {
-  for (const list of [PORTAL_ROUTES, CONSOLE_ROUTES]) assert.ok(list.every(r => r.method === 'GET' && !r.body && r.plane !== 'admin'));
+  for (const list of [PORTAL_ROUTES, CONSOLE_ROUTES]) assert.ok(list.every(r => r.method === 'GET' && !r.body));
+  assert.ok(PORTAL_ROUTES.every(r => r.plane === 'control' || r.plane === 'workspace'), 'the portal reads nothing organisation-wide');
   const writes = KEY_ADMIN_ROUTES.filter(r => r.method !== 'GET');
   assert.deepEqual(writes.map(r => r.method).sort(), ['DELETE', 'POST', 'POST', 'POST', 'POST', 'PUT', 'PUT', 'PUT']);
   for (const r of writes) assert.ok(['/api-keys/user', '/api-keys/user/k1', '/api-keys/user/k1/rotate', '/api-keys/service', '/api-keys/service/k1', '/api-keys/service/k1/rotate', '/organisations/o1/auth-settings'].some(x => r.path.test(x)), String(r.path));
   assert.ok(allowedCall('PUT', 'admin', '/organisations/o1/auth-settings', [], true, KEY_ADMIN_ROUTES));
   assert.ok(!allowedCall('PUT', 'admin', '/organisations/o1/auth-settings', [], true, CONSOLE_ROUTES));
   assert.ok(!allowedCall('GET', 'admin', '/organisations/o1/auth-settings', [], false, PORTAL_ROUTES));
+  assert.ok(allowedCall('GET', 'admin', '/organisations/o1/auth-settings', [], false, CONSOLE_ROUTES), 'the scan reads JWT trust');
   assert.ok(!allowedCall('PUT', 'admin', '/organisations/o1', [], true, KEY_ADMIN_ROUTES), 'never the organisation itself');
   assert.ok(!allowedCall('PUT', 'control', '/organisations/o1/auth-settings', [], true, KEY_ADMIN_ROUTES), 'only on the admin plane');
   assert.ok(allowedCall('PUT', 'control', '/api-keys/service/k1', ['workspace_id'], true, KEY_ADMIN_ROUTES));
