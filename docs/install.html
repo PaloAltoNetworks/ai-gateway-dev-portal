@@ -139,6 +139,7 @@
   <tr><td><code>--port N</code></td><td>Listen on port N. Default: the first free port from 4100 to 4199.</td></tr>
   <tr><td><code>--no-open</code></td><td>Do not open the browser. Same as <code>AIUP_NO_OPEN=1</code>.</td></tr>
   <tr><td><code>--config PATH</code></td><td>Save the setup in another file, for example one per environment. Same as <code>AIUP_CONFIG=PATH</code>.</td></tr>
+  <tr><td><code>--public-origin URL</code></td><td>Run behind a proxy that signs people in. See <a href="#behind-a-proxy">Behind a proxy</a>.</td></tr>
   <tr><td><code>--base-path PATH</code></td><td>Serve the console under PATH, such as <code>/portal/admin</code>, for a proxy that forwards that path to it. The printed link includes it.</td></tr>
   <tr><td><code>AIUP_VERSION</code></td><td>Install a specific release. End the command with <code>| AIUP_VERSION=v1.1.20 sh</code>.</td></tr>
   <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
@@ -175,6 +176,19 @@ Client Secret: ...</pre></div>
 <p>It exits 0 when set up, 3 when it waits on you, and 1 on an error. Run it again any time: it picks up where it stopped, and a step that is done changes nothing.</p>
 <p><code>down --yes</code> takes back what setup made: the demo tenant, the JWT keys the console gave AI Gateway, and the user portal's account. Directory sync to your own directory stays, and so do workspaces, which Strata Cloud Manager cannot delete. Without <code>--yes</code>, it lists what it would take back.</p>
 <div class="code"><pre>~/.ai-user-portal/bin/ai-user-portal down --yes</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
+<h3 id="behind-a-proxy">Behind a proxy that signs people in</h3>
+<p>To host the console on a website that already signs people in, run it there with <code>--public-origin</code>, the address people open, and <code>--base-path</code>, the path the site forwards to it. Set <code>AIUP_PROXY_SECRET</code> to a random value of 32 characters or more. The console still listens on 127.0.0.1 only and prints no link.</p>
+<div class="code"><pre>AIUP_PROXY_SECRET=... ai-user-portal admin --no-open --port 4100 \
+  --base-path /portal/admin --public-origin https://tools.example.com</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>The site's proxy sends three headers with every request, and removes any the browser sent:</p>
+<table>
+  <tr><th>Header</th><th>Value</th></tr>
+  <tr><td><code>X-AIUP-Proxy-Secret</code></td><td>The value of <code>AIUP_PROXY_SECRET</code>. Without it, the console answers only <code>/healthz</code>.</td></tr>
+  <tr><td><code>X-AIUP-Role</code></td><td><code>editor</code> for people who may change the setup. Anything else, or no header, makes the person a viewer.</td></tr>
+  <tr><td><code>X-AIUP-User</code></td><td>The person's email address. The audit log records it with each change.</td></tr>
+</table>
+<p>Viewers see every page, with every secret shown as <code>[hidden]</code>, and cannot change anything. People's passwords in the demo provider stay visible, so viewers can sign in to the demo. Changes must come from the public origin. The preview of the user portal on the Deploy page does not run in this mode.</p>
 
 <h3>Where your setup is saved</h3>
 <p>In <code>~/.ai-user-portal/config.json</code>, readable only by you. It holds secrets, so keep it out of source control.</p>

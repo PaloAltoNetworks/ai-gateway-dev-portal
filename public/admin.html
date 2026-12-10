@@ -984,6 +984,7 @@ function App() {
     <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
       foot={<a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>}>
       <main id="main" className="page wrap column console">
+        <ViewOnlyNotice />
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
           : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
           : page === 'demo' ? <DemoPage key="demo" doc={doc} go={go} />

@@ -13,6 +13,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createApp, compilePage, newNonce, serveVendor, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
 import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
@@ -61,6 +62,8 @@ export function writeLaunchPage(dir, link, { keepMs = 60_000 } = {}) {
   return { file, remove };
 }
 
+const VIEW_ONLY = 'You can look around this admin console, but only its editors can change anything.';
+const HIDDEN = '[hidden]';
 const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin', servicekeys: 'Service keys' };
@@ -107,10 +110,22 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
 // basePath: the path the console is served under behind a proxy, such as /portal/admin ('' at the root).
-export function createAdminConsole({ configPath, port, token, basePath = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+// proxy: { secret, origin } to run behind a proxy that signs people in itself, such as a website that hosts the console.
+// Every request must carry the secret in X-AIUP-Proxy-Secret, and the proxy says who is asking: X-AIUP-Role editor or
+// viewer (viewer when absent), and X-AIUP-User for the audit log. Viewers see every page with secrets hidden and change
+// nothing. origin: the address people open, which writes must come from. No launch code in this mode.
+export function createAdminConsole({ configPath, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
+  if (proxy) {
+    if (typeof proxy.secret !== 'string' || proxy.secret.length < 32) throw new Error('The proxy secret must be at least 32 characters.');
+    let o; try { o = new URL(proxy.origin); } catch { o = null; }
+    if (!o || !['https:', 'http:'].includes(o.protocol) || o.origin !== String(proxy.origin).replace(/\/+$/, '')) throw new Error('The public origin must be a scheme and host, such as https://tools.example.com.');
+    proxy = { secret: proxy.secret, origin: o.origin };
+  }
+  // Who is asking, for the request being handled: { role, user } behind a proxy, else the admin on this computer.
+  const asker = new AsyncLocalStorage();
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests with when each began and was last used. They end
   // like the user portal's sign-ins (cfg.sessions): after its hours, or its idle minutes without a request.
@@ -573,7 +588,8 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
      value is sealed to the user portal's delivery key, and only the person it belongs to sees it there. ── */
   const auditFile = () => path.join(path.dirname(configPath), 'audit.log');
   const audit = (event, fields) => {
-    try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
+    const by = asker.getStore()?.user;
+    try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...(by && { by }), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
   };
   const KEY_NAME = /^[A-Za-z0-9 ._-]{1,60}$/;
   const listed = xs => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`);
@@ -1800,13 +1816,32 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     req.on('error', reject);
   });
 
+  // Every secret the console holds. A viewer's answers carry none of them: each value is replaced wherever it
+  // appears, so a field added later cannot leak one. Demo people's passwords stay: they are for signing in to the demo.
+  const secretValues = () => [cfg.scm.clientSecret, cfg.portal.sessionSecret, cfg.portal.deliveryKey, cfg.sso.clientSecret,
+    cfg.keyAdmin.clientSecret, cfg.decisions?.apiKey, cfg.demo?.adminPassword, cfg.demo?.clientSecret, cfg.demo?.ssoBefore?.sso?.clientSecret,
+    process.env.AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD, proxy?.secret].filter(v => typeof v === 'string' && v.length >= 6);
+  const forViewer = (who, body) => {
+    if (who.role !== 'viewer') return body;
+    let t = JSON.stringify(body);
+    for (const v of secretValues()) t = t.split(JSON.stringify(v).slice(1, -1)).join(HIDDEN);
+    return JSON.parse(t);
+  };
+
   async function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    // DNS rebinding: a page on another site whose name now points at 127.0.0.1 still sends its own Host.
+    // Behind a proxy, the proxy's secret stands in for the checks below: only the proxy can reach the console.
     const host = String(req.headers.host || '').toLowerCase(), p0 = portOf();
-    if (host !== `127.0.0.1:${p0}` && host !== `localhost:${p0}`) {
+    if (proxy) {
+      // /healthz names the app and nothing else, so probes that call the console directly need no secret.
+      if (!sameToken(String(req.headers['x-aiup-proxy-secret'] || ''), proxy.secret) && String(req.url).split('?')[0] !== '/healthz') {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('Open the admin console through the site that hosts it.');
+      }
+    // DNS rebinding: a page on another site whose name now points at 127.0.0.1 still sends its own Host.
+    } else if (host !== `127.0.0.1:${p0}` && host !== `localhost:${p0}`) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('The admin console answers only on 127.0.0.1 and localhost. Open the link printed in the terminal.');
     }
@@ -1819,6 +1854,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       p = p.slice(base.length);
     }
     const route = `${req.method} ${p}`;
+    const who = asker.getStore();
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'admin-console' });
 
     // The pages are the same for everyone and hold no data. The page reads the one-time code from ?k=,
@@ -1826,9 +1862,13 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
     if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
     if (req.method === 'GET' && serveVendor(req, res, p)) return;
+    // Whether this console runs behind a proxy, and as whom, so the page can skip the launch link and show view-only.
+    if (route === 'GET /api/whoami') return json(res, 200, proxy ? { ok: true, mode: 'proxy', role: who.role, user: who.user } : { ok: true, mode: 'local' });
     if (!p.startsWith('/api/')) return html(res, 404, page('Not found', `<h1 style="font-size:20px">Not found</h1><p><a href="${base}/" style="color:#3451E0">Go to the admin console</a></p>`));
 
-    const authed = sessionLive(digest(bearer(req) ?? '').toString('base64'));
+    const authed = !!proxy || sessionLive(digest(bearer(req) ?? '').toString('base64'));
+    if (proxy && route === 'POST /api/session') return json(res, 404, { ok: false, error: 'This console signs people in through the site that hosts it.', code: 'NOT_FOUND' });
+    if (who.role === 'viewer' && req.method !== 'GET' && req.method !== 'HEAD') return json(res, 403, { ok: false, error: VIEW_ONLY, code: 'READ_ONLY' });
     if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });
 
     let body = {};
@@ -1836,7 +1876,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (type !== 'application/json') throw new Fail(415, 'Send the request as JSON.');
       const from = req.headers.origin;
-      if (from !== undefined && from !== `http://${host}`) throw new Fail(403, 'This request came from another site, so the admin console refused it.');
+      if (from !== undefined && from !== (proxy ? proxy.origin : `http://${host}`)) throw new Fail(403, 'This request came from another site, so the admin console refused it.');
       const raw = await readBody(req);
       try { body = raw ? JSON.parse(raw) : {}; } catch { throw new Fail(400, 'The request body is not valid JSON.'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'The request body must be a JSON object.');
@@ -1873,13 +1913,14 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       'POST /api/setup/servicekeys/preview': () => previewServiceKeys(body),
       'POST /api/setup/done': () => finishSetup(),
     }[route];
-    if (setup) return json(res, 200, await setup());
+    if (setup) return json(res, 200, forViewer(who, await setup()));
 
     const afterSetup = {
       'GET /api/deploy': () => deployInfo(url.searchParams),
       'POST /api/deploy/check': () => deployCheck(body),
       'GET /api/deploy/local': () => localState(),
       'POST /api/deploy/local': () => {
+        if (proxy && body.action === 'start') fail('The preview runs only when the console runs on your computer.');
         if (body.action === 'start') return startLocal();
         if (body.action === 'stop') return stopLocal();
         fail('Choose start or stop.');
@@ -1912,10 +1953,13 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });
-    return json(res, 200, await afterSetup());
+    return json(res, 200, forViewer(who, await afterSetup()));
   }
 
-  server = http.createServer((req, res) => handle(req, res).catch(err => {
+  // Who is asking: behind a proxy, what the proxy says (checked against its secret in handle); else the admin here.
+  const whoOf = req => (proxy ? { role: req.headers['x-aiup-role'] === 'editor' ? 'editor' : 'viewer',
+    user: isEmail(String(req.headers['x-aiup-user'] || '')) ? String(req.headers['x-aiup-user']).toLowerCase() : null } : { role: 'editor', user: null });
+  server = http.createServer((req, res) => asker.run(whoOf(req), () => handle(req, res)).catch(err => {
     const known = err instanceof Fail || err instanceof ConfigError || err instanceof HttpError;
     if (!known) console.error(err);
     if (res.headersSent) return res.end();
