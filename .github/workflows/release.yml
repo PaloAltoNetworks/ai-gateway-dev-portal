@@ -16,6 +16,7 @@ on:
       - 'config.js'
       - 'seal.js'
       - 'reveals.js'
+      - 'demo-idp.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

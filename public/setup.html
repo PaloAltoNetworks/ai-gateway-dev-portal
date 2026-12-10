@@ -351,6 +351,8 @@ const SsoStep = ({ setup, reload, go, doc }) => {
         <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
       </Field>
       {origin?.error && <Alert tone="warning">{origin.error}</Alert>}
+      {v.demo ? <Alert tone="info">Sign-in uses the demo provider from the console's Demo page. Enter your own provider here to replace it.</Alert>
+        : !setup.steps.sso && <p className="muted">No identity provider to hand? Skip this step, finish setup, then try sign-in and JWT with a demo provider on the console's Demo page.</p>}
       <Before items={[
         'In your identity provider, add an OpenID Connect web app.',
         <>Allow this redirect URI:

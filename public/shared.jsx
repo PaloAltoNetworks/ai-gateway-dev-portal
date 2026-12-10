@@ -233,6 +233,7 @@ const ICONS16 = {
   server: <><rect x="2.5" y="2.75" width="11" height="4.25" rx="1.25" /><rect x="2.5" y="9" width="11" height="4.25" rx="1.25" /><path d="M5 4.9h.01M5 11.1h.01" /></>,
   sliders: <path d="M2.5 4.75h5.25m3 0h2.75m-11 6.5h2.75m3 0h5.25M9.25 3.25v3m-3 3.5v3" />,
   book: <path d="M8 4.25C6.75 3.1 4.9 2.5 2.75 2.5v9.75c2.15 0 4 .6 5.25 1.75 1.25-1.15 3.1-1.75 5.25-1.75V2.5C11.1 2.5 9.25 3.1 8 4.25Zm0 0V14" />,
+  flask: <path d="M6.25 2.25h3.5m-3 0v4.1L3.1 12.4a1 1 0 0 0 .86 1.35h8.08a1 1 0 0 0 .86-1.35L9.25 6.35v-4.1M4.5 10h7" />,
 };
 // 24 grid: feature glyphs, verbatim from the homepage.
 const ICONS24 = {
