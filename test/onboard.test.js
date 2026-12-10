@@ -135,9 +135,12 @@ test('only the onboarding client may change directory sync, mappings, scopes, wo
     'POST cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups$',
     'PATCH cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups\\/[A-Za-z0-9_-]{1,128}$',
     'DELETE cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups\\/[A-Za-z0-9_-]{1,128}$',
+    'POST iam ^\\/service_accounts$',
+    'POST iam ^\\/access_policies$',
+    'DELETE iam ^\\/service_accounts\\/[A-Za-z0-9_-]{1,128}$',
   ]);
   for (const rs of [PORTAL_ROUTES, CONSOLE_ROUTES, KEY_ADMIN_ROUTES]) {
-    assert.ok(!rs.some(r => (r.plane === 'cie' || /directory-sync|scopes|^\^\\\/workspaces\$$/.test(r.path.source)) && r.method !== 'GET'), 'another client can change the tenant');
+    assert.ok(!rs.some(r => (r.plane === 'cie' || r.plane === 'iam' || /directory-sync|scopes|^\^\\\/workspaces\$$/.test(r.path.source)) && r.method !== 'GET'), 'another client can change the tenant');
   }
 });
 

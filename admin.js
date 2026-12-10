@@ -87,7 +87,7 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {} } = {}) {
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {} } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -138,23 +138,75 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   };
   const needScm = () => { if (!cfg.steps.scm) fail('Set up the service account first.'); };
 
+  // The account the admin gives decides what the console does with it. A View Only account is the user portal's
+  // own. A Superuser stays on this computer as the key admin, and the console makes the user portal a View Only
+  // account of its own with it (cfg.scm.made), so the portal never holds a Superuser.
+  const SUPERUSER_ROLES = ['superuser', 'msp_superuser'];
+  const accountRoles = async (g, clientId) => {
+    try { return (await within(g.tenant.accessPolicies(), 20)).filter(p => p.principal === clientId).map(p => p.role); } catch { return []; }
+  };
+  const signsIn = async scm => {
+    try { return (await within(createGateway(gatewayConfigFromEnv(consoleEnv({ ...cfg, scm })), { routes: CONSOLE_ROUTES }).freshWorkspaces(), 20)).length > 0; } catch { return false; }
+  };
   async function setupScm(b) {
     const clientId = text(b.clientId, 'Client ID');
     // The client ID is <name>@<tsg>.iam.panserviceaccount.com, so the TSG ID can come from it.
     const tsgId = text(b.tsgId, 'TSG ID', { required: false }) || clientId.match(/@(\d+)\./)?.[1] || '';
     if (!tsgId) fail('TSG ID is required.');
     if (!/^\d{1,20}$/.test(tsgId)) fail('The TSG ID is a number, for example 1234567890.');
-    const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.scm.clientSecret;
+    const clientSecret = text(b.clientSecret, 'Client secret', { required: false })
+      || (clientId === cfg.keyAdmin.clientId && cfg.scm.made ? cfg.keyAdmin.clientSecret : clientId === cfg.scm.clientId ? cfg.scm.clientSecret : '');
     if (!clientSecret) fail('Client secret is required.');
+    const given = { clientId, clientSecret, tsgId };
     const next = draft();
-    next.scm = { clientId, clientSecret, tsgId };
-    const workspaces = await listWorkspaces(createGateway(gatewayConfigFromEnv(consoleEnv(next)), { routes: CONSOLE_ROUTES }));
+    next.scm = given;
+    const g = createGateway(gatewayConfigFromEnv(consoleEnv(next)), { routes: CONSOLE_ROUTES });
+    const workspaces = await listWorkspaces(g);
     if (!workspaces.length) {
       fail('The service account signed in, but it cannot see any AI Gateway workspace. Give it the View Only Administrator role on All Apps & Services, then check again.');
     }
+    if (!(await accountRoles(g, clientId)).some(r => SUPERUSER_ROLES.includes(r))) {
+      next.steps.scm = now();
+      save(next);
+      return { ok: true, workspaces, account: 'view-only' };
+    }
+    // A Superuser: the key admin from now on, and the maker of the user portal's account, kept while it signs in.
+    next.keyAdmin = given;
+    next.steps.keyadmin = now();
+    const redeploy = !next.portal.deliveryKey;
+    if (redeploy) next.portal.deliveryKey = newDeliveryKey();
+    const kept = cfg.scm.made && cfg.scm.tsgId === tsgId && await signsIn(cfg.scm) ? cfg.scm : null;
+    next.scm = kept || await makePortalAccount(next);
     next.steps.scm = now();
     save(next);
-    return { ok: true, workspaces };
+    return { ok: true, workspaces, account: 'superuser', portalAccount: { name: next.scm.made.name, made: !kept }, redeploy };
+  }
+  // Makes the user portal's account with the Superuser in next.keyAdmin: a new IAM service account with View Only
+  // Administrator on the tenant, and nothing else. It is saved as soon as it exists, so a run that stops later
+  // never leaves an account the console has forgotten.
+  async function makePortalAccount(next) {
+    const g = createGateway(gatewayConfigFromEnv(keyAdminEnv(next)), { routes: ONBOARD_ROUTES });
+    const name = `ai-user-portal-${crypto.randomBytes(3).toString('hex')}`;
+    let a;
+    try { a = await g.onboard.iam.makeAccount(name, 'The AI User Portal\'s own account, View Only. Made by its admin console.'); } catch (err) {
+      audit('account.make', { outcome: 'error', name, reason: err.detail || err.message });
+      fail(`${onboardText(err, 'make a service account')} Or enter a View Only account you made for the user portal.`);
+    }
+    if (!a?.id || !a.client_id || !a.client_secret) fail('Strata Cloud Manager did not return the new account\'s secret. Try again.');
+    const portal = { clientId: a.client_id, clientSecret: a.client_secret, tsgId: next.keyAdmin.tsgId, made: { id: a.id, name, at: now() } };
+    try { await g.onboard.iam.grantViewOnly(a.client_id, portal.tsgId); } catch (err) {
+      await g.onboard.iam.removeAccount(a.id).catch(() => {});
+      audit('account.make', { outcome: 'error', name, id: a.id, reason: err.detail || err.message });
+      fail(onboardText(err, 'give the new account the View Only Administrator role'));
+    }
+    save({ ...next, scm: portal, steps: { ...next.steps, scm: undefined } });
+    audit('account.make', { outcome: 'ok', name, id: a.id, role: 'view_only_admin' });
+    // A new account signs in after a few seconds (7 s live).
+    const { timeoutMs = 60_000, pollMs = 2000 } = accountWait;
+    for (const t0 = Date.now(); !(await signsIn(portal)); await sleep(pollMs)) {
+      if (Date.now() - t0 > timeoutMs) fail(`The console made ${name}, but it does not sign in yet. Check again in a minute.`);
+    }
+    return portal;
   }
 
   /* ── Gateway ── */
@@ -1016,7 +1068,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   const setupState = () => ({
     setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath,
     values: {
-      scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
+      // With an account the console made, the step shows the Superuser the admin gave, and names the made account.
+      scm: cfg.scm.made ? { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret,
+        portalAccount: { name: cfg.scm.made.name, clientId: cfg.scm.clientId, at: cfg.scm.made.at } }
+        : { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret, portalAccount: null },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
       sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, demo: demoSignsIn(), scannedIssuer },

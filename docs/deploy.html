@@ -176,7 +176,7 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
 <p>The console writes these into <code>portal.env</code> or <code>portal.yaml</code>. Change them by hand only if you must.</p>
 <div class="table"><table>
   <tr><th>Variable</th><th>Value</th></tr>
-  <tr><td><code>SCM_CLIENT_ID</code></td><td>Service account client ID. Required.</td></tr>
+  <tr><td><code>SCM_CLIENT_ID</code></td><td>The user portal's own service account, View Only. The console makes it when you give it a Superuser. Required.</td></tr>
   <tr><td><code>SCM_CLIENT_SECRET</code></td><td>Service account secret. Required.</td></tr>
   <tr><td><code>SCM_TSG_ID</code></td><td>The tenant's TSG ID. Required.</td></tr>
   <tr><td><code>GATEWAY_URL</code></td><td>The gateway URL shown in code samples. Required.</td></tr>

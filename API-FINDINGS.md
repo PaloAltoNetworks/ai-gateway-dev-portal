@@ -195,6 +195,7 @@ Host `https://api.sase.paloaltonetworks.com`.
 - `POST /iam/v1/access_policies` `{principal: <client_id>, resource: "prn:<tsg>::::", role: "view_only_admin"}` → 201. The View Only Administrator role's name is `view_only_admin`.
 - The new account's token worked 7 seconds after it was made: it listed every workspace, read the directory-sync mappings, and was refused a key create (403).
 - `DELETE /iam/v1/service_accounts/{id}` → 200, and its access policies go with it.
+- Through the console (`dev/e2e-account.js`, 1.15.0): a Superuser in the first step made `ai-user-portal-<6 hex>`, granted it `view_only_admin` only, and the account listed all 28 workspaces 7 to 12 seconds after it was made. It was refused a key create, and checking again kept it.
 
 ## Workspaces and scopes (verified 2026-12-10)
 

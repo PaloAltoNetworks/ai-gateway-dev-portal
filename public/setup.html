@@ -243,14 +243,14 @@ const ScmStep = ({ setup, reload, go, doc }) => {
 
   return (
     <StepFrame title="Service account" guide={doc('install.html#service-account')}
-      intro="The user portal reads your workspaces with this account. Developers never see it."
+      intro="The console sets up your tenant with this account and keeps it on this computer. The user portal gets a View Only account of its own, and developers see neither."
       actions={<CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('tenant')} />}>
       <Before items={[
         <>In Strata Cloud Manager, open <a href={SCM_ACCESS} {...ext}>Identity &amp; Access</a>. Choose <b>Add Identity</b>, then <b>Service Account</b>.</>,
         'Name it. Copy the client ID and client secret, and paste them below.',
-        <>On the next screen, set <b>Apps &amp; Services</b> to <b>All Apps &amp; Services</b> and the role to <b>View Only Administrator</b>. Leave <b>Scopes</b> empty, then save.</>,
+        <>On the next screen, set <b>Apps &amp; Services</b> to <b>All Apps &amp; Services</b> and the role to <b>Superuser</b>. Leave <b>Scopes</b> empty, then save.</>,
       ]} />
-      <div className="hint">Strata Cloud Manager shows the ID and secret before the role is saved. Save the role too, or the check fails.</div>
+      <div className="hint">Strata Cloud Manager shows the ID and secret before the role is saved. Save the role too, or the check fails. A View Only account works too: it becomes the user portal's, and setup changes nothing in your tenant until you add a Superuser under Key admin.</div>
       <Field label="Client ID">
         <Input mono value={f.clientId} onChange={onClientId} placeholder="name@1234567890.iam.panserviceaccount.com" />
       </Field>
@@ -262,10 +262,13 @@ const ScmStep = ({ setup, reload, go, doc }) => {
       </Field>
       {result?.ok && (
         <Alert tone="success">
-          <div>Signed in. {plural(result.workspaces.length, 'workspace')} found.</div>
+          <div>Signed in{result.account === 'superuser' ? ' as a Superuser' : ''}. {plural(result.workspaces.length, 'workspace')} found.</div>
+          {result.portalAccount && <div className="alert-sub">{result.portalAccount.made ? `The console made ${result.portalAccount.name}, a View Only account, for the user portal.` : `The user portal keeps its account, ${result.portalAccount.name}.`}</div>}
+          {result.account === 'view-only' && <div className="alert-sub">This View Only account is the user portal's. To let setup change your tenant, add a Superuser under Key admin.</div>}
           {result.workspaces.length > 0 && <div className="tags">{result.workspaces.map(w => <Tag key={w.id}>{w.name}</Tag>)}</div>}
         </Alert>
       )}
+      {!result && v.portalAccount && <div className="hint">The user portal uses {v.portalAccount.name}, a View Only account the console made.</div>}
       <Failed result={result} />
     </StepFrame>
   );

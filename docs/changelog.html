@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-15-0">
+<div class="when"><a href="#v1-15-0">1.15.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>One account to start with: a Superuser.</p>
+<ul><li><strong>The console makes the user portal's account.</strong> Give setup's first step a Superuser service account. The console keeps it on this computer as the key admin, and makes the user portal a service account of its own, <code>ai-user-portal-</code> and six letters or digits, with View Only Administrator on the tenant and no other role. It waits until the new account signs in, usually a few seconds.</li><li><strong>The portal never holds the Superuser.</strong> The deploy files carry the account the console made. Checking the step again keeps it while it signs in, and makes a new one if someone removed it.</li><li>A View Only account still works as before: it becomes the user portal's, and setup changes nothing in your tenant until you add a Superuser under Key admin. Each account the console makes goes to <code>audit.log</code>.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-14-0">
 <div class="when"><a href="#v1-14-0">1.14.0</a><span>10 December 2026</span></div>
 <div class="notes">
