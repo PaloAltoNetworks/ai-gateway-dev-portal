@@ -172,8 +172,8 @@ test('when AI Gateway answers a write but does not keep it, the console says so'
   mock.state.ignoreKeyWrites = false;
   assert.equal(r.status, 400);
   assert.match(r.body.error, /did not keep the signing keys/);
-  assert.deepEqual(auditLines().at(-1), { ...auditLines().at(-1), audit: 'jwt.update', outcome: 'error' });
-  assert.deepEqual(cfg().jwt.kids, ['stub-2', 'stub-3', 'stub-4'], 'every key it may have copied stays on record');
+  assert.deepEqual(auditLines().at(-1), { ...auditLines().at(-1), audit: 'jwt.update', outcome: 'error', restored: true });
+  assert.deepEqual(cfg().jwt.kids, ['stub-2', 'stub-3'], 'what each organisation held is put back, and so is the record');
   assert.equal((await post('/api/keys/jwt', { enabled: true })).status, 200);
   assert.deepEqual(heldKids(), ['manual-1', 'stub-2', 'stub-3', 'stub-4']);
 });
@@ -308,4 +308,23 @@ test('turning JWT off removes only the keys the console copied, and clears the k
   assert.equal((await post('/api/keys/jwt', { enabled: true })).status, 200);
   assert.equal((await post('/api/keys/jwt', { enabled: false })).status, 200);
   assert.equal(mock.state.auth.jwks, null, 'cleared, as it was');
+});
+
+test('the same key someone else added stays theirs: it is not recorded, and turning JWT off leaves it', async () => {
+  assert.equal((await post('/api/keys/jwt', { enabled: true })).status, 200);
+  const copies = mock.state.auth.jwks.keys.map(k => ({ ...k }));
+  assert.equal((await post('/api/keys/jwt', { enabled: false })).status, 200);
+  mock.state.auth.jwks = { keys: copies };   // added by hand in Strata Cloud Manager
+  assert.equal((await post('/api/keys/jwt', { enabled: true })).status, 200);
+  assert.deepEqual(cfg().jwt.kids, [], 'none of them is the console\'s');
+  assert.equal((await post('/api/keys/jwt', { enabled: false })).status, 200);
+  assert.deepEqual(mock.state.auth.jwks.keys.map(k => k.kid), copies.map(k => k.kid));
+  mock.state.auth.jwks = null;
+});
+
+test('JWT changes run one at a time: on and off sent together end off, with nothing left behind', async () => {
+  const [on, off] = await Promise.all([post('/api/keys/jwt', { enabled: true }), post('/api/keys/jwt', { enabled: false })]);
+  assert.deepEqual([on.status, off.status], [200, 200]);
+  assert.deepEqual([cfg().jwt.enabled, cfg().jwt.kids], [false, []]);
+  assert.equal(mock.state.auth.jwks, null);
 });

@@ -2,6 +2,7 @@
 // at the page's marker, and the shared code no longer leans on the old UI libraries.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,10 +63,17 @@ test('both servers inline app.css at the marker, and no marker is left in a serv
     assert.ok(read(file).includes('/* @app-css */'), `${name} has no /* @app-css */ marker`);
     assert.ok(!html.includes('/* @app-css */'), `${name}: the /* @app-css */ marker is still in the page`);
     assert.ok(html.includes('--accent:       #3451E0') && html.includes('.btn-primary'), `${name}: app.css is not inlined`);
-    // React and ReactDOM are the only scripts from the CDN, each pinned with Subresource Integrity.
-    const cdn = html.match(/<script src="https:[^"]+"[^>]*>/g) || [];
-    assert.equal(cdn.length, 2, `${name}: ${cdn.join('\n')}`);
-    assert.ok(cdn.every(t => /cdn\.jsdelivr\.net\/npm\/react(-dom)?@18\.3\.1\//.test(t) && /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), cdn.join('\n'));
+    // No script from another site. React and ReactDOM come from the app itself, pinned with Subresource
+    // Integrity, and the hash matches the file it serves.
+    assert.deepEqual(html.match(/<script src="https?:[^"]+"[^>]*>/g) || [], [], `${name} loads a script from another site`);
+    const own = [...html.matchAll(/<script src="(\/vendor\/[^"]+)" integrity="(sha384-[A-Za-z0-9+/]{64})"><\/script>/g)];
+    assert.deepEqual(own.map(m => m[1]), ['/vendor/react@18.3.1.js', '/vendor/react-dom@18.3.1.js'], name);
+    for (const [, src, sri] of own) {
+      const r = await fetch(base + src);
+      assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+      const body = Buffer.from(await r.arrayBuffer());
+      assert.equal(`sha384-${crypto.createHash('sha384').update(body).digest('base64')}`, sri, `${src} does not match its integrity hash`);
+    }
     assert.ok(!OLD_LIBS.test(html), `${name} still names an old UI library`);
   }
   fs.rmSync(dir, { recursive: true, force: true });

@@ -18,7 +18,7 @@ async function listen(server) {
 
 // Build a session cookie the way server.js signs it, so tests can forge, expire or tamper with one.
 function forgeSid(payload, secret = SECRET) {
-  const p = Buffer.from(JSON.stringify({ typ: 'sid', ...payload })).toString('base64url');
+  const p = Buffer.from(JSON.stringify({ typ: 'sid', iss: 'dev', ...payload })).toString('base64url');   // dev sign-in portals
   return `sid=${p}.${crypto.createHmac('sha256', secret).update(p).digest('base64url')}`;
 }
 
@@ -121,7 +121,7 @@ test('a CSP with a fresh nonce on every response, matching every inline script',
     const nonce = csp.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
     assert.ok(nonce, csp);
     seen.add(nonce);
-    for (const d of ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`, "connect-src 'self'", "frame-ancestors 'none'",
+    for (const d of ["default-src 'self'", `script-src 'self' 'nonce-${nonce}';`, "connect-src 'self'", "frame-ancestors 'none'",
       'font-src https://fonts.gstatic.com data:', "img-src 'self' data:"]) assert.ok(csp.includes(d), d);
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
     const html = await r.text();
@@ -442,7 +442,8 @@ test('startup needs all three OIDC settings unless DEV_LOGIN_EMAIL is set', () =
 const cookieFor = async (publicUrl, path = '/auth/login') => {
   const env = { ...mock.env, GATEWAY_URL: 'https://gw.example.com/v1', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'sarah.chen@example.com', ...(publicUrl && { PUBLIC_URL: publicUrl }) };
   const base = await listen(createApp(env));
-  return (await fetch(base + path, { redirect: 'manual' })).headers.get('set-cookie');
+  const post = path === '/auth/logout';
+  return (await fetch(base + path, { redirect: 'manual', ...(post && { method: 'POST', headers: { origin: new URL(publicUrl || 'http://localhost:3000').origin } }) })).headers.get('set-cookie');
 };
 
 test('cookies are Secure only when PUBLIC_URL is https', async () => {
@@ -495,6 +496,9 @@ test('forged, tampered, expired and malformed sessions get 401', async () => {
   assert.equal(await me(forgeSid({ name: 'Sarah', exp })), 401);   // no email
   assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp, typ: 'oidc' })), 401);
   assert.equal(await me(`sid=${p}.${'é'.repeat(s.length)}`), 401);
+  // A sign-in from another provider (the demo one, before the portal moved back) has ended.
+  assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp, iss: 'http://127.0.0.1:8180/realms/ai-user-portal-demo' })), 401);
+  assert.equal(await me(forgeSid({ email: 'sarah.chen@example.com', exp, iss: undefined })), 401, 'a cookie from before names no provider');
 });
 
 test('the sign-in state cookie cannot be used as a session', async () => {

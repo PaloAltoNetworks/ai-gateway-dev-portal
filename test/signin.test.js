@@ -122,7 +122,7 @@ test('two tabs can sign in at once; each callback clears only its own cookie; at
   assert.deepEqual(gone, ['oidc_state0xxxxxx']);
 });
 
-test('sign out is a same-origin POST; GET still works for pages loaded before', async () => {
+test('sign out is a same-origin POST; a GET, which any site can send, signs no one out', async () => {
   const { at } = await portal({ PUBLIC_URL: 'http://localhost' });
   const post = origin => fetch(`${at}/auth/logout`, { method: 'POST', headers: { origin }, redirect: 'manual' });
   assert.equal((await post('https://evil.example.com')).status, 403);
@@ -130,7 +130,7 @@ test('sign out is a same-origin POST; GET still works for pages loaded before', 
   assert.deepEqual([r.status, r.headers.get('location')], [303, '/?auth=signed_out']);
   assert.match(r.headers.get('set-cookie'), /^sid=; .*Max-Age=0/);
   const g = await fetch(`${at}/auth/logout`, { redirect: 'manual' });
-  assert.deepEqual([g.status, g.headers.get('location')], [302, '/?auth=signed_out']);
+  assert.deepEqual([g.status, g.headers.get('location'), g.headers.get('set-cookie')], [302, '/', null]);
 });
 
 test('a 401 says why: no session, an invalid one, or one that expired', async () => {
@@ -140,6 +140,30 @@ test('a 401 says why: no session, an invalid one, or one that expired', async ()
   assert.equal((await why('sid=garbage')).reason, 'invalid');
   assert.equal((await why(`sid=${signed('sid', { email: 'ana@example.com', exp: Date.now() - 1 })}`)).reason, 'expired');
   assert.equal((await why(`sid=${signed('oidc', { email: 'ana@example.com', exp: Date.now() + 60_000 })}`)).reason, 'invalid');
+});
+
+test('a sign-in nobody uses ends after SESSION_IDLE_MINUTES; one in use is renewed, at most once a minute', async () => {
+  const { at } = await portal({ SESSION_IDLE_MINUTES: '30' });
+  const me = cookie => fetch(`${at}/api/me`, { headers: { cookie } });
+  const sid = seen => `sid=${signed('sid', { email: 'ana@example.com', iss: issuer, seen, exp: Date.now() + 3_600_000 })}`;
+  const idle = await me(sid(Date.now() - 31 * 60_000));
+  assert.deepEqual([idle.status, (await idle.json()).reason], [401, 'expired']);
+  const used = await me(sid(Date.now() - 5 * 60_000));
+  assert.equal(used.status, 200);
+  const renewed = used.headers.get('set-cookie');
+  assert.match(renewed, /^sid=[^;]+; .*Max-Age=(3[45]\d\d|3600)/, 'the renewed cookie keeps the sign-in\'s own end');
+  const v = JSON.parse(Buffer.from(renewed.slice(4).split('.')[0], 'base64url'));
+  assert.ok(Date.now() - v.seen < 5_000);
+  assert.equal((await me(sid(Date.now() - 10_000))).headers.get('set-cookie'), null, 'not renewed twice a minute');
+  assert.equal((await me(`sid=${signed('sid', { email: 'ana@example.com', iss: issuer, exp: Date.now() + 60_000 })}`)).status, 200, 'a cookie from before has no seen yet');
+  const never = await portal({ SESSION_IDLE_MINUTES: '0' });
+  assert.equal((await fetch(`${never.at}/api/me`, { headers: { cookie: sid(Date.now() - 86_400_000) } })).status, 200);
+});
+
+test('session lengths are checked at startup', async () => {
+  for (const [k, v] of [['SESSION_HOURS', '169'], ['SESSION_HOURS', '-1'], ['SESSION_HOURS', 'soon'], ['SESSION_IDLE_MINUTES', '1441'], ['SESSION_IDLE_MINUTES', '2.5'], ['SESSION_IDLE_MINUTES', 'x']]) {
+    await assert.rejects(portal({ [k]: v }), new RegExp(k), `${k}=${v}`);
+  }
 });
 
 test('/healthz phase: warming until warm-up settles, misconfigured when the service account is refused', async () => {

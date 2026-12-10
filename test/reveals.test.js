@@ -223,7 +223,7 @@ test('a production portal with no store shows no key, and says so in /healthz', 
   const base = await listen(app);
   assert.equal((await (await fetch(`${base}/healthz`)).json()).reveals, null);
   // A session signed the way the portal signs one, for Diane, who holds a key in ws-data.
-  const p = Buffer.from(JSON.stringify({ email: 'diane.kowalski@example.com', exp: Date.now() + 3_600_000, typ: 'sid' })).toString('base64url');
+  const p = Buffer.from(JSON.stringify({ email: 'diane.kowalski@example.com', iss: 'http://127.0.0.1:9', exp: Date.now() + 3_600_000, typ: 'sid' })).toString('base64url');
   const cookie = `sid=${p}.${crypto.createHmac('sha256', SECRET).update(p).digest('base64url')}`;
   const r = await fetch(`${base}/api/w/ws-data/keys/k9e0/reveal`, { method: 'POST', headers: { cookie, origin: 'https://portal.example.com' } });
   assert.deepEqual([r.status, (await r.json()).code], [409, 'REVEALS_OFF']);

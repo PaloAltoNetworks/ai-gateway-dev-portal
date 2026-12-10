@@ -13,7 +13,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createApp, compilePage, newNonce, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
+import { createApp, compilePage, newNonce, serveVendor, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
 import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
@@ -22,7 +22,7 @@ import { plan, suggestMappings } from './plan.js';
 import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
-  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic,
+  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
   text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
@@ -31,7 +31,7 @@ import appCss from './public/app.css' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 import consoleJsx from './public/console.jsx' with { type: 'text' };
 
-export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
+export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-user-portal/';
 const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
 const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,8 +39,8 @@ const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charse
 // The pages hold no data (they fetch it with the session token), but they run with the console's
 // authority, so scripts come only from this origin, the pinned CDN files (with SRI in the pages) and the
 // page's own inline script (this response's nonce), and fetch can reach only this origin.
-const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
-  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
+const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}'`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
 // Only the newest printed link works, and only once.
 // The browser opener's command line is visible to other users on this computer, so it never carries the launch
@@ -109,8 +109,17 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
-  // Session tokens handed out for used codes, kept as digests. They last until the console stops.
-  const sessions = new Set();
+  // Session tokens handed out for used codes, kept as digests with when each began and was last used. They end
+  // like the user portal's sign-ins (cfg.sessions): after its hours, or its idle minutes without a request.
+  const sessions = new Map();
+  const sessionLive = d => {
+    const s = sessions.get(d), now = Date.now();
+    if (!s) return false;
+    const { hours = SESSION_DEFAULTS.hours, idleMinutes = SESSION_DEFAULTS.idleMinutes } = cfg.sessions || {};
+    if (now - s.at > hours * 3_600_000 || (idleMinutes > 0 && now - s.seen > idleMinutes * 60_000)) { sessions.delete(d); return false; }
+    s.seen = now;
+    return true;
+  };
   let cfg = loadConfig(configPath);
   // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
   // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
@@ -635,7 +644,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       defaults: { metadata: { aiup: '1', ...(who.email && { _user: who.email }) } }, ...(expiresAt && { expires_at: expiresAt }) };
     const made = await g.userKeys.create(w.id, body);
     try {
-      await g.userKeys.update(w.id, made.id, { description: sealForDescription(made.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId }) });
+      await g.userKeys.update(w.id, made.id, { description: sealForDescription(made.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId, keyId: made.id }) });
     } catch (err) {
       // A key nobody can ever see is no use; take it back rather than leave it.
       await g.userKeys.remove(w.id, made.id).catch(() => {});
@@ -746,7 +755,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       const g = keyAdmin();
       const r = await g.userKeys.rotate(w.id, k.id);
       try {
-        await g.userKeys.update(w.id, k.id, { description: sealForDescription(r.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId: k.user_id }) });
+        await g.userKeys.update(w.id, k.id, { description: sealForDescription(r.key, cfg.portal.deliveryKey, { workspaceId: w.id, userId: k.user_id, keyId: k.id }) });
       } catch (err) {
         audit('key.rotate', { outcome: 'partial', ws: w.id, key_id: k.id, user_id: k.user_id, reason: 'not_delivered' });
         const until = r.key_transition_expires_at ? new Date(r.key_transition_expires_at).toISOString().slice(11, 16) + ' UTC' : 'in 30 minutes';
@@ -796,9 +805,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { jwksUri: at.href, keys };
   }
   // The organisations of the workspaces the key admin can reach: on a tenant, one.
-  async function orgIds(g, who = 'The key admin account', role = 'Superuser') {
+  // strict: every workspace must say, or none is used. Changing the organisations' signing keys must reach all
+  // of them, or turning JWT off would miss the one it could not read.
+  async function orgIds(g, who = 'The key admin account', role = 'Superuser', { strict = false } = {}) {
     const ws = await listWorkspaces(g, role);
     const details = await Promise.all(ws.map(w => within(g.wsDetail(w.id), 20).catch(() => null)));
+    if (strict && details.some(d => !d)) fail(`${who} could not read every workspace's organisation. Try again in a few minutes.`);
     const ids = [...new Set(details.map(d => d?.organisation_id).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)))];
     if (!ids.length) fail(`${who} cannot read which organisation its workspaces belong to.`);
     return ids;
@@ -870,43 +882,63 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true, lead: jwtLead(cfg) };
   }
   // Turn on, or Update: copy the provider's keys now, replacing the ones copied before.
-  async function jwtOn(b) {
+  // One JWT change at a time: Turn on, Update and Turn off each read the keys, then write them.
+  let jwtQueue = Promise.resolve();
+  const oneJwtChange = fn => { const run = jwtQueue.catch(() => {}).then(fn); jwtQueue = run; return run; };
+  const jwtOn = b => oneJwtChange(() => jwtOnNow(b));
+  const jwtOff = () => oneJwtChange(() => jwtOffNow());
+  async function jwtOnNow(b) {
     const g = keyAdmin();
     const issuer = httpsUrl(b.issuer ?? (cfg.jwt.issuer || cfg.sso.issuer), 'Issuer', 'https://login.example.com');
     const scope = text(b.scope ?? cfg.jwt.scope, 'Scope', { required: false, max: 200 }) || JWT_SCOPE;
     if (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(scope) || /["\\]/.test(scope)) fail('Scope is one or more names split by spaces, without quotes.');
     const event = cfg.jwt.enabled ? 'jwt.update' : 'jwt.on';
     const { jwksUri, keys } = await providerKeys(issuer);
-    const orgs = await orgIds(g);
+    const orgs = await orgIds(g, undefined, undefined, { strict: true });
     const before = cfg.jwt.kids, kids = keys.map(k => k.kid);
+    // Every organisation is read before any is written, so a clash stops the change before it starts.
+    let held;
+    try { held = await Promise.all(orgs.map(async o => [o, (await g.orgKeys.get(o)).keys])); } catch (err) {
+      audit(event, { outcome: 'error', orgs, issuer, reason: err.detail || err.message });
+      fail(jwtError(err, 'read the organisation\'s signing keys'));
+    }
+    // A key someone else added with the same ID but another value: refuse, rather than replace it.
+    const clash = keys.find(k => held.some(([, h]) => h.some(x => x.kid === k.kid && x.n !== k.n && !before.includes(x.kid))));
+    if (clash) fail(`AI Gateway already holds another key with the ID ${clash.kid}. Remove it in Strata Cloud Manager, then try again.`);
+    // The same key someone else added already: it stays theirs, so turning JWT off leaves it.
+    const theirs = new Set(keys.filter(k => held.some(([, h]) => h.some(x => x.kid === k.kid && !before.includes(x.kid)))).map(k => k.kid));
+    const ours = kids.filter(kid => !theirs.has(kid));
     // Recorded before anything is written, so keys copied by a run that fails half way are still removed later.
-    save({ ...draft(), jwt: { ...cfg.jwt, kids: [...new Set([...before, ...kids])] } });
+    save({ ...draft(), jwt: { ...cfg.jwt, kids: [...new Set([...before, ...ours])] } });
+    const written = [];
     try {
-      for (const o of orgs) {
-        const held = (await g.orgKeys.get(o)).keys;
-        // A key someone else added with the same ID but another value: refuse, rather than replace it.
-        const clash = keys.find(k => held.some(h => h.kid === k.kid && h.n !== k.n && !before.includes(h.kid)));
-        if (clash) fail(`AI Gateway already holds another key with the ID ${clash.kid}. Remove it in Strata Cloud Manager, then try again.`);
-        const others = held.filter(h => !before.includes(h.kid) && !kids.includes(h.kid));
-        await g.orgKeys.set(o, [...others, ...keys]);
+      for (const [o, h] of held) {
+        const others = h.filter(x => !before.includes(x.kid) && !kids.includes(x.kid));
+        const mine = h.filter(x => theirs.has(x.kid));   // kept as they are
+        written.push([o, h]);
+        await g.orgKeys.set(o, [...others, ...mine, ...keys.filter(k => !theirs.has(k.kid))]);
         const back = (await g.orgKeys.get(o)).keys;
         if (!kids.every(kid => back.some(k => k.kid === kid))) fail('AI Gateway did not keep the signing keys. Try again. If it happens again, add them in Strata Cloud Manager.');
       }
     } catch (err) {
-      audit(event, { outcome: 'error', orgs, issuer, reason: err.detail || err.message });
+      // Put back what each organisation held, so a change that stops half way leaves nothing behind.
+      let restored = true;
+      for (const [o, h] of written.reverse()) { try { await g.orgKeys.set(o, h); } catch { restored = false; } }
+      if (restored) save({ ...draft(), jwt: { ...cfg.jwt, kids: before } });
+      audit(event, { outcome: 'error', orgs, issuer, restored, reason: err.detail || err.message });
       fail(jwtError(err, 'change the organisation\'s signing keys'));
     }
-    save({ ...draft(), jwt: { ...cfg.jwt, enabled: true, issuer, scope, jwksUri, kids, at: now() } });
-    audit(event, { outcome: 'ok', orgs, issuer, kids });
+    save({ ...draft(), jwt: { ...cfg.jwt, enabled: true, issuer, scope, jwksUri, kids: ours, at: now() } });
+    audit(event, { outcome: 'ok', orgs, issuer, kids: ours });
     return { ok: true, keys: kids.length, forPeople: jwtForPeople(cfg) };
   }
   // Turn off: remove the keys the console copied. Tokens AI Gateway already checked work until they expire.
-  async function jwtOff() {
+  async function jwtOffNow() {
     const g = keyAdmin(), kids = cfg.jwt.kids;
     let orgs = [];
     try {
       if (kids.length) {
-        orgs = await orgIds(g);
+        orgs = await orgIds(g, undefined, undefined, { strict: true });
         for (const o of orgs) {
           const held = (await g.orgKeys.get(o)).keys;
           const keep = held.filter(k => !kids.includes(k.kid));
@@ -1182,6 +1214,17 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     DECISIONS_API_KEY: cfg.decisions?.apiKey || '',
   });
 
+  // How long sign-ins last, in the user portal and in this console: hours at most, and idle minutes (0: never).
+  function setupSessions(b) {
+    const hours = Number(b.hours), idleMinutes = Number(b.idleMinutes);
+    if (!Number.isInteger(hours) || hours < 1 || hours > SESSION_DEFAULTS.maxHours) fail(`A sign-in lasts from 1 to ${SESSION_DEFAULTS.maxHours} hours.`);
+    if (!Number.isInteger(idleMinutes) || idleMinutes < 0 || idleMinutes > SESSION_DEFAULTS.maxIdleMinutes) fail(`Idle minutes go from 0 (never) to ${SESSION_DEFAULTS.maxIdleMinutes}.`);
+    const next = draft();
+    next.sessions = { hours, idleMinutes };
+    save(next);
+    return { ok: true, sessions: next.sessions };
+  }
+
   function setupDecisions(b) {
     const enabled = b.enabled !== false;
     const next = draft();
@@ -1262,6 +1305,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
       serviceKeys: cfg.serviceKeys,
       decisions: { enabled: !!cfg.decisions?.enabled, model: cfg.decisions?.model || '', hasApiKey: !!cfg.decisions?.apiKey },
+      sessions: { hours: cfg.sessions?.hours ?? SESSION_DEFAULTS.hours, idleMinutes: cfg.sessions?.idleMinutes ?? SESSION_DEFAULTS.idleMinutes },
     },
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
   });
@@ -1463,7 +1507,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         } },
       ...roster.workspaces.map(w => ({ id: `workspace:${w}`, doing: 'create the workspace', title: `Create the ${w} workspace`,
         run: async () => {
-          const r = await ensureWorkspace(g, w, 'Made by AI User Portal for a demo.');
+          // Only a workspace this setup made, or another console's demo made (its scope starts aiup_): a production
+          // workspace that happens to have the name must not get the demo's people.
+          const made = new Set((cfg.onboard.created?.workspaces || []).map(x => x.id));
+          const r = await ensureWorkspace(g, w, 'Made by AI User Portal for a demo.', { reuse: x => made.has(x.id) || String(x.scope_name || '').startsWith('aiup_') });
           ids.ws[w] = r.id;
           if (r.created) { record('workspaces', { id: r.id, name: r.name, scope: r.scope, demo: true }); audit('onboard.workspace', { outcome: 'ok', id: r.id, name: r.name, scope: r.scope }); }
           return { detail: r.created ? 'Created.' : 'A workspace with this name exists, so setup uses it.' };
@@ -1710,7 +1757,11 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       let app;
       // A throwaway session secret: the preview's cookie is not Secure and reaches every localhost port, so it
       // must not be a session the deployed portal (which uses the saved secret) would accept.
-      try { app = createApp({ ...envObject(cfg), SESSION_SECRET: crypto.randomBytes(48).toString('base64url'), PUBLIC_URL: url, PORT: String(p), NODE_ENV: 'development' }); } catch (err) {
+      // No delivery key: the preview keeps its own show-once log in memory, so it must not open the values sealed
+      // for the deployed portal, or a value shown there could be shown again here (or the other way round). Its
+      // sign-in lasts an hour, since another user on this computer could catch a cookie sent to localhost.
+      const { KEY_DELIVERY_KEY, ...env } = envObject(cfg);
+      try { app = createApp({ ...env, SESSION_SECRET: crypto.randomBytes(48).toString('base64url'), SESSION_HOURS: '1', PUBLIC_URL: url, PORT: String(p), NODE_ENV: 'development' }, { preview: true }); } catch (err) {
         fail(`The user portal could not start with the saved setup: ${String(err.message).replace(/\.$/, '')}.`);
       }
       const listening = await new Promise(resolve => { app.once('error', () => resolve(false)); app.listen(p, '127.0.0.1', () => resolve(true)); });
@@ -1762,9 +1813,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // drops it from the address bar and trades it at /api/session.
     if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
     if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
+    if (req.method === 'GET' && serveVendor(req, res, p)) return;
     if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#3451E0">Go to the admin console</a></p>'));
 
-    const authed = sessions.has(digest(bearer(req) ?? '').toString('base64'));
+    const authed = sessionLive(digest(bearer(req) ?? '').toString('base64'));
     if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });
 
     let body = {};
@@ -1784,7 +1836,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       if (!sameToken(body.code, launchCode)) return json(res, 401, { ok: false, error: LINK_USED, code: 'LINK_USED' });
       if (!reuseLaunchCode) launchCode = null;
       const session = newSecret();
-      sessions.add(digest(session).toString('base64'));
+      sessions.set(digest(session).toString('base64'), { at: Date.now(), seen: Date.now() });
       return json(res, 200, { ok: true, session });
     }
 
@@ -1843,6 +1895,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
       'GET /api/readiness': () => readinessInfo(url.searchParams),
       'POST /api/settings/decisions': () => setupDecisions(body),
+      'POST /api/settings/sessions': () => setupSessions(body),
       'POST /api/assistant/route': () => consoleAssistantRoute(body),
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });

@@ -5,7 +5,6 @@
 <meta name="color-scheme" content="light dark">
 <title>Admin console</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FFFFFF'/%3E%3Cpath d='M9 26.5V15a7 7 0 0 1 14 0v11.5' fill='none' stroke='%233451E0' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.9' fill='%233451E0'/%3E%3Cpath d='M11.6 26.5a4.4 4.4 0 0 1 8.8 0Z' fill='%233451E0'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <style>/* @app-css */</style>
@@ -121,12 +120,12 @@
   </div>
 </div></div>
 
-<!-- Only React is loaded from the CDN, pinned with Subresource Integrity: these pages run with the console's
-     authority. To change a version, update the hash too (sha384 of the npm package file). They sit after
-     #root so the loading screen paints while they download. -->
+<!-- React and ReactDOM, served by this app from public/vendor (no CDN), and pinned with Subresource Integrity.
+     To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
+     npm package file). They sit after #root so the loading screen paints while they load. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="/vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="/vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
 
 <!-- The admin console after setup: Deploy and Settings. admin.js inlines public/shared.jsx and
      public/console.jsx at the markers below and compiles the JSX once at startup. -->
@@ -462,6 +461,38 @@ const DecisionsSettingsSection = ({ setupInfo }) => {
   );
 };
 
+/* ── Sign-in length: the user portal and this console ───────────────────── */
+const SessionsSection = ({ setupInfo }) => {
+  const saved = setupInfo.data?.values?.sessions || { hours: 8, idleMinutes: 60 };
+  const [hours, setHours] = useState(String(saved.hours));
+  const [idle, setIdle] = useState(String(saved.idleMinutes));
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => { setHours(String(saved.hours)); setIdle(String(saved.idleMinutes)); }, [saved.hours, saved.idleMinutes]);
+  const save = async () => {
+    setBusy(true); setNotice(null);
+    const r = await post('/api/settings/sessions', { hours: Number(hours), idleMinutes: Number(idle) });
+    setBusy(false);
+    if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
+    setNotice({ tone: 'success', text: 'Saved. Redeploy the user portal to apply it there.' });
+    setupInfo.reload();
+  };
+  return (
+    <Section title="Sign-in" description="How long people stay signed in to the user portal, and you to this console.">
+      <div className="decisions-form">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <Field label="Signed in for at most" help="Hours, up to 168 (a week).">
+          <Input value={hours} type="number" onChange={setHours} aria-label="Hours" />
+        </Field>
+        <Field label="Signed out after idle" help="Minutes without use. 0 keeps people signed in until the hours run out.">
+          <Input value={idle} type="number" onChange={setIdle} aria-label="Idle minutes" />
+        </Field>
+        <div className="decisions-row"><Button variant="primary" loading={busy} onClick={save}>Save</Button></div>
+      </div>
+    </Section>
+  );
+};
+
 /* ── Settings ───────────────────────────────────────────────────────────── */
 const SettingsPage = ({ me, setupInfo }) => (
   <>
@@ -471,6 +502,7 @@ const SettingsPage = ({ me, setupInfo }) => (
         {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
         <SetupSummary setup={s} edit={step => ({ href: `/setup#${step}` })} />
         <ReadinessSection />
+        <SessionsSection setupInfo={setupInfo} />
         <DecisionsSettingsSection setupInfo={setupInfo} />
         <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
         <Terminal label="To start the console again">{me.startCommand}</Terminal>

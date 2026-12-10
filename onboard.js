@@ -36,8 +36,10 @@ export function scopeNameFor(name, taken) {
 
 // The workspace with this name (ignoring case), or a new one. A workspace needs a scope of its own, made first.
 // Strata Cloud Manager cannot delete a workspace, so a later run reuses it by name.
-export async function ensureWorkspace(g, name, description = 'Made by AI User Portal setup.') {
+// reuse: whether a workspace found by name may be used; one it refuses stops setup, to be renamed.
+export async function ensureWorkspace(g, name, description = 'Made by AI User Portal setup.', { reuse = () => true } = {}) {
   const hit = (await g.freshWorkspaces()).find(w => norm(w.name) === norm(name));
+  if (hit && !reuse(hit)) refuse(`A workspace named ${hit.name} exists, and setup did not make it. Give the demo's workspace another name.`);
   if (hit) return { id: hit.id, name: hit.name, created: false };
   const scope = scopeNameFor(name, new Set((await g.onboard.scopes()).map(s => s.name)));
   await g.onboard.createScope(scope, `AI User Portal: the ${name} workspace`);
@@ -57,7 +59,8 @@ export async function mapGroup(g, { groupId, workspaceId }, { groups, mappings }
   if (have?.workspace?.id === workspaceId) return { changed: false, id: have.id, group: group.name };
   if (have) refuse(`The ${group.name} group is already mapped to ${have.workspace?.name || 'another workspace'}. A group maps to one workspace.`);
   const m = await g.onboard.addMapping(groupId, workspaceId);
-  return { changed: true, id: m?.id, group: group.name };
+  if (!m?.id) refuse(`AI Gateway did not say which mapping it made for the ${group.name} group. Scan again.`);
+  return { changed: true, id: m.id, group: group.name };
 }
 
 // Start a full sync and wait until AI Gateway has run one. Done when the last run is a new full sync that
