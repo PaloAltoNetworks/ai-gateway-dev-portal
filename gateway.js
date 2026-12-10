@@ -77,17 +77,28 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
 ]);
 
 // Setup's own changes to the tenant, made with the console's Superuser (the key admin account) and only from setup:
-// AI Gateway directory sync (connect, group → workspace mappings, a full sync), workspaces and the scopes they
-// need. Every route was tried live (API-FINDINGS.md). The user portal never gets this list.
+// AI Gateway directory sync (connect, group → workspace mappings, a full sync; disconnect only for a demo tenant
+// the console connected), workspaces and the scopes they need, and the people and groups of the console's own
+// Cloud Identity Engine directory. Every route was tried live (API-FINDINGS.md). The user portal never gets this list.
 const MAPPING = new RegExp(`^/directory-sync/group-workspace-mappings/${SEG}$`);
+const CIE_DIR = '/directory-sync/v1/cie-directory';
 export const ONBOARD_ROUTES = Object.freeze([...KEY_ADMIN_ROUTES,
   route('PUT', 'admin', /^\/directory-sync$/, [], { body: true }),
+  route('DELETE', 'admin', /^\/directory-sync$/, []),
   route('POST', 'admin', /^\/directory-sync\/group-workspace-mappings$/, [], { body: true }),
   route('DELETE', 'admin', MAPPING, []),
   route('POST', 'admin', /^\/directory-sync\/force-sync$/, [], { body: true }),
   route('GET', 'iam', /^\/scopes$/, []),
   route('POST', 'iam', /^\/scopes$/, [], { body: true }),
   route('POST', 'workspace', /^\/workspaces$/, [], { body: true }),
+  route('POST', 'cie', new RegExp(`^${CIE_DIR}$`), [], { body: true }),
+  route('GET', 'cie', new RegExp(`^${CIE_DIR}/users$`), ['directoryId', 'startIndex', 'count']),
+  route('POST', 'cie', new RegExp(`^${CIE_DIR}/users$`), [], { body: true }),
+  route('DELETE', 'cie', new RegExp(`^${CIE_DIR}/users$`), [], { body: true }),
+  route('POST', 'cie', new RegExp(`^${CIE_DIR}/groups$`), [], { body: true }),
+  route('GET', 'cie', new RegExp(`^${CIE_DIR}/groupId$`), ['directoryId', 'groupName']),
+  route('PATCH', 'cie', new RegExp(`^${CIE_DIR}/groups/${SEG}$`), [], { body: true }),
+  route('DELETE', 'cie', new RegExp(`^${CIE_DIR}/groups/${SEG}$`), [], { body: true }),
 ]);
 
 /* ── Service keys handed to people ── */
@@ -563,6 +574,32 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     scopes: async () => (await mgmt('GET', '/scopes', { plane: 'iam' })).items || [],
     createScope: (name, description) => mgmt('POST', '/scopes', { plane: 'iam', body: { name, description } }),
     createWorkspace: (name, description, scopeName) => mgmt('POST', '/workspaces', { plane: 'workspace', body: { name, description, scope_name: scopeName } }),
+    // Every mapping and synced person goes with it. Only for a demo tenant the console connected.
+    disconnect: () => mgmt('DELETE', '/directory-sync', { plane: 'admin' }),
+    // The console's own Cloud Identity Engine directory (a CIE Directory): its people and groups, as SCIM records.
+    cie: {
+      createDirectory: name => mgmt('POST', CIE_DIR, { plane: 'cie', body: { name } }),
+      // Each person: id, email, names and groups. The list also answers with a password field, which stays here.
+      async users(directoryId) {
+        const rows = [];
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const r = await mgmt('GET', `${CIE_DIR}/users`, { plane: 'cie', query: { directoryId, startIndex: rows.length + 1, count: 100 } });
+          const got = Array.isArray(r.Resources) ? r.Resources : [];
+          rows.push(...got.map(u => ({ id: u.id, email: String(u.emails?.find(e => e.primary)?.value || u.emails?.[0]?.value || u.userName || '').toLowerCase(),
+            firstName: u.name?.givenName || '', lastName: u.name?.familyName || '', groups: (u.groups || []).map(x => ({ id: x.value, name: x.display })) })));
+          if (!got.length || rows.length >= (Number(r.totalResults) || 0)) break;
+        }
+        return rows;
+      },
+      addUsers: (directoryId, users) => mgmt('POST', `${CIE_DIR}/users`, { plane: 'cie', body: { directoryId, users } }),
+      deleteUsers: (directoryId, ids) => mgmt('DELETE', `${CIE_DIR}/users`, { plane: 'cie', body: { directoryId, users: ids } }),
+      createGroup: (directoryId, displayName) => mgmt('POST', `${CIE_DIR}/groups`, { plane: 'cie', body: { directoryId, displayName } }),
+      findGroup: async (directoryId, name) => ((await mgmt('GET', `${CIE_DIR}/groupId`, { plane: 'cie', query: { directoryId, groupName: name } })).Resources || [])
+        .find(x => x.displayName === name) || null,
+      members: (directoryId, groupId, op, ids) => mgmt('PATCH', `${CIE_DIR}/groups/${groupId}`, { plane: 'cie',
+        body: { directoryId, operations: [{ op, path: 'members', value: ids.map(value => ({ value })) }] } }),
+      deleteGroup: (directoryId, groupId) => mgmt('DELETE', `${CIE_DIR}/groups/${groupId}`, { plane: 'cie', body: { directoryId } }),
+    },
   };
 
   // scope 'mine': ws.gatewayUserId's user keys.  // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come

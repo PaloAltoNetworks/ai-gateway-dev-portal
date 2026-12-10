@@ -161,10 +161,10 @@
   <tr><td>People are synced into mapped workspaces</td><td><strong>Ready</strong>: connect sign-in. When your organisation trusts tokens from your provider, the user portal can lead with tokens.</td></tr>
   <tr><td>A directory has people, but AI Gateway does not sync it, or no group is mapped</td><td><strong>Finish directory sync</strong>: connect the directory, map each group to the workspace with its name, run a full sync.</td></tr>
   <tr><td>No directory has people</td><td><strong>Build a demo tenant</strong>: demo people and groups in a directory the console makes, workspaces for the groups, sync, and Keycloak to sign them in.</td></tr>
-  <tr><td>The Cloud Identity Engine is not active</td><td><strong>Activate the Cloud Identity Engine</strong> in Strata Cloud Manager, then build a demo tenant.</td></tr>
+  <tr><td>The Cloud Identity Engine is not active</td><td><strong>Activate the Cloud Identity Engine</strong> in Strata Cloud Manager. The console scans again every 15 seconds and offers a demo tenant once it is active.</td></tr>
 </table></div>
-<p>Steps marked <strong>In Strata Cloud Manager</strong> need a person there. A new directory needs its first full sync started in Cloud Identity Engine once, as there is no API for it. Steps marked <strong>Whole organisation</strong> change settings that every workspace shares. Strata Cloud Manager cannot delete a directory or a workspace, so a demo leaves both behind and the next demo reuses them.</p>
-<p>The console never shows the registry credentials or the SCIM token that come back with the organisation's auth settings. For a demo tenant it only shows the steps for now: make them in Strata Cloud Manager, then click <strong>Scan again</strong>.</p>
+<p>Steps marked <strong>In Strata Cloud Manager</strong> need a person there. Changes to a directory reach AI Gateway only after a full sync in Cloud Identity Engine, and there is no API to start one. Steps marked <strong>Whole organisation</strong> change settings that every workspace shares. Strata Cloud Manager cannot delete a directory or a workspace, so a demo leaves both behind and the next demo reuses them.</p>
+<p>The console never shows the registry credentials or the SCIM token that come back with the organisation's auth settings.</p>
 <h3>Finish directory sync</h3>
 <p>The console makes these changes itself, with the <a href="#key-admin">key admin</a> account, a Superuser. Add that account first.</p>
 <ol>
@@ -181,6 +181,17 @@
   <tr><td>"The key admin account may not ..."</td><td>Give it the Superuser role on All Apps &amp; Services.</td></tr>
   <tr><td>"AI Gateway says the sync failed: ..."</td><td>Check the directory in Cloud Identity Engine, then click <strong>Run a full sync</strong>.</td></tr>
 </table></div>
+<h3>Build a demo tenant</h3>
+<p>When the Cloud Identity Engine has no directory with people, the console builds a demo tenant with the key admin account. It starts from a list you can edit: two workspaces with a few people each. Each workspace becomes a group in the console's own directory, <code>ai-user-portal-demo</code>, and a workspace in Strata Cloud Manager. Type the directory's name to confirm, since the demo connects directory sync for the whole organisation, then click <strong>Build the demo tenant</strong>.</p>
+<ol>
+  <li>The console makes the directory, or reuses it, and writes the people and groups to it.</li>
+  <li><strong>One step needs you.</strong> In Strata Cloud Manager, open Cloud Identity Engine, then Directories, and choose <strong>Full Sync</strong> from Actions for <code>ai-user-portal-demo</code>. AI Gateway reads a directory only after a full sync, and there is no API to start one. The console checks every 10 seconds and carries on when the sync is done. After 30 minutes it stops; build again once the sync has finished.</li>
+  <li>It creates a workspace for each group, reusing one with the same name, connects AI Gateway to the directory, maps each group to its workspace, and runs a full sync until the people are members.</li>
+  <li>It starts the demo sign-in provider: Keycloak in Docker on this computer, with the same people and <code>outsider@example.com</code>, who is in no workspace. Their passwords are on <a href="#demo">Demo</a>.</li>
+  <li>If the user portal has no sign-in provider yet, it signs people in with Keycloak. If JWT is off, AI Gateway gets Keycloak's signing keys, so each demo person can call it with a token.</li>
+</ol>
+<p>Change the list and build again: the console adds and removes people and groups to match, then asks for another full sync. It never builds a demo on a tenant whose AI Gateway syncs from another directory. There, use <a href="#demo">Demo</a> to sign in people who are already synced.</p>
+<p><strong>Remove the demo tenant</strong> takes down Keycloak with its sign-in and JWT keys, turns directory sync off if the console turned it on, and empties the directory. The directory and the workspaces stay, since Strata Cloud Manager cannot delete them, and the next demo reuses them.</p>
 
 <h2 id="gateway">Gateway</h2>
 <p>Enter the gateway URL your applications send model requests to, for example <code>https://gateway.example.com/v1</code>. The portal shows it in its code samples and never calls it. It must start with <code>https://</code>, except for localhost.</p>
@@ -399,7 +410,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
 <h2 id="demo">Demo</h2>
-<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB.</p>
+<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
 <ol>
   <li>Open <strong>Demo</strong> and click <strong>Start</strong>. Keycloak listens on <code>127.0.0.1</code> only, on a port from 8180 to 8199.</li>
   <li>Under <strong>People</strong>, add members of your workspaces. Each gets a password to sign in with. <code>outsider@example.com</code> is in no workspace, to show what happens to someone who is not a member.</li>

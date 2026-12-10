@@ -55,7 +55,9 @@ export const emptyConfig = () => ({
   demo: { port: null, adminPassword: '', clientSecret: '', people: [], ssoBefore: null, at: null },
   // What setup changed in the tenant (onboard.js), by ID, so later steps and Remove touch only those: the
   // directory it connected AI Gateway to, and the workspaces and mappings it made.
-  onboard: { connected: null, at: null, created: { workspaces: [], mappings: [] } },
+  // demo: the demo tenant's list of people (roster), the console's directory, the groups it made there, when it
+  // last wrote to it (a full sync after that brings the changes in), and when the demo was built.
+  onboard: { connected: null, at: null, created: { workspaces: [], mappings: [] }, demo: { roster: null, directoryId: null, groups: [], wroteAt: 0, at: null } },
   endpoints: {},
   steps: {},
   setupDone: false,

@@ -119,18 +119,25 @@ test('syncAndWait: a failed sync says why; a slow one gives up without failing',
 });
 
 /* ── Routes ── */
-test('only the onboarding client may change directory sync, mappings, scopes or workspaces', () => {
+test('only the onboarding client may change directory sync, mappings, scopes, workspaces or the console\'s directory', () => {
   const writes = rs => rs.filter(r => r.method !== 'GET').map(r => `${r.method} ${r.plane} ${r.path.source}`);
   assert.deepEqual(writes(ONBOARD_ROUTES).filter(w => !writes(KEY_ADMIN_ROUTES).includes(w)), [
     'PUT admin ^\\/directory-sync$',
+    'DELETE admin ^\\/directory-sync$',
     'POST admin ^\\/directory-sync\\/group-workspace-mappings$',
     'DELETE admin ^\\/directory-sync\\/group-workspace-mappings\\/[A-Za-z0-9_-]{1,128}$',
     'POST admin ^\\/directory-sync\\/force-sync$',
     'POST iam ^\\/scopes$',
     'POST workspace ^\\/workspaces$',
+    'POST cie ^\\/directory-sync\\/v1\\/cie-directory$',
+    'POST cie ^\\/directory-sync\\/v1\\/cie-directory\\/users$',
+    'DELETE cie ^\\/directory-sync\\/v1\\/cie-directory\\/users$',
+    'POST cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups$',
+    'PATCH cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups\\/[A-Za-z0-9_-]{1,128}$',
+    'DELETE cie ^\\/directory-sync\\/v1\\/cie-directory\\/groups\\/[A-Za-z0-9_-]{1,128}$',
   ]);
   for (const rs of [PORTAL_ROUTES, CONSOLE_ROUTES, KEY_ADMIN_ROUTES]) {
-    assert.ok(!rs.some(r => /directory-sync|scopes|^\^\\\/workspaces\$$/.test(r.path.source) && r.method !== 'GET'), 'another client can change the tenant');
+    assert.ok(!rs.some(r => (r.plane === 'cie' || /directory-sync|scopes|^\^\\\/workspaces\$$/.test(r.path.source)) && r.method !== 'GET'), 'another client can change the tenant');
   }
 });
 

@@ -151,11 +151,11 @@ test('plan B, connected: map each unmapped group to the workspace with its name,
   assert.match(steps[0].detail, /data-platform → Data Platform, Finance → Finance \(new\)\. The console creates 1 workspace\./);
 });
 
-test('plan C: a demo tenant, with the one manual first full sync; reuses an earlier demo directory', () => {
+test('plan C: a demo tenant, with the one manual full sync; reuses an earlier demo directory', () => {
   const fresh = plan({ ...profile(), track: 'C' }).steps.map(s => s.id);
   assert.deepEqual(fresh, ['people', 'directory', 'first-sync', 'workspaces', 'connect', 'map', 'full-sync', 'keycloak', 'jwt']);
   const again = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } }), track: 'C' }).steps;
-  assert.ok(!again.some(s => s.id === 'first-sync'), 'the directory had its first sync already');
+  assert.match(again.find(s => s.id === 'first-sync').detail, /^Only if the list of people changed/, 'the directory had a full sync already');
   assert.equal(again[1].title, `Use the ${DEMO_DIRECTORY} directory`);
   const manual = plan({ ...profile(), track: 'C' }).steps.find(s => s.id === 'first-sync');
   assert.equal(manual.kind, 'manual');
