@@ -157,7 +157,9 @@ export async function syncPeople(kc, people) {
   const want = new Set(people.map(p => p.email));
   for (const u of all) if (!want.has(String(u.email || u.username).toLowerCase())) must(await kc('DELETE', `${R}/users/${u.id}`), `remove ${u.username}`, [204, 404]);
   for (const p of people) {
-    const [firstName, lastName] = namesOf(p.email);
+    // A name from the demo tenant's list, when there is one; otherwise names made from the email.
+    const given = String(p.name || '').trim().split(/\s+/).filter(Boolean);
+    const [firstName, lastName] = given.length ? [given[0], given.slice(1).join(' ') || 'Demo'] : namesOf(p.email);
     const rep = { username: p.email, email: p.email, emailVerified: true, enabled: true, firstName, lastName, requiredActions: [] };
     const h = all.find(u => String(u.email || '').toLowerCase() === p.email);
     let id = h?.id;

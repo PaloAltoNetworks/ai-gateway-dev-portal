@@ -66,13 +66,15 @@ export function plan(p, { track = p.track } = {}) {
     demoDir ? { id: 'directory', kind: 'write', title: `Use the ${demoDir.name} directory`, detail: 'The console made it for an earlier demo. Its people and groups are replaced with the new list.' }
       : { id: 'directory', kind: 'write', title: `Create the ${DEMO_DIRECTORY} directory in the Cloud Identity Engine`, detail: 'A directory the console keeps the demo people and groups in. Strata Cloud Manager cannot delete a directory, so later demos reuse it.' },
   );
-  if (!demoDir?.ready) steps.push({ id: 'first-sync', kind: 'manual', title: 'Run the directory\'s first full sync', detail: 'Once per tenant: in Cloud Identity Engine, open the directory and choose Full Sync. There is no API for it. The console checks until it is done.' });
+  // Changes to the directory reach AI Gateway only through a full sync in Cloud Identity Engine, which has no API.
+  steps.push({ id: 'first-sync', kind: 'manual', title: 'Run a full sync of the directory',
+    detail: `${demoDir?.ready ? 'Only if the list of people changed. ' : ''}After the console writes the people and groups: in Cloud Identity Engine, choose Full Sync for the directory. There is no API for it. The console checks until it is done.` });
   steps.push(
     { id: 'workspaces', kind: 'write', title: 'Create a workspace for each group', detail: 'Workspaces with the same name are reused. Strata Cloud Manager cannot delete a workspace, so they stay after the demo.' },
     { id: 'connect', kind: 'write', tenant: true, title: 'Connect AI Gateway to the demo directory', detail: 'Matching people by email address. Only when AI Gateway syncs from no other directory.' },
     { id: 'map', kind: 'write', tenant: true, title: 'Map each group to its workspace' },
     fullSync,
-    { id: 'keycloak', kind: 'write', title: 'Start the demo sign-in provider', detail: 'Keycloak in Docker on this computer, with the same people and groups. The user portal signs people in with it.' },
+    { id: 'keycloak', kind: 'write', title: 'Start the demo sign-in provider', detail: 'Keycloak in Docker on this computer, with the same people. The user portal signs them in with it.' },
     { id: 'jwt', kind: 'write', tenant: true, title: 'Let AI Gateway accept its tokens', detail: 'The console copies Keycloak\'s public signing keys to AI Gateway.' },
   );
   return { track, steps };

@@ -82,6 +82,12 @@
   .tenant-act { margin-top: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
   .tenant-ws { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .tenant-ws > * { flex: 1 1 160px; min-width: 0; }
+  .demo-ws { display: flex; flex-direction: column; gap: var(--space-2); max-width: 420px; }
+  .demo-ws-row { display: flex; gap: var(--space-2); align-items: center; }
+  .demo-ws-row .input { flex: 1; }
+  .demo-check { width: 1%; white-space: nowrap; }
+  .demo-people td:first-child .input { min-width: 150px; }
+  .demo-people td:nth-child(2) .input { min-width: 230px; }
   .tcard .input { min-width: 0; }
 
   @media (max-width: 959px) {
@@ -293,12 +299,13 @@ const Directories = ({ list, connected }) => !list.length ? <span className="uns
 // Track B: connect AI Gateway to a directory, then map groups to workspaces and run a full sync. The console
 // makes these changes with the key admin account (onboard.js); a run's progress comes from /api/setup/job.
 const ATTRS = [{ value: 'Mail', label: 'Email address' }, { value: 'User Principal Name', label: 'User principal name' }];
-const JOB_STATES = { done: 'done', running: 'current', waiting: 'current' };
-const JOB_TAGS = { waiting: ['warning', 'Still running'], failed: ['danger', 'Failed'] };
+const JOB_STATES = { done: 'done', running: 'current', waiting: 'current', action: 'current', skipped: 'locked' };
+const JOB_TAGS = { action: ['warning', 'Needs you'], waiting: ['warning', 'Not finished'], skipped: ['neutral', 'Skipped'], failed: ['danger', 'Failed'] };
+const JOB_TITLES = { map: 'Groups and workspaces', sync: 'Full sync', demo: 'Demo tenant', 'demo-remove': 'Removing the demo tenant' };
 const MAX_ROWS = 50;
 
 const JobProgress = ({ job }) => (
-  <Card title={job.kind === 'sync' ? 'Full sync' : 'Groups and workspaces'}>
+  <Card title={JOB_TITLES[job.kind] || 'Changes'}>
     <Steps size="sm" titleAs="h3" items={job.steps.map(st => ({
       key: st.id, state: JOB_STATES[st.state],
       title: <>{st.title}{st.state === 'running' && <> <Spinner /></>}{JOB_TAGS[st.state] && <> <Tag tone={JOB_TAGS[st.state][0]}>{JOB_TAGS[st.state][1]}</Tag></>}</>,
@@ -306,6 +313,12 @@ const JobProgress = ({ job }) => (
     }))} />
     {job.error && <Alert tone="danger">{job.error}</Alert>}
   </Card>
+);
+
+const NeedKeyAdmin = ({ go }) => (
+  <Alert tone="warning" action={<Button size="sm" onClick={() => go('keyadmin')}>Go to Key admin</Button>}>
+    Setup makes these changes with the key admin account, a Superuser. Add it, then come back here.
+  </Alert>
 );
 
 const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
@@ -325,11 +338,7 @@ const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
     if (r.ok) then(r);
   };
 
-  if (!setup.values.keyAdmin?.hasSecret) return (
-    <Alert tone="warning" action={<Button size="sm" onClick={() => go('keyadmin')}>Go to Key admin</Button>}>
-      Setup makes these changes with the key admin account, a Superuser. Add it, then come back here.
-    </Alert>
-  );
+  if (!setup.values.keyAdmin?.hasSecret) return <NeedKeyAdmin go={go} />;
 
   if (!p.sync.connected) {
     if (!usable.length) return null;
@@ -392,6 +401,107 @@ const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
   );
 };
 
+// Track C (and D once the Cloud Identity Engine is active): the demo tenant's people and workspaces, edited here,
+// then built in one run. A person's workspaces are kept by the workspace's row, so renaming one keeps its people.
+const DOCKER_NOTES = {
+  missing: 'Docker is not on this computer. Setup builds the tenant, then stops at the demo sign-in provider, which runs in Docker. Install Docker Desktop, then build again.',
+  stopped: 'Docker is not running. Start it before you build, or setup stops at the demo sign-in provider.',
+};
+const DemoBuild = ({ p, setup, go, busy, onJob }) => {
+  const d = p.demoTenant;
+  const [ws, setWs] = useState(() => d.roster.workspaces.map((name, id) => ({ id, name })));
+  const [rows, setRows] = useState(() => d.roster.people.map((x, rid) => ({ rid, name: x.name, email: x.email, ws: x.workspaces.map(w => d.roster.workspaces.indexOf(w)) })));
+  const next = useRef(1000);
+  const [confirm, setConfirm] = useState('');
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState(null);
+  if (!setup.values.keyAdmin?.hasSecret) return <NeedKeyAdmin go={go} />;
+
+  const changed = f => (...a) => { f(...a); setResult(null); };
+  const editRow = changed((rid, k, v) => setRows(rs => rs.map(r => (r.rid === rid ? { ...r, [k]: v } : r))));
+  const toggle = changed((rid, id, on) => setRows(rs => rs.map(r => (r.rid === rid ? { ...r, ws: on ? [...r.ws, id] : r.ws.filter(x => x !== id) } : r))));
+  const needConfirm = p.sync.connected !== d.directory;
+  const build = async () => {
+    setSending(true);
+    const r = await post('/api/setup/demo', { confirm, roster: {
+      workspaces: ws.map(w => w.name),
+      people: rows.map(r => ({ name: r.name, email: r.email, workspaces: ws.filter(w => r.ws.includes(w.id)).map(w => w.name) })),
+    } });
+    setSending(false);
+    setResult(r);
+    if (r.ok) onJob(r.job);
+  };
+  const columns = [
+    { key: 'name', title: 'Name', render: r => <Input value={r.name} onChange={v => editRow(r.rid, 'name', v)} aria-label="Name" placeholder="Name" /> },
+    { key: 'email', title: 'Email', render: r => <Input type="email" value={r.email} onChange={v => editRow(r.rid, 'email', v)} aria-label={`Email for ${r.name || 'the new person'}`}
+        placeholder="name@example.com" invalid={r.email && !EMAIL_RE.test(r.email.trim()) ? 'warning' : undefined} /> },
+    ...ws.map(w => ({ key: `ws-${w.id}`, title: w.name || 'Workspace', className: 'demo-check', render: r => (
+      <Checkbox checked={r.ws.includes(w.id)} onChange={on => toggle(r.rid, w.id, on)} aria-label={`${r.name || 'This person'} in ${w.name || 'this workspace'}`} />
+    ) })),
+    { key: 'actions', title: 'Actions', render: r => <IconButton label="Remove person" icon="trash" size="sm" tip="top-end" onClick={changed(() => setRows(rs => rs.filter(x => x.rid !== r.rid)))} /> },
+  ];
+  return (
+    <div className="tenant-act">
+      {DOCKER_NOTES[d.docker] && <Alert tone="warning">{DOCKER_NOTES[d.docker]}</Alert>}
+      <Field label="Workspaces" help="Each becomes a group in the directory and a workspace in Strata Cloud Manager. A workspace with the same name is reused.">
+        <div className="demo-ws">
+          {ws.map(w => (
+            <div key={w.id} className="demo-ws-row">
+              <Input value={w.name} onChange={changed(v => setWs(xs => xs.map(x => (x.id === w.id ? { ...x, name: v } : x))))} aria-label="Workspace name" />
+              {ws.length > 1 && <IconButton label={`Remove ${w.name || 'workspace'}`} icon="trash" size="sm" tip="top-end"
+                onClick={changed(() => { setWs(xs => xs.filter(x => x.id !== w.id)); setRows(rs => rs.map(r => ({ ...r, ws: r.ws.filter(x => x !== w.id) }))); })} />}
+            </div>
+          ))}
+          {ws.length < 5 && <div><Button size="sm" icon="plus" onClick={changed(() => setWs(xs => [...xs, { id: next.current++, name: '' }]))}>Add a workspace</Button></div>}
+        </div>
+      </Field>
+      <div className="demo-people"><Table label="Demo people" columns={columns} rows={rows} rowKey="rid" empty="Add at least one person." /></div>
+      <div className="people-foot">
+        {rows.length < 25 && <Button icon="plus" onClick={changed(() => setRows(rs => [...rs, { rid: next.current++, name: '', email: '', ws: ws.slice(0, 1).map(w => w.id) }]))}>Add a person</Button>}
+        <span className="hint">{d.outsider} is in the demo sign-in provider too, in no workspace, to show what AI Gateway tells someone outside your workspaces.</span>
+      </div>
+      <div className="hint">One step needs you: a full sync of the directory in Cloud Identity Engine, which has no API. Setup tells you when, and carries on after it.</div>
+      {needConfirm && (
+        <Field label={<>Type <code>{d.directory}</code> to confirm</>} help="The demo connects directory sync for the whole organisation.">
+          <Input id="demo-confirm" value={confirm} width={360} onChange={changed(setConfirm)} />
+        </Field>
+      )}
+      <Failed result={result} />
+      <div><Button id="demo-build" variant="primary" disabled={busy || (needConfirm && confirm !== d.directory) || !rows.length} loading={sending} onClick={build}>Build the demo tenant</Button></div>
+    </div>
+  );
+};
+
+// A demo tenant the console built: take it down again.
+const DemoRemove = ({ p, busy, onJob }) => {
+  const d = p.demoTenant;
+  const [confirm, setConfirm] = useState('');
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState(null);
+  const needConfirm = d.connectedByConsole && p.sync.connected === d.directory;
+  const remove = async () => {
+    setSending(true);
+    const r = await post('/api/setup/demo/remove', { confirm });
+    setSending(false);
+    setResult(r);
+    if (r.ok) onJob(r.job);
+  };
+  return (
+    <Card title="Demo tenant">
+      <p className="tenant-why">Remove takes down the demo sign-in provider{needConfirm ? ', turns directory sync off' : ''} and empties the {d.directory} directory. The directory and the workspaces stay: Strata Cloud Manager cannot delete them, and the next demo reuses them.</p>
+      <div className="tenant-act">
+        {needConfirm && (
+          <Field label={<>Type <code>{d.directory}</code> to confirm</>} help="Directory sync is shared by the whole organisation.">
+            <Input value={confirm} width={360} onChange={v => { setConfirm(v); setResult(null); }} />
+          </Field>
+        )}
+        <Failed result={result} />
+        <div><Button variant="danger" disabled={busy || (needConfirm && confirm !== d.directory)} loading={sending} onClick={remove}>Remove the demo tenant</Button></div>
+      </div>
+    </Card>
+  );
+};
+
 const TenantStep = ({ setup, go, doc }) => {
   const [state, setState] = useState({});
   const [job, setJob] = useState(null);
@@ -402,6 +512,12 @@ const TenantStep = ({ setup, go, doc }) => {
   useEffect(() => { if (setup.steps.scm) run(); }, [run, setup.steps.scm]);
   // A run started earlier (this page was left and opened again) shows its progress.
   useEffect(() => { if (setup.steps.scm) api('/api/setup/job').then(r => setJob(r.job), () => {}); }, [setup.steps.scm]);
+  // Waiting for the Cloud Identity Engine to be activated: scan again every 15 seconds.
+  useEffect(() => {
+    if (state.data?.track !== 'D' || state.busy) return;
+    const t = setTimeout(run, 15_000);
+    return () => clearTimeout(t);
+  }, [state, run]);
   useEffect(() => {
     if (!job?.running) return;
     const t = setTimeout(() => api('/api/setup/job').then(r => { setJob(r.job); if (!r.job?.running) run(); }, () => setJob(j => ({ ...j }))), 1500);
@@ -453,10 +569,12 @@ const TenantStep = ({ setup, go, doc }) => {
                 text: s.detail,
               }))} />
               {p.track === 'B' && <FinishSync key={`${p.at}`} p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} onConnected={run} />}
-              {(p.track === 'C' || p.track === 'D') && <div className="hint tenant-later">The console cannot make these changes yet. Make them in Strata Cloud Manager, then scan again.</div>}
+              {p.track === 'C' && <DemoBuild p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} />}
+              {p.track === 'D' && <div className="hint tenant-later">Activate it for this tenant in Strata Cloud Manager. The console scans again every 15 seconds and carries on when it is active.</div>}
             </Card>
           ) : <Alert tone="warning">{p.why.join(' ')}</Alert>}
           {job && <JobProgress job={job} />}
+          {p.demoTenant.built && !job?.running && <DemoRemove key={`${p.at}`} p={p} busy={!!job?.running} onJob={setJob} />}
         </>
       )}
     </StepFrame>

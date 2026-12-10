@@ -174,15 +174,17 @@ Host `https://api.sase.paloaltonetworks.com`, base `/cie/directory-sync/v1`. Hap
 | `GET /domains` | | `{success, result: [{directoryId, domain, provider, status: {description, resource, warning[]}, sync_state, count, …}]}`. View Only reads it. |
 | `POST /cie-directory` | `{name}` | 200 `{directoryId, tenantId, group: {displayName: "Everyone", id}}`. The new directory appears in `/domains` at once. |
 | `POST /cie-directory/users` | `{directoryId, users: [{firstName, email, password, lastName?}]}` | 200 SCIM BulkResponse: a POST per user and a PATCH adding them to "Everyone". `groups` on a user is ignored. |
-| `GET /cie-directory/users` | `?directoryId=` | SCIM ListResponse (25 a page). Users carry `groups[]` with `display`; the localdirectory extension has `forcePasswordChangeOnNextLogin: true`. |
+| `GET /cie-directory/users` | `?directoryId=&startIndex=&count=` | SCIM ListResponse (25 a page unless `count`; `startIndex` from 1; `page`, `pageSize`, `offset` and `limit` are ignored). Users carry `groups[]` with `value` and `display`, and a `password` field: the console's client drops it. The localdirectory extension has `forcePasswordChangeOnNextLogin: true`. |
 | `DELETE /cie-directory/users` | `{directoryId, users: [<id>]}` | |
 | `POST /cie-directory/groups` | `{directoryId, displayName}` | 201 SCIM Group. **`displayName` must match `/^[a-zA-Z0-9]+$/`**. `members` is ignored. |
 | `GET /cie-directory/groupId` | `?directoryId=&groupName=` | SCIM ListResponse of matching groups (`id`, `displayName`); `groupName` is required. |
-| `PATCH /cie-directory/groups/{id}` | `{directoryId, operations: [{op: "add", path: "members", value: [{value: <userId>}]}]}` | 204. Group membership is set only this way. An unknown group: 404 (a foreign-key error). |
+| `PATCH /cie-directory/groups/{id}` | `{directoryId, operations: [{op: "add" or "remove", path: "members", value: [{value: <userId>}]}]}` | 204. Group membership is set only this way. An unknown group: 404 (a foreign-key error). |
 | `DELETE /cie-directory/groups/{id}` | `{directoryId}` | 204, also for an unknown ID |
 
 - **There is no API to delete a directory** (`DELETE /cie-directory` and `/cie-directory/{id}`: AUTHZ_DENIED) **or to start its first full sync.** A new directory stays at `status.description: "waiting_initial_sync"` with the warning "The initial full sync not completed" (action: "invoke full sync from the Actions dropdown", attention: customer, severity: blocker), and AI Gateway lists it with 0 users and 0 groups. Every sync-like route under `/cie/directory-sync/v1` tried is AUTHZ_DENIED, and no IAM permission lists one. Someone has to click **Full Sync** once in Cloud Identity Engine.
-- A directory that has had its full sync shows `status.description: "cache_applied"` with per-resource timestamps.
+- A directory that has had its full sync shows `status.description: "cache_applied"` with per-resource timestamps (`status.resource.{user,group}.ts`, in seconds).
+- **Changes to a CIE Directory reach its cache only with a full sync.** A person added over SCIM to a mapped, `cache_applied` directory was not in its cache (user count and timestamps unchanged) after 50 minutes, through several of AI Gateway's own syncs. So the console writes the demo people and groups first, asks for one Full Sync, and waits for a cache timestamp newer than its last write.
+- The console's live run (`dev/e2e-demo-tenant.js`, part 1): made `ai-user-portal-demo`, wrote 4 people and 2 groups with their members, and a second write changed nothing.
 
 ## IAM: the portal's View Only account (verified 2026-12-10)
 

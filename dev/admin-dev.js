@@ -23,7 +23,9 @@ if (tenant === 'b' || tenant === 'b0') {
   mock.state.cie.directories[0].groups.find(g => g.id === 'grp-quant').members = ['diana.prince@example.com'];
 }
 if (tenant === 'b0') mock.state.sync.domain = null;
-if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories = []; }
+if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories = []; for (const w of mock.state.workspaces) w.people = []; }
+// The full sync of a CIE Directory that someone clicks in Cloud Identity Engine, 8 seconds after each change.
+mock.state.cieAutoSyncMs = Number(process.env.CIE_SYNC_MS ?? 8000);
 if (tenant === 'd') mock.state.cie = null;
 const idp = await startStubIdp({ port: 4021 });
 const kc = process.env.DEMO === 'docker' ? null : await startFakeKeycloak({ port: 4022 });

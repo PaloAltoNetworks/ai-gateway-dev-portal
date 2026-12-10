@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0 · 10 December 2026
+
+On a tenant with no directory, setup builds a demo tenant.
+
+- **People to try it with.** Your tenant fills in two workspaces with a few people each. Rename the workspaces, add or remove people, and choose who is in which.
+- **Built in one run.** The console writes the people and groups to its own Cloud Identity Engine directory, creates the workspaces, connects AI Gateway to the directory, maps each group to its workspace and syncs until the people are members. Then it starts the demo sign-in provider with the same people, signs the user portal in with it when you have no provider yet, and lets AI Gateway accept its tokens.
+- **One click from you.** Cloud Identity Engine has no API for a directory's full sync. Setup says where to click Full Sync, waits, and carries on by itself.
+- **Change it or take it down.** Build again after editing the list, and the directory follows. Remove the demo tenant takes down the sign-in provider, turns off the directory sync it turned on and empties its directory. Workspaces stay, as Strata Cloud Manager cannot delete them, and the next demo reuses them.
+- Setup never builds a demo where AI Gateway syncs from another directory, and asks you to type the directory's name before it connects one. Every change goes to `audit.log`.
+
 ## 1.12.0 · 10 December 2026
 
 Setup finishes directory sync for you.

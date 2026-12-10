@@ -19,7 +19,7 @@ import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADM
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import { scanTenant } from './scan.js';
 import { plan, suggestMappings } from './plan.js';
-import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait } from './onboard.js';
+import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
   text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, isLocalHost,
@@ -77,6 +77,7 @@ const timed = (url, opts, seconds) => fetch(url, { ...opts, signal: AbortSignal.
 // The gateway client has no timeout of its own (the user portal relies on the platform's); setup should not hang.
 const within = (promise, seconds) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), seconds * 1000).unref?.())]);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 const digest = s => crypto.createHash('sha256').update(String(s)).digest();
 // Compare digests, so neither the length nor the content of the code leaks through timing.
@@ -86,7 +87,7 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {} } = {}) {
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {} } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -988,7 +989,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId }), 30); } catch (err) {
       fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager took too long to answer the scan. Try again.');
     }
-    return { ok: true, ...profile, plan: plan(profile), suggestions: profile.sync.connected ? suggestMappings(profile) : [], at: now() };
+    const demoTenant = { roster: cfg.onboard.demo?.roster || DEFAULT_ROSTER, built: !!(cfg.onboard.demo?.at || cfg.onboard.demo?.groups?.length), directory: DEMO_DIRECTORY, outsider: demoIdp.OUTSIDER,
+      connectedByConsole: cfg.onboard.connected === DEMO_DIRECTORY,
+      docker: ['C', 'D'].includes(profile.track) ? (await demoContainer().catch(() => ({ docker: 'missing' }))).docker : null };
+    return { ok: true, ...profile, plan: plan(profile), suggestions: profile.sync.connected ? suggestMappings(profile) : [], demoTenant, at: now() };
   }
 
   /* ── Setup's changes to the tenant (onboard.js), made with the key admin account ── */
@@ -1009,7 +1013,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // What setup made, by ID, so a later step (or Remove) touches only those.
   const record = (kind, item) => save({ ...draft(), onboard: { ...cfg.onboard, created: { ...cfg.onboard.created, [kind]: [...(cfg.onboard.created?.[kind] || []), { ...item, at: now() }] } } });
 
-  // One run at a time. Each step: todo | running | done | waiting (not finished in time, carries on by itself) | failed.
+  // One run at a time. Each step: todo | running | action (waiting on the admin) | done | skipped | waiting (not
+  // finished in time: it carries on by itself, or the run stops there when the step says stop) | failed.
   let job = null;
   const jobView = () => job && { kind: job.kind, running: job.running, error: job.error, at: job.at, done: job.done || null,
     steps: job.steps.map(({ id, title, state, detail }) => ({ id, title, state, detail })) };
@@ -1020,9 +1025,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       for (const st of j.steps) {
         st.state = 'running';
         try {
-          const out = await st.run(line => { st.detail = line; });
-          st.state = out?.waiting ? 'waiting' : 'done';
+          const out = await st.run(line => { st.detail = line; }, need => { st.state = 'action'; st.detail = need; });
+          st.state = out?.waiting || out?.stop ? 'waiting' : out?.skipped ? 'skipped' : 'done';
           if (out?.detail) st.detail = out.detail;
+          if (out?.stop) break;
         } catch (err) {
           st.state = 'failed';
           j.error = onboardText(err, st.doing || 'make this change');
@@ -1115,6 +1121,164 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const g = onboarder();
     const ids = [...new Set((await within(g.tenant.mappings(), 20).catch(err => fail(onboardText(err, 'read the mappings')))).map(m => m.workspace?.id).filter(Boolean))];
     return startJob('sync', [syncStep(g, () => ids)]);
+  }
+
+  /* ── A demo tenant (track C): the console's own directory, workspaces, sync, Keycloak and JWT ── */
+  const saveDemo = fields => save({ ...draft(), onboard: { ...cfg.onboard, demo: { ...cfg.onboard.demo, ...fields } } });
+  // A password for each person in the directory. Nobody uses it (Keycloak signs them in) and it is never kept.
+  const directoryPassword = () => `${crypto.randomBytes(18).toString('base64url')}-Aa9!`;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const asFail = fn => { try { return fn(); } catch (err) { if (err instanceof OnboardError) fail(err.message); throw err; } };
+  const readTenant = (g, doing) => within(Promise.all([g.tenant.sync(), g.tenant.cieDirectories()]), 20).catch(err => fail(onboardText(err, doing)));
+
+  async function onboardDemo(b) {
+    const g = onboarder();
+    if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
+    const roster = asFail(() => checkRoster(b.roster, { reserved: [demoIdp.OUTSIDER] }));
+    const [sync, dirs] = await readTenant(g, 'read directory sync');
+    const current = sync.domains?.[0] || null;
+    if (current && current !== DEMO_DIRECTORY) fail(`AI Gateway syncs people from the ${current} directory. Setup never changes that, so it cannot build a demo tenant here. To sign people in with the demo provider, use Demo.`);
+    if (!current && text(b.confirm, 'Confirmation', { required: false, max: 200 }) !== DEMO_DIRECTORY) fail(`Type ${DEMO_DIRECTORY} to confirm. The demo connects directory sync for the whole organisation.`);
+    saveDemo({ roster });
+    const ids = { dir: null, ws: {} };
+    const groupsOf = w => roster.people.filter(p => p.workspaces.includes(w)).length;
+    const steps = [
+      { id: 'directory', doing: 'make the directory', title: dirs.some(d => d.domain === DEMO_DIRECTORY) ? `Use the ${DEMO_DIRECTORY} directory` : `Create the ${DEMO_DIRECTORY} directory`,
+        run: async () => {
+          const d = await ensureDirectory(g);
+          ids.dir = d.id;
+          saveDemo({ directoryId: d.id });
+          if (d.created) audit('onboard.directory', { outcome: 'ok', id: d.id, name: DEMO_DIRECTORY });
+          return { detail: d.created ? 'Created in the Cloud Identity Engine.' : 'It exists, so setup uses it.' };
+        } },
+      { id: 'people', doing: 'write the people and groups', title: `Write ${plural(roster.people.length, 'person', 'people')} and ${plural(roster.workspaces.length, 'group', 'groups')} to it`,
+        run: async line => {
+          const r = await syncRoster(g, ids.dir, roster, { before: cfg.onboard.demo.groups || [], password: directoryPassword, onProgress: line });
+          saveDemo({ groups: Object.keys(r.groups), ...(r.changed && { wroteAt: Date.now() }) });
+          audit('onboard.people', { outcome: 'ok', changed: r.changed, people: roster.people.map(p => p.email), groups: Object.keys(r.groups) });
+          return { detail: r.changed ? 'Written.' : 'The directory already holds this list.' };
+        } },
+      // The one step a person does: a full sync in Cloud Identity Engine, which has no API.
+      { id: 'first-sync', doing: 'read the directory', title: 'Run a full sync of the directory in Cloud Identity Engine',
+        run: async (line, need) => {
+          const { timeoutMs = 30 * 60_000, pollMs = 10_000 } = cacheWait;
+          const until = Date.now() + timeoutMs;
+          for (;;) {
+            const c = await directoryCache(g, ids.dir, cfg.onboard.demo.wroteAt || 0);
+            if (c.ready) return { detail: `Done. Its cache holds ${plural(c.users, 'person', 'people')}.` };
+            if (Date.now() >= until) return { stop: true, detail: 'The full sync has not finished. Build again once it has: setup picks up where it stopped.' };
+            need(`In Strata Cloud Manager, open Cloud Identity Engine, then Directories. For ${DEMO_DIRECTORY}, choose Full Sync from Actions. There is no API for it. Setup carries on when it finishes.`);
+            await sleep(pollMs);
+          }
+        } },
+      ...roster.workspaces.map(w => ({ id: `workspace:${w}`, doing: 'create the workspace', title: `Create the ${w} workspace`,
+        run: async () => {
+          const r = await ensureWorkspace(g, w, 'Made by AI User Portal for a demo.');
+          ids.ws[w] = r.id;
+          if (r.created) { record('workspaces', { id: r.id, name: r.name, scope: r.scope, demo: true }); audit('onboard.workspace', { outcome: 'ok', id: r.id, name: r.name, scope: r.scope }); }
+          return { detail: r.created ? 'Created.' : 'A workspace with this name exists, so setup uses it.' };
+        } })),
+      { id: 'connect', doing: 'connect the directory', title: `Connect AI Gateway to ${DEMO_DIRECTORY}`,
+        run: async () => {
+          const r = await connectDirectory(g, { domain: DEMO_DIRECTORY, attribute: 'Mail' });
+          if (r.changed) { save({ ...draft(), onboard: { ...cfg.onboard, connected: DEMO_DIRECTORY, at: now() } }); audit('onboard.connect', { outcome: 'ok', domain: DEMO_DIRECTORY, attribute: 'Mail' }); }
+          return { detail: r.changed ? 'Connected, matching people by email address.' : 'Connected already.' };
+        } },
+      { id: 'map', doing: 'map the groups', title: 'Map each group to its workspace',
+        run: async () => {
+          const [groups, mappings] = await Promise.all([g.tenant.syncGroups(), g.tenant.mappings()]);
+          for (const w of roster.workspaces) {
+            const grp = groups.find(x => String(x.name).toLowerCase() === groupName(w).toLowerCase());
+            if (!grp) throw new OnboardError(`AI Gateway does not list the ${groupName(w)} group yet. Run a full sync of ${DEMO_DIRECTORY} in Cloud Identity Engine, then build again.`);
+            const r = await mapGroup(g, { groupId: grp.unique_identifier, workspaceId: ids.ws[w] }, { groups, mappings });
+            if (r.changed) { record('mappings', { id: r.id, group: grp.unique_identifier, workspace: ids.ws[w], demo: true }); audit('onboard.map', { outcome: 'ok', id: r.id, group: grp.unique_identifier, workspace: ids.ws[w] }); }
+          }
+          return { detail: `${plural(roster.workspaces.length, 'group', 'groups')} mapped.` };
+        } },
+      { id: 'sync', doing: 'start a full sync', title: 'Run a full sync and wait until the people appear',
+        run: async line => {
+          const r = await syncAndWait(g, Object.values(ids.ws), { ...syncWait, onProgress: p => line(`${p.synced} ${p.synced === 1 ? 'person' : 'people'} synced so far.`) });
+          audit('onboard.sync', { outcome: r.done ? 'ok' : r.failure ? 'error' : 'waiting', synced: r.synced, reason: r.failure || undefined });
+          if (r.failure) throw new OnboardError(`AI Gateway says the sync failed: ${r.failure}`);
+          const short = roster.workspaces.filter(w => (r.members[ids.ws[w]] ?? 0) < groupsOf(w));
+          saveDemo({ at: now() });
+          if (!r.done || short.length) return { waiting: true, detail: `Not everyone is in ${short.length ? short.join(' and ') : 'their workspace'} yet. AI Gateway also syncs every 15 minutes, so they still arrive.` };
+          return { detail: roster.workspaces.map(w => `${w}: ${plural(r.members[ids.ws[w]], 'member', 'members')}`).join(', ') + '.' };
+        } },
+      { id: 'keycloak', doing: 'start the demo sign-in provider', title: 'Start the demo sign-in provider',
+        run: async () => {
+          if (demoJob.phase) throw new OnboardError('The demo provider is starting from Demo. Wait for it, then build again.');
+          const had = new Map(cfg.demo.people.map(p => [p.email, p]));
+          const keep = (email, name) => ({ ...(had.get(email) || { email, password: demoIdp.demoPassword() }), ...(name && { name }) });
+          save({ ...draft(), demo: { ...cfg.demo, people: [...roster.people.map(p => keep(p.email, p.name)), keep(demoIdp.OUTSIDER)] } });
+          demoJob = { phase: 'checking', error: null };
+          try { await demoRun(); audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); }
+          catch (err) { audit('demo.start', { outcome: 'error', reason: err.message }); throw new OnboardError(demoFail(err, 'start')); }
+          finally { demoJob = { phase: null, error: null }; }
+          return { detail: `Keycloak runs on this computer with ${plural(cfg.demo.people.length, 'person', 'people')}. Their passwords are on Demo.` };
+        } },
+      { id: 'sign-in', doing: 'sign people in with it', title: 'Sign people in to the user portal with it',
+        run: async () => {
+          if (demoSignsIn()) return { detail: 'The user portal signs people in with it already.' };
+          if (cfg.steps.sso) return { skipped: true, detail: `The user portal keeps signing people in with ${cfg.sso.issuer}. To sign in as the demo people, choose Use for sign-in on Demo.` };
+          await demoSignIn({ use: true });
+          return { detail: 'The user portal signs people in with it.' };
+        } },
+      { id: 'jwt', doing: 'turn on JWT', title: 'Let AI Gateway accept its tokens',
+        run: async () => {
+          if (demoJwt()) return { detail: 'AI Gateway accepts its tokens already.' };
+          if (cfg.jwt.enabled) return { skipped: true, detail: `JWT is on with ${cfg.jwt.issuer}, and the console leaves it on.` };
+          await jwtOn({ issuer: demoIssuer(), scope: JWT_SCOPE });
+          return { detail: 'AI Gateway accepts tokens from the demo provider.' };
+        } },
+    ];
+    return startJob('demo', steps);
+  }
+
+  // Takes the demo tenant down, deleting only what the console recorded: Keycloak, its sign-in and JWT keys, the
+  // directory sync connection it made, and the people and groups in its directory. Workspaces and the directory
+  // stay: Strata Cloud Manager cannot delete them, and the next demo reuses them.
+  async function onboardDemoRemove(b) {
+    const g = onboarder();
+    if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
+    const d = cfg.onboard.demo;
+    if (!d.at && !d.directoryId) fail('There is no demo tenant to remove.');
+    const [sync] = await readTenant(g, 'read directory sync');
+    const disconnect = sync.domains?.[0] === DEMO_DIRECTORY && cfg.onboard.connected === DEMO_DIRECTORY;
+    if (disconnect && text(b.confirm, 'Confirmation', { required: false, max: 200 }) !== DEMO_DIRECTORY) fail(`Type ${DEMO_DIRECTORY} to confirm. Removing the demo turns directory sync off for the whole organisation.`);
+    const made = (cfg.onboard.created?.workspaces || []).filter(w => w.demo).map(w => w.name);
+    const steps = [
+      { id: 'demo-idp', doing: 'remove the demo sign-in provider', title: 'Remove the demo sign-in provider, its sign-in and its JWT keys',
+        run: async () => {
+          const r = await demoRemove();
+          return r.notes?.length ? { waiting: true, detail: r.notes.join(' ') } : { detail: 'Removed.' };
+        } },
+      disconnect ? { id: 'disconnect', doing: 'turn directory sync off', title: 'Turn directory sync off',
+        run: async () => {
+          await g.onboard.disconnect();
+          save({ ...draft(), onboard: { ...cfg.onboard, connected: null, at: now(), created: { ...cfg.onboard.created, mappings: (cfg.onboard.created?.mappings || []).filter(m => !m.demo) } } });
+          audit('onboard.disconnect', { outcome: 'ok', domain: DEMO_DIRECTORY });
+          return { detail: 'Off. Its mappings and synced people went with it.' };
+        } } : { id: 'unmap', doing: 'remove the mappings', title: 'Remove the demo\'s mappings',
+        run: async () => {
+          const mine = (cfg.onboard.created?.mappings || []).filter(m => m.demo);
+          for (const m of mine) {
+            try { await g.onboard.removeMapping(m.id); } catch (err) { if (err.status !== 404) throw err; }
+            audit('onboard.unmap', { outcome: 'ok', id: m.id });
+          }
+          save({ ...draft(), onboard: { ...cfg.onboard, created: { ...cfg.onboard.created, mappings: (cfg.onboard.created?.mappings || []).filter(m => !m.demo) } } });
+          return { detail: mine.length ? `${plural(mine.length, 'mapping', 'mappings')} removed.` : 'There were none.' };
+        } },
+      { id: 'directory', doing: 'empty the directory', title: `Remove the people and groups from ${DEMO_DIRECTORY}`,
+        run: async () => {
+          if (!d.directoryId) return { detail: 'There was no directory.' };
+          const r = await syncRoster(g, d.directoryId, { workspaces: [], people: [] }, { before: d.groups || [], password: directoryPassword });
+          saveDemo({ at: null, groups: [], wroteAt: Date.now() });
+          audit('onboard.people', { outcome: 'ok', changed: r.changed, people: [], groups: [] });
+          return { detail: `Emptied. The directory stays${made.length ? `, and so ${made.length === 1 ? 'does the' : 'do the'} ${made.join(' and ')} ${made.length === 1 ? 'workspace' : 'workspaces'}` : ''}: Strata Cloud Manager cannot delete them, and the next demo reuses them.` };
+        } },
+    ];
+    return startJob('demo-remove', steps);
   }
 
   /* ── What Deploy and Settings need beyond /api/setup ── */
@@ -1332,6 +1496,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/setup/map': () => onboardMap(body),
       'POST /api/setup/sync': () => onboardSync(),
       'GET /api/setup/job': () => ({ ok: true, job: jobView() }),
+      'POST /api/setup/demo': () => onboardDemo(body),
+      'POST /api/setup/demo/remove': () => onboardDemoRemove(body),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
       'GET /api/setup/people': () => people(),

@@ -76,10 +76,11 @@ function seed(orgId) {
     // Calls made with a JWT, as they show in the logs: { ws, user (the part of email_id before the @), at }.
     jwtCalls: [],
     // The Cloud Identity Engine (null: the tenant has none) and its directories. status: cache_applied once a
-    // directory's cache is built, waiting_initial_sync before its first full sync.
+    // directory's cache is built, waiting_initial_sync before its first full sync. users and groups are the
+    // cache, which AI Gateway reads; a CIE Directory's SCIM records (scim) reach it only with a full sync.
     cie: {
       tenantId: 'cie-mock-tenant', region: 'americas',
-      directories: [{ directoryId: 'dir-corp', domain: 'corp.example.com', provider: 'okta', status: 'cache_applied',
+      directories: [{ directoryId: 'dir-corp', domain: 'corp.example.com', provider: 'okta', status: 'cache_applied', cacheAt: 1796882400,
         users: ['ana.lee@example.com', 'diana.prince@example.com', 'sarah.chen@example.com'],
         groups: [{ id: 'grp-data', name: 'Data Platform', members: ['ana.lee@example.com'] }, { id: 'grp-quant', name: 'Quant Research', members: [] },
           { id: 'grp-all', name: 'Everyone', members: ['ana.lee@example.com', 'diana.prince@example.com', 'sarah.chen@example.com'] }] }],
@@ -166,6 +167,27 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     settings: s.settings, security_settings: {}, users: w.users, object: 'workspace' });
   const dir = domain => s.cie?.directories.find(d => d.domain === domain);
   const groupOf = id => s.cie?.directories.flatMap(d => d.groups.map(g => ({ ...g, domain: d.domain }))).find(g => g.id === id);
+  // A CIE Directory by ID, and its full sync: the SCIM records become the cache AI Gateway reads. s.cieAutoSyncMs:
+  // a full sync runs that long after each change, as if the admin clicked Full Sync (null: only s.cieFullSync does).
+  const scimDir = id => s.cie?.directories.find(d => d.directoryId === id && d.scim);
+  const joi = message => ({ statusCode: 400, error: 'Bad Request', message, validation: { source: 'payload', keys: [] } });
+  const timers = new Map();
+  const cieFullSync = domain => {
+    const d = dir(domain);
+    if (!d?.scim) return false;
+    const email = id => d.scim.users.find(u => u.id === id)?.email;
+    d.users = d.scim.users.map(u => u.email);
+    d.groups = d.scim.groups.map(g => ({ id: g.id, name: g.displayName, members: g.members.map(email).filter(Boolean) }));
+    d.status = 'cache_applied';
+    d.cacheAt = Date.now() / 1000;   // live: whole seconds; exact here, so a change right after a sync is not taken as synced
+    return true;
+  };
+  const cieChanged = d => {
+    if (s.cieAutoSyncMs == null) return;
+    clearTimeout(timers.get(d.directoryId));
+    timers.set(d.directoryId, setTimeout(() => cieFullSync(d.domain), s.cieAutoSyncMs).unref());
+  };
+  s.cieFullSync = cieFullSync;
   // Each mapped workspace's synced people: the members of its groups in the connected directory, once its cache is built.
   const person = email => {
     const [first, last = ''] = email.split('@')[0].split('.');
@@ -350,8 +372,92 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     // The Cloud Identity Engine's directories.
     ['cie', 'GET', /^\/directory-sync\/v1\/domains$/, () => ({ success: true, result: (s.cie?.directories || []).map(d => ({
       directoryId: d.directoryId, domain: d.domain, provider: d.provider, sync_state: { state: 'IDLE', timestamp: null },
-      status: { description: d.status, warning: d.status === 'waiting_initial_sync' ? [{ message: 'The initial full sync not completed', attention: 'customer', pseverity: 'blocker' }] : [] },
+      status: { description: d.status, warning: d.status === 'waiting_initial_sync' ? [{ message: 'The initial full sync not completed', attention: 'customer', pseverity: 'blocker' }] : [],
+        resource: d.status === 'cache_applied' ? { user: { status: 'cache_applied', ts: d.cacheAt }, group: { status: 'cache_applied', ts: d.cacheAt } } : {} },
       count: d.status === 'cache_applied' ? { group: d.groups.length, user: d.users.length } : [] })) })],
+    // The console's own CIE Directory: SCIM people and groups. Every person is in the Everyone group.
+    ['cie', 'POST', /^\/directory-sync\/v1\/cie-directory$/, (q, p, b = {}) => {
+      if (!s.cie) return 403;
+      if (typeof b.name !== 'string' || !b.name) return [400, joi('"name" is required')];
+      if (dir(b.name)) return [409, { message: 'A directory with this name exists' }];
+      const everyone = { id: crypto.randomUUID(), displayName: 'Everyone', members: [] };
+      const d = { directoryId: crypto.randomUUID(), domain: b.name, provider: 'cie_directory', status: 'waiting_initial_sync', users: [], groups: [], scim: { users: [], groups: [everyone] } };
+      s.cie.directories.push(d);
+      return { directoryId: d.directoryId, tenantId: s.cie.tenantId, group: { displayName: 'Everyone', id: everyone.id } };
+    }],
+    ['cie', 'GET', /^\/directory-sync\/v1\/cie-directory\/users$/, (q) => {
+      const d = scimDir(q.get('directoryId'));
+      if (!d) return [400, joi('"directoryId" is not valid')];
+      const start = Number(q.get('startIndex')) || 1, count = Number(q.get('count')) || 25;
+      const rows = d.scim.users.slice(start - 1, start - 1 + count).map(u => ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], id: u.id, userName: u.email,
+        name: { givenName: u.first, familyName: u.last || '' }, emails: [{ type: 'work', primary: true, value: u.email }], password: '********', active: true,
+        groups: d.scim.groups.filter(g => g.members.includes(u.id)).map(g => ({ value: g.id, display: g.displayName })) }));
+      return { schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], startIndex: start, itemsPerPage: count, totalResults: d.scim.users.length, Resources: rows };
+    }],
+    ['cie', 'POST', /^\/directory-sync\/v1\/cie-directory\/users$/, (q, p, b = {}) => {
+      const d = scimDir(b.directoryId);
+      if (!d) return [400, joi('"directoryId" is not valid')];
+      const users = Array.isArray(b.users) ? b.users : [];
+      for (const [i, u] of users.entries()) for (const k of ['firstName', 'email', 'password']) if (!u?.[k]) return [400, joi(`"users[${i}].${k}" is required`)];
+      const ops = users.map(u => {
+        const row = { id: crypto.randomUUID(), email: u.email.toLowerCase(), first: u.firstName, last: u.lastName || '' };
+        d.scim.users.push(row);
+        d.scim.groups.find(g => g.displayName === 'Everyone').members.push(row.id);
+        return { method: 'POST', bulkId: row.id, status: '201', location: `/Users/${row.id}` };
+      });
+      cieChanged(d);
+      return { schemas: ['urn:ietf:params:scim:api:messages:2.0:BulkResponse'], Operations: ops };
+    }],
+    ['cie', 'DELETE', /^\/directory-sync\/v1\/cie-directory\/users$/, (q, p, b = {}) => {
+      const d = scimDir(b.directoryId);
+      if (!d) return [400, joi('"directoryId" is not valid')];
+      const ids = new Set(Array.isArray(b.users) ? b.users : []);
+      d.scim.users = d.scim.users.filter(u => !ids.has(u.id));
+      for (const g of d.scim.groups) g.members = g.members.filter(id => !ids.has(id));
+      cieChanged(d);
+      return { success: true };
+    }],
+    ['cie', 'POST', /^\/directory-sync\/v1\/cie-directory\/groups$/, (q, p, b = {}) => {
+      const d = scimDir(b.directoryId);
+      if (!d) return [400, joi('"directoryId" is not valid')];
+      if (!/^[a-zA-Z0-9]+$/.test(b.displayName || '')) return [400, joi('"displayName" with value "' + b.displayName + '" fails to match the required pattern: /^[a-zA-Z0-9]+$/')];
+      const g = { id: crypto.randomUUID(), displayName: b.displayName, members: [] };
+      d.scim.groups.push(g);
+      cieChanged(d);
+      return [201, { schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], id: g.id, displayName: g.displayName, members: [] }];
+    }],
+    ['cie', 'GET', /^\/directory-sync\/v1\/cie-directory\/groupId$/, (q) => {
+      const d = scimDir(q.get('directoryId'));
+      if (!d || !q.get('groupName')) return [400, joi('"groupName" is required')];
+      const rows = d.scim.groups.filter(g => g.displayName === q.get('groupName')).map(g => ({ schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], id: g.id, displayName: g.displayName }));
+      return { schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], startIndex: 1, itemsPerPage: 100, Resources: rows };
+    }],
+    ['cie', 'PATCH', /^\/directory-sync\/v1\/cie-directory\/groups\/([^/]+)$/, (q, [id], b = {}) => {
+      const d = scimDir(b.directoryId);
+      const g = d?.scim.groups.find(x => x.id === id);
+      if (!g) return [404, { message: 'insert or update on table violates foreign key constraint' }];
+      for (const op of b.operations || []) {
+        const ids = (op.value || []).map(v => v.value);
+        if (op.op === 'add') g.members.push(...ids.filter(x => !g.members.includes(x) && d.scim.users.some(u => u.id === x)));
+        if (op.op === 'remove') g.members = g.members.filter(x => !ids.includes(x));
+      }
+      cieChanged(d);
+      return [204];
+    }],
+    ['cie', 'DELETE', /^\/directory-sync\/v1\/cie-directory\/groups\/([^/]+)$/, (q, [id], b = {}) => {
+      const d = scimDir(b.directoryId);
+      if (d) { d.scim.groups = d.scim.groups.filter(g => g.id !== id); cieChanged(d); }
+      return [204];
+    }],
+    // Disconnecting: every mapping and synced person goes.
+    ['admin', 'DELETE', /^\/directory-sync$/, () => {
+      if (!s.sync.domain) return [404, backend('Directory sync is not configured', 'AB08')];
+      const domain = s.sync.domain, groups = s.sync.mappings.length, users = synced();
+      s.sync.domain = null;
+      s.sync.mappings = [];
+      for (const w of s.workspaces) w.people = [];
+      return { message: 'Directory sync disabled and data archived', domain, groups_archived: groups, users_removed: users };
+    }],
     // IAM scopes: a workspace needs one of its own, made first.
     ['iam', 'GET', /^\/scopes$/, () => ({ count: s.scopes.length, items: s.scopes.map(n => ({ id: `${n}:${tsgId}`, name: n, description: '', resources: [], tsg_id: tsgId })) })],
     ['iam', 'POST', /^\/scopes$/, (q, p, b = {}) => {
@@ -382,7 +488,7 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     req.on('end', () => (s.hold ? s.hold.then(answer) : answer()));
     function answer() {
       const url = new URL(req.url, 'http://mock');
-      const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+      const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(status === 204 ? undefined : JSON.stringify(data)); };
 
       if (req.method === 'POST' && url.pathname === '/oauth2/access_token') {
         s.tokenRequests++;

@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-13-0">
+<div class="when"><a href="#v1-13-0">1.13.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>On a tenant with no directory, setup builds a demo tenant.</p>
+<ul><li><strong>People to try it with.</strong> Your tenant fills in two workspaces with a few people each. Rename the workspaces, add or remove people, and choose who is in which.</li><li><strong>Built in one run.</strong> The console writes the people and groups to its own Cloud Identity Engine directory, creates the workspaces, connects AI Gateway to the directory, maps each group to its workspace and syncs until the people are members. Then it starts the demo sign-in provider with the same people, signs the user portal in with it when you have no provider yet, and lets AI Gateway accept its tokens.</li><li><strong>One click from you.</strong> Cloud Identity Engine has no API for a directory's full sync. Setup says where to click Full Sync, waits, and carries on by itself.</li><li><strong>Change it or take it down.</strong> Build again after editing the list, and the directory follows. Remove the demo tenant takes down the sign-in provider, turns off the directory sync it turned on and empties its directory. Workspaces stay, as Strata Cloud Manager cannot delete them, and the next demo reuses them.</li><li>Setup never builds a demo where AI Gateway syncs from another directory, and asks you to type the directory's name before it connects one. Every change goes to <code>audit.log</code>.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-12-0">
 <div class="when"><a href="#v1-12-0">1.12.0</a><span>10 December 2026</span></div>
 <div class="notes">
