@@ -71,7 +71,6 @@
         <li><a href="#docker">Docker</a></li>
         <li><a href="#kubernetes">Kubernetes</a></li>
         <li><a href="#linux">Linux</a></li>
-        <li><a href="#try-locally">Try it on this machine</a></li>
         <li><a href="#check">Check your deployment</a></li>
         <li><a href="#scale">Scale</a></li>
         <li><a href="#reference">Reference</a></li>
@@ -138,20 +137,6 @@ sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="
   <li>Put HTTPS in front of port 3000.</li>
 </ol>
 <p>systemd keeps the record of which keys the portal has shown in <code>/var/lib/ai-user-portal</code>.</p>
-
-<h2 id="try-locally">Try it on this machine</h2>
-<p>Before you deploy, the Deploy page can run the user portal on your machine with your saved setup, so you see what developers will see.</p>
-<ol>
-  <li>Click <strong>Try it on this machine</strong>. The portal starts on <code>127.0.0.1</code>, on the first free port from 3000 to 3010.</li>
-  <li>Add the local redirect URI the page shows to your SSO app, for example <code>http://localhost:3000/auth/callback</code>.</li>
-  <li>Open the portal and sign in. Click <strong>Stop</strong> when you are done. It also stops with the console.</li>
-</ol>
-<p>It uses the real service account, so it shows real workspaces and keys, and only you can reach it. If you change the setup while it runs, stop and start it again.</p>
-<div class="table"><table>
-  <tr><th>The page says</th><th>Fix</th></tr>
-  <tr><td>"Ports 3000 to 3010 are all in use on this machine. ..."</td><td>Stop a program that uses one of them.</td></tr>
-  <tr><td>"... could not start with the saved setup: ..."</td><td>The message names the setting to fix in <strong>Settings</strong>.</td></tr>
-</table></div>
 
 <h2 id="check">Check your deployment</h2>
 <p>On the Deploy page, enter the deployed portal's address and click <strong>Check</strong>. The checks run from your machine and do not sign in, so sign in once yourself after they pass.</p>

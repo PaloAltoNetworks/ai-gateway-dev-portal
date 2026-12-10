@@ -72,7 +72,6 @@
         <li><a href="deploy.html#docker">Docker</a></li>
         <li><a href="deploy.html#kubernetes">Kubernetes</a></li>
         <li><a href="deploy.html#linux">Linux</a></li>
-        <li><a href="deploy.html#try-locally">Try it on this machine</a></li>
         <li><a href="deploy.html#check">Check your deployment</a></li>
         <li><a href="deploy.html#scale">Scale</a></li>
         <li><a href="deploy.html#reference">Reference</a></li>
@@ -264,7 +263,7 @@
   <tr><td>Client ID</td><td><code>ai-user-portal</code></td></tr>
   <tr><td>Client secret</td><td>The secret from the <strong>Credentials</strong> tab</td></tr>
 </table></div>
-<p>The check should say the credentials were accepted. To see a workspace, the person's email must be a member of it in Strata Cloud Manager, or be added in <a href="#people">People</a> with a key there. Finish setup, then in <strong>Deploy</strong> use <a href="deploy.html#try-locally">Try it on this machine</a> and sign in as the user you made.</p>
+<p>The check should say the credentials were accepted. To see a workspace, the person's email must be a member of it in Strata Cloud Manager, or be added in <a href="#people">People</a> with a key there. Finish setup, then deploy the user portal and sign in as the user you made.</p>
 
 <h3>Or import a ready realm</h3>
 <p>The repository has a ready realm for local testing, with the app and four people. Its secret and passwords are public, so use it on your machine only.</p>
@@ -320,7 +319,6 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   <tr><th>The console says</th><th>Fix</th></tr>
   <tr><td>"Use a second service account. ..."</td><td>Add another service account for keys. The user portal's stays View Only.</td></tr>
   <tr><td>"The key admin account can read but not change keys. ..."</td><td>Give it the Superuser role on All Apps &amp; Services. The check makes nothing.</td></tr>
-  <tr><td>"People cannot see the keys you make until the user portal runs its latest files."</td><td>Redeploy with the files from <strong>Deploy</strong>, then run the check there.</td></tr>
   <tr><td>"This key was rotated less than 30 minutes ago. ..."</td><td>Wait until the old value stops working, or revoke the key.</td></tr>
 </table></div>
 
