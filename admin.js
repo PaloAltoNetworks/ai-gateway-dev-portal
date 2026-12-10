@@ -1112,7 +1112,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let orgId = null;
     if (ws.length) orgId = (await within(g.wsDetail(ws[0].id), 20).catch(() => null))?.organisation_id || null;
     let profile;
-    try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId }), 30); } catch (err) {
+    try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId, demoBuilt: !!cfg.onboard.demo?.at }), 30); } catch (err) {
       fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager took too long to answer the scan. Try again.');
     }
     scannedIssuer = profile.jwt.issuer || null;

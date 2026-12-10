@@ -67,11 +67,12 @@ export function plan(p, { track = p.track } = {}) {
       : { id: 'directory', kind: 'write', title: `Create the ${DEMO_DIRECTORY} directory in the Cloud Identity Engine`, detail: 'A directory the console keeps the demo people and groups in. Strata Cloud Manager cannot delete a directory, so later demos reuse it.' },
   );
   // Changes to the directory reach AI Gateway only through a full sync in Cloud Identity Engine, which has no API.
-  steps.push({ id: 'first-sync', kind: 'manual', title: 'Run a full sync of the directory',
+  steps.push({ id: 'first-sync', kind: 'manual', title: demoDir?.ready ? 'Run a full sync of the directory, if its people changed' : 'Run a full sync of the directory',
     detail: `${demoDir?.ready ? 'Only if the list of people changed. ' : ''}After the console writes the people and groups: in Cloud Identity Engine, choose Full Sync for the directory. There is no API for it. The console checks until it is done.` });
   steps.push(
     { id: 'workspaces', kind: 'write', title: 'Create a workspace for each group', detail: 'Workspaces with the same name are reused. Strata Cloud Manager cannot delete a workspace, so they stay after the demo.' },
-    { id: 'connect', kind: 'write', tenant: true, title: 'Connect AI Gateway to the demo directory', detail: 'Matching people by email address. Only when AI Gateway syncs from no other directory.' },
+    // Someone may have connected AI Gateway to the demo directory already.
+    ...(p.sync.demo ? [] : [{ id: 'connect', kind: 'write', tenant: true, title: 'Connect AI Gateway to the demo directory', detail: 'Matching people by email address. Only when AI Gateway syncs from no other directory.' }]),
     { id: 'map', kind: 'write', tenant: true, title: 'Map each group to its workspace' },
     fullSync,
     { id: 'keycloak', kind: 'write', title: 'Start the demo sign-in provider', detail: 'Keycloak in Docker on this computer, with the same people. The user portal signs them in with it.' },

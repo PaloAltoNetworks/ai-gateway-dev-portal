@@ -219,7 +219,7 @@ Client Secret: ...</pre></div>
   <tr><th>When</th><th>Setup</th></tr>
   <tr><td>People are synced into mapped workspaces</td><td><strong>Ready</strong>: connect sign-in. When your organisation trusts tokens from your provider, the user portal can lead with tokens.</td></tr>
   <tr><td>A directory has people, but AI Gateway does not sync it, or no group is mapped</td><td><strong>Finish directory sync</strong>: connect the directory, map each group to the workspace with its name, run a full sync.</td></tr>
-  <tr><td>No directory has people</td><td><strong>Build a demo tenant</strong>: demo people and groups in a directory the console makes, workspaces for the groups, sync, and Keycloak to sign them in.</td></tr>
+  <tr><td>No directory has people, or AI Gateway syncs from the console's demo directory and this setup did not build the demo</td><td><strong>Build a demo tenant</strong>: demo people and groups in a directory the console makes, workspaces for the groups, sync, and Keycloak to sign them in.</td></tr>
   <tr><td>The Cloud Identity Engine is not active</td><td><strong>Activate the Cloud Identity Engine</strong> in Strata Cloud Manager. The console scans again every 15 seconds and offers a demo tenant once it is active.</td></tr>
 </table></div>
 <p>Steps marked <strong>In Strata Cloud Manager</strong> need a person there. Changes to a directory reach AI Gateway only after a full sync in Cloud Identity Engine, and there is no API to start one. Steps marked <strong>Whole organisation</strong> change settings that every workspace shares. Strata Cloud Manager cannot delete a directory or a workspace, so a demo leaves both behind and the next demo reuses them.</p>

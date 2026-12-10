@@ -134,6 +134,10 @@ if (current && current !== DEMO_DIRECTORY) {
   await su('DELETE', '/directory-sync');
   check('the tenant\'s own directory sync is saved and turned off', !(await g.tenant.sync()).domains?.length, `${saved.maps.length} mappings saved`);
 }
+// Someone may have connected AI Gateway to the console's directory already. Remove then leaves that connection on, as
+// the console did not make it, and takes out only the demo's mappings.
+const connectedBefore = current === DEMO_DIRECTORY;
+const mapsBefore = connectedBefore ? (await g.tenant.mappings()).length : 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-e2e-demo-'));
 const c = await startConsole(tmp);
 try {
@@ -154,14 +158,27 @@ try {
     return m && after.workspaces.members[m.workspace.id] >= DEFAULT_ROSTER.people.filter(p => p.workspaces.includes(w)).length;
   }), members.join(' and '));
   if (env.GATEWAY_URL) {
-    const tok = (await c.api('POST', '/api/demo/token', { email: DEFAULT_ROSTER.people[0].email })).body;
-    check('AI Gateway accepts a demo person\'s token', tok?.gateway?.ok === true, tok?.gateway?.code || tok?.gateway?.text || tok?.error || '');
+    // A demo token is a Demo page call, which answers once setup is finished.
+    await c.api('POST', '/api/setup/done', {});
+    // A key AI Gateway was just given can take minutes to reach the hosted gateway: a new token every 15 s, for up to 10 minutes.
+    const t1 = Date.now();
+    let tok;
+    for (;;) {
+      tok = (await c.api('POST', '/api/demo/token', { email: DEFAULT_ROSTER.people[0].email })).body;
+      if (tok?.gateway?.code !== 'unknown_key' || Date.now() - t1 > 600_000) break;
+      await new Promise(r => setTimeout(r, 15_000));
+    }
+    check('AI Gateway accepts a demo person\'s token', tok?.gateway?.ok === true,
+      `${tok?.gateway?.code || tok?.gateway?.text || tok?.error || 'accepted'}, after ${Math.round((Date.now() - t1) / 1000)} s`);
   }
   const rm = await c.api('POST', '/api/setup/demo/remove', { confirm: DEMO_DIRECTORY });
   check('remove starts', rm.status === 200, rm.body?.error || '');
   const gone = await c.finished();
   check('the demo is removed', !gone.error && gone.steps.every(s => s.state === 'done'), gone.error || gone.steps.map(s => `${s.id} ${s.state}`).join(', '));
-  check('directory sync is off and the directory is empty', !(await g.tenant.sync()).domains?.length && !(await g.onboard.cie.users(dir.id)).length);
+  const syncNow = await g.tenant.sync(), emptied = !(await g.onboard.cie.users(dir.id)).length;
+  if (connectedBefore) check('directory sync stays as it was, without the demo\'s mappings, and the directory is empty',
+    syncNow.domains?.[0] === DEMO_DIRECTORY && (await g.tenant.mappings()).length === mapsBefore && emptied);
+  else check('directory sync is off and the directory is empty', !syncNow.domains?.length && emptied);
 } catch (err) {
   check('the run finished', false, err.message);
 } finally {

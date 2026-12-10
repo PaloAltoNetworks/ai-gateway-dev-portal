@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-16-1">
+<div class="when"><a href="#v1-16-1">1.16.1</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>A demo directory you connected yourself gets the whole demo.</p>
+<ul><li><strong>The demo, not only sync.</strong> When AI Gateway syncs from the console's demo directory, <code>ai-user-portal-demo</code>, and this setup did not build the demo there, Your tenant and <code>up</code> build it. They map and sync its groups, start the demo sign-in provider and let AI Gateway accept its tokens. Before, they only finished directory sync, so nobody could sign in.</li><li>The demo plan leaves out what is done already: connecting a directory AI Gateway syncs from, and a full sync the directory has had, which now reads &quot;if its people changed&quot;.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-16-0">
 <div class="when"><a href="#v1-16-0">1.16.0</a><span>10 December 2026</span></div>
 <div class="notes">

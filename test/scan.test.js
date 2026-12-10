@@ -84,6 +84,21 @@ test('classify: C when no directory has people, or only the console\'s demo dire
   assert.equal(classify(profile({ cie: { directories: [{ ...ready('new', 3), ready: false, waiting: true, status: 'waiting_initial_sync' }] } })).track, 'C');
 });
 
+test('classify: C when AI Gateway syncs from the console\'s demo directory and this setup has not built the demo there', () => {
+  const demo = over => profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] }, sync: { connected: DEMO_DIRECTORY, demo: true, ...over } });
+  // Connected by hand, nothing mapped: the demo build maps, syncs and adds sign-in and tokens, where finishing sync would not.
+  assert.equal(classify(demo()).track, 'C');
+  assert.match(classify(demo()).why[0], /the console's demo directory, but no group is mapped to a workspace yet\./);
+  assert.match(classify(demo({ mappedGroups: 2 })).why[0], /but no one is synced yet\./);
+  // Ready, but built by another setup: its sign-in provider is not running here.
+  const ready2 = demo({ mappedGroups: 2, syncedUsers: 4 });
+  assert.equal(classify(ready2).track, 'C');
+  assert.match(classify(ready2).why[0], /this setup has not started its sign-in provider/);
+  // Built by this setup and ready: done.
+  assert.equal(classify(ready2, { demoBuilt: true }).track, 'A');
+  assert.equal(classify(demo(), { demoBuilt: true }).track, 'C');
+});
+
 test('classify: D without a Cloud Identity Engine; no track when the scan could not tell', () => {
   assert.equal(classify(profile({ cie: { tenant: false } })).track, 'D');
   const unknown = classify(profile({ cie: { tenant: null } }));
@@ -157,6 +172,10 @@ test('plan C: a demo tenant, with the one manual full sync; reuses an earlier de
   const again = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } }), track: 'C' }).steps;
   assert.match(again.find(s => s.id === 'first-sync').detail, /^Only if the list of people changed/, 'the directory had a full sync already');
   assert.equal(again[1].title, `Use the ${DEMO_DIRECTORY} directory`);
+  assert.equal(again.find(s => s.id === 'first-sync').title, 'Run a full sync of the directory, if its people changed');
+  // AI Gateway connected to the demo directory already: no connect step.
+  const connected = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] }, sync: { connected: DEMO_DIRECTORY, demo: true } }), track: 'C' }).steps.map(s => s.id);
+  assert.deepEqual(connected, ['people', 'directory', 'first-sync', 'workspaces', 'map', 'full-sync', 'keycloak', 'jwt']);
   const manual = plan({ ...profile(), track: 'C' }).steps.find(s => s.id === 'first-sync');
   assert.equal(manual.kind, 'manual');
   assert.match(manual.detail, /There is no API for it/);
