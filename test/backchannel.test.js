@@ -259,6 +259,18 @@ test('demo provider at a URL: Use for sign-in sets the backchannel to its own ad
   assert.equal(cfg().jwt.issuer, demoIssuer);
   assert.equal((await get('/api/keys/jwt')).body.providerError, undefined);
 
+  // The saved address follows AIUP_DEMO_KEYCLOAK_URL when a console starts: a stale one is replaced, and none is kept
+  // once the internal and public URLs are the same.
+  const reopen = keycloak => createAdminConsole({ configPath, token: TOKEN, docsBase: 'https://docs.example.com/',
+    demo: { docker: async () => { throw Object.assign(new Error('no docker'), { code: 'NO_DOCKER' }); }, keycloak: { adminUser: 'kcadmin', adminPassword: KC_PASSWORD, ...keycloak }, readySeconds: 1 } });
+  const good = cfg();
+  saveConfig(configPath, { ...good, sso: { ...good.sso, backchannelUrl: `http://old-keycloak:8080/realms/${DEMO_REALM}` } });
+  reopen({ url: kc.url, publicUrl: KC_PUBLIC });
+  assert.equal(cfg().sso.backchannelUrl, `${kc.url}/realms/${DEMO_REALM}`, 'a stale demo backchannel follows the current URL');
+  reopen({ url: KC_PUBLIC, publicUrl: KC_PUBLIC });
+  assert.equal(cfg().sso.backchannelUrl, '', 'no backchannel when the demo URL and its public URL are the same');
+  saveConfig(configPath, good);
+
   r = await post('/api/demo/jwt', { enabled: false });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   r = await post('/api/demo/sign-in', { use: false });

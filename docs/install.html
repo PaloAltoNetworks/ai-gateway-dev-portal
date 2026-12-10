@@ -303,6 +303,7 @@ Client Secret: ...</pre></div>
 <h3 id="sso-backchannel">When the portal cannot reach the issuer URL</h3>
 <p>Your provider may run next to the portal, with its public address behind a gate that signs people in, such as a website's SSO. Browsers pass the gate; the portal's server does not. Click <strong>Reach your provider at another address</strong> and enter the address the server can use, for example <code>http://keycloak.example.svc:8080/realms/example</code>. It can be <code>http://</code>, and cannot have a user name, <code>?</code> or <code>#</code>.</p>
 <p>The console and the portal's server then make every call to the provider there: the OpenID configuration, the token endpoint and the signing keys. Browsers still go to the issuer URL to sign in, and tokens must still name the issuer URL. The deploy files carry it as <code>OIDC_BACKCHANNEL_URL</code>.</p>
+<p>Use an address only your own network reaches. The client secret goes there with every sign-in, so an <code>http://</code> address must stay inside the cluster. Changing the address asks for the client secret again.</p>
 <h3>What the console checks</h3>
 <p>It loads the issuer's OpenID configuration, confirms the issuer matches what you entered, and tests the client ID and secret. If your provider gives no clear answer on the secret, the step saves with a note: sign in once to confirm.</p>
 <div class="table"><table>

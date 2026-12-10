@@ -298,6 +298,8 @@ export function createApp(env = process.env, opts = {}) {
   // backchannel address. The browser is still sent to the endpoints as discovered, on the issuer's address.
   const issuerBase = () => String(cfg.oidc.issuer || '').replace(/\/+$/, '');
   const underBase = (u, b) => typeof u === 'string' && !!b && (u === b || u.startsWith(`${b}/`) || u.startsWith(`${b}?`));
+  // An endpoint on the issuer's origin but outside its path (no Keycloak realm does this) is not moved: the server
+  // calls it at its public address.
   const serverSide = u => (cfg.oidc.backchannel && underBase(u, issuerBase()) ? cfg.oidc.backchannel + u.slice(issuerBase().length) : u);
   // A provider that already names its backchannel address for server calls (Keycloak with a dynamic backchannel
   // hostname) is fine too: that address is the admin's own setting.
