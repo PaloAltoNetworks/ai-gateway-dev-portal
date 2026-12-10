@@ -3,7 +3,7 @@
 Developers sign in with your SSO and see their Prisma AIRS AI Gateway workspaces, API keys, usage and models. It only reads from Strata Cloud Manager.
 
 ```sh
-curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh
+curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh
 ```
 
 The command installs the `ai-user-portal` binary on macOS or Linux and opens the admin console.
@@ -19,8 +19,8 @@ The admin console runs Setup, saves it in `~/.ai-user-portal/config.json`, and g
 
 ## Docs
 
-- [Install and set up](https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.html)
-- [Deploy and scale](https://paloaltonetworks.github.io/ai-gateway-dev-portal/deploy.html)
+- [Install and set up](https://paloaltonetworks.github.io/ai-user-portal/install.html)
+- [Deploy and scale](https://paloaltonetworks.github.io/ai-user-portal/deploy.html)
 
 The site's source is in [docs/](docs/). `node .github/scripts/check-pages.mjs` checks it.
 

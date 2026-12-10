@@ -52,8 +52,7 @@ Answers for setup (everything is a local stand-in):
   Portal address    http://localhost:3000
   SSO               issuer ${idp.issuer}, client ID ${idp.clientId}, secret ${idp.clientSecret}
   Key admin         client ID ${mock.keyAdmin.clientId}, secret ${mock.keyAdmin.clientSecret}
-  Service keys      metadata key service_owner; team-data, sarah.chen@example.com, diane.kowalski@example.com
-"Try it on this machine" signs you in as ${idp.state.email} through the stub SSO provider.`);
+  Service keys      metadata key service_owner; team-data, sarah.chen@example.com, diane.kowalski@example.com`);
 });
 
 // Run every setup step over the console's own API, as the setup page would.

@@ -172,7 +172,7 @@ jobs:
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ env.VERSION }}
           labels: |
-            org.opencontainers.image.source=https://github.com/PaloAltoNetworks/ai-gateway-dev-portal
+            org.opencontainers.image.source=https://github.com/PaloAltoNetworks/ai-user-portal
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
       # The generated deploy files pull the image without credentials. A new GHCR package is private, so

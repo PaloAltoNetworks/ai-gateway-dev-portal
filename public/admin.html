@@ -13,15 +13,6 @@
 <style>
   /* One 880px column (.page.column) beside the sidebar */
   .console .deploy-target { margin-bottom: var(--space-6); }
-
-  /* Try it on this machine */
-  .local { margin-bottom: var(--space-6); }
-  .local-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
-  .local-at.status { white-space: normal; min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
-  .local-at a { color: var(--ink); font-weight: var(--weight-medium); }
-  .local-actions { display: flex; gap: var(--space-2); }
-  .local-more { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-  .local-more > .alert { align-self: stretch; }
   .gap-below { margin-bottom: var(--space-6); }
 
   /* Under the steps: indented to the step text (28px circle plus the 16px gap) */
@@ -91,8 +82,6 @@
     .guide { padding-left: 40px; }
     .rule { margin-top: var(--space-7); }
     .scale-grid { grid-template-columns: minmax(0, 1fr); }
-    .local-row { flex-direction: column; align-items: stretch; }
-    .local-actions .btn { flex: 1; height: 40px; }
     .boot-seg { width: 100%; }
   }
 </style>
@@ -285,48 +274,6 @@ const deploySteps = (target, g, ctx) => {
   ];
 };
 
-/* Runs the user portal inside this console, to see it before deploying. */
-const useLocalPortal = () => {
-  const [state, setState] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  useEffect(() => { api('/api/deploy/local').then(setState, e => setError(e.message)); }, []);
-  const act = async action => {
-    setBusy(true);
-    const r = await post('/api/deploy/local', { action });
-    setBusy(false);
-    if (!r.ok) return setError(r.error);
-    setError(null); setState(r);
-  };
-  return { state, busy, error, start: () => act('start'), stop: () => act('stop') };
-};
-
-const LocalPanel = ({ local, doc }) => {
-  const { state, busy, error, stop } = local;
-  if (error) return <Alert tone="danger" className="gap-below">{error}</Alert>;
-  if (!state?.running) return null;
-  return (
-    <Card className="local" aria-label="Running on this machine">
-      <div className="local-row">
-        <span className="status status-success local-at">
-          <span className="status-dot" aria-hidden="true" />
-          <span>Running at <a href={state.url} target="_blank" rel="noopener noreferrer">{state.url}</a></span>
-        </span>
-        <div className="local-actions">
-          <Button variant="primary" href={state.url} target="_blank" iconRight="external">Open</Button>
-          <Button onClick={stop} loading={busy}>Stop</Button>
-        </div>
-      </div>
-      <div className="local-more">
-        <p>To sign in, add this redirect URI to your SSO app while you test:</p>
-        <CopyField value={state.redirectUri} aria-label="Redirect URI" />
-        {state.stale && <Alert tone="warning">Settings changed since it started. Stop and start it again.</Alert>}
-        <ArrowLink external href={doc('deploy.html#try-locally')}>Read the guide</ArrowLink>
-      </div>
-    </Card>
-  );
-};
-
 /* Scale: replicas and autoscaling, on Kubernetes only. Elsewhere scaling is more hosts behind a load
    balancer, which the target's guide covers. */
 const ScaleSection = ({ replicas, setReplicas, doc }) => {
@@ -388,16 +335,14 @@ const DeployPage = ({ me, doc, sub, go }) => {
   const r = useDebounced(replicas, 400);
   const gen = useFiles(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
   const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
-  const local = useLocalPortal();
 
   return (
     <>
-      <PageHeader title="Deploy" description="Run the user portal on your infrastructure."
-        actions={me.signIn && local.state && !local.state.running && <Button onClick={local.start} loading={local.busy}>Try it on this machine</Button>} />
+      <PageHeader title="Deploy" description="Run the user portal on your infrastructure." />
       {me.demoSignIn && (
         <Alert tone="warning" className="gap-below" action={<Button size="sm" href="#demo">Go to Demo</Button>}>
-          <div>Sign-in uses the demo provider, which runs on this computer.</div>
-          <div className="alert-sub">Try it on this machine works. A user portal you deploy elsewhere cannot reach it, so go back to your provider on Demo first.</div>
+          <div>Sign-in uses the demo provider, which runs on this computer only.</div>
+          <div className="alert-sub">A deployed user portal cannot reach it. Switch back to your own provider on Demo before you deploy.</div>
         </Alert>
       )}
       {!me.signIn && (
@@ -405,7 +350,6 @@ const DeployPage = ({ me, doc, sub, go }) => {
           Set up sign-in before you deploy. The user portal does not start without it.
         </Alert>
       )}
-      <LocalPanel local={local} doc={doc} />
       <Segmented aria-label="Target" className="deploy-target" value={target} onChange={choose} block={phone}
         options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
       <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
@@ -565,12 +509,6 @@ const KeysPage = ({ sub, go, doc }) => {
         const keys = data.people.flatMap(p => p.keys.map(k => ({ ...k, person: p })));
         const waiting = data.people.filter(p => p.source !== 'unknown' && !p.keys.length);
         return <>
-          {data.delivery !== 'deployed' && (
-            <Alert tone="warning" action={<Button size="sm" href="#deploy">Go to Deploy</Button>}>
-              <div>People cannot see the keys you make until the user portal runs its latest files.</div>
-              <div className="alert-sub">Redeploy it, then run the check on Deploy. Keys you make before then wait for it.</div>
-            </Alert>
-          )}
           {notice && <Alert tone={notice.tone}><div>{notice.text}</div>{notice.sub && <div className="alert-sub">{notice.sub}</div>}</Alert>}
           {confirm?.revoke && (
             <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
