@@ -10,6 +10,12 @@ Both apps can run under a path, behind a proxy that serves other things on the s
 - **View only.** Anyone the site does not mark as an editor can open every page, sees every secret as `[hidden]`, and cannot change anything. The audit log names the editor behind each change.
 - **Setup takes an address with a path.** Sign-in and the deploy check accept the user portal's address with a path. A `?` or `#` part, or a path with characters other than letters, digits and `- . _ ~`, is refused.
 
+## 1.19.1 · 10 December 2026
+
+Newer base images for the container image.
+
+- **alpine** from 3.22 to 3.24.
+
 ## 1.19.0 · 10 December 2026
 
 Sign-in time limits that admins set, a real sign-out, keys that open only for the key they were made for, and signed releases.

@@ -57,6 +57,13 @@
 <ul><li><strong>The user portal under a path.</strong> Give <code>PUBLIC_URL</code> a path, such as <code>https://tools.example.com/portal</code>, and the portal serves its pages, sign-in and API under it. Its cookies go to that path only, and the redirect URI is the path plus <code>/auth/callback</code>. <code>/healthz</code> also answers at the root, for container health checks. The Kubernetes files route that path.</li><li><strong>The admin console under a path.</strong> <code>ai-user-portal admin --base-path /portal/admin</code> serves the console under that path, and the printed link includes it.</li><li><strong>The admin console behind a proxy.</strong> <code>--public-origin</code> with <code>AIUP_PROXY_SECRET</code> runs the console behind a site that signs people in. The site sends the secret and says who is an editor. There is no launch link, and only <code>/healthz</code> answers without the secret.</li><li><strong>View only.</strong> Anyone the site does not mark as an editor can open every page, sees every secret as <code>[hidden]</code>, and cannot change anything. The audit log names the editor behind each change.</li><li><strong>Setup takes an address with a path.</strong> Sign-in and the deploy check accept the user portal's address with a path. A <code>?</code> or <code>#</code> part, or a path with characters other than letters, digits and <code>- . _ ~</code>, is refused.</li></ul>
 </div>
 </article>
+<article class="rel" id="v1-19-1">
+<div class="when"><a href="#v1-19-1">1.19.1</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Newer base images for the container image.</p>
+<ul><li><strong>alpine</strong> from 3.22 to 3.24.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-19-0">
 <div class="when"><a href="#v1-19-0">1.19.0</a><span>10 December 2026</span></div>
 <div class="notes">
@@ -274,7 +281,7 @@
 <footer class="foot">
   <div class="wrap">
     <span>AI User Portal</span>
-    <p class="note">AI User Portal is an open-source project maintained by its community. It is updated from time to time and is not an actively supported product. Review the code fully before you run it. You are responsible for any security or other risks that come from running it.</p>
+    <p class="note">AI User Portal is an open-source project maintained by its community. It is not an official Palo Alto Networks product, and Palo Alto Networks does not support it. It is updated from time to time and is not an actively supported product. Review the code fully before you run it. You are responsible for any security or other risks that come from running it.</p>
   </div>
 </footer>
 </body>
