@@ -117,7 +117,7 @@ export function parseServiceKeys(metadataSrc, ownersSrc) {
   const metadataKeys = [...new Set(String(metadataSrc || '').split(',').map(x => x.trim()).filter(Boolean))];
   const bad = metadataKeys.find(k => !METADATA_KEY.test(k));
   if (bad) throw new Error(`SERVICE_KEY_METADATA has "${bad}", which is not a metadata key name (letters, digits, '.', '-', '_')`);
-  const owners = {};
+  const owners = Object.create(null);   // no prototype: an identifier such as __proto__ is just a name
   if (ownersSrc) {
     let parsed;
     try { parsed = JSON.parse(ownersSrc); } catch { throw new Error('SERVICE_KEY_OWNERS must be JSON, for example {"team-payments":["ana@example.com"]}'); }
@@ -140,9 +140,10 @@ export function serviceKeyLabels(metadata, { metadataKeys = [], owners = {} } = 
     const value = String(raw).trim();
     const emails = new Set(), unknown = [];
     for (const t of value.split(/[\s,;]+/).filter(Boolean).map(x => x.toLowerCase())) {
+      const mapped = Object.hasOwn(owners, t) && Array.isArray(owners[t]) ? owners[t] : null;
       if (isOwnerEmail(t)) emails.add(t);
-      else if (!owners[t]) unknown.push(t);
-      for (const e of owners[t] || []) emails.add(e);
+      else if (!mapped) unknown.push(t);
+      for (const e of mapped || []) emails.add(e);
     }
     out.push({ key, value, emails: [...emails], unknown });
   }
@@ -418,7 +419,12 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     const synced = await Promise.race([lookupUser(detail.id, email), late]).finally(() => clearTimeout(timer));
     if (synced) return synced;
     const byHand = cfg.userDirectory[email];
-    if (byHand && (await listType({ id: detail.id }, 'user')).some(k => k.user_id === byHand)) return byHand;
+    if (!byHand) return null;
+    // A hand-made entry never claims someone the directory names under another email. The
+    // workspace's members are read once per 10 minutes, and only for people mapped by hand.
+    const named = await swr(`members:${detail.id}`, 600_000, DAY, () => members(detail.id));
+    if (named.some(m => m.id === byHand && typeof m.email === 'string' && m.email.trim() && m.email.trim().toLowerCase() !== email)) return null;
+    if ((await listType({ id: detail.id }, 'user')).some(k => k.user_id === byHand)) return byHand;
     return null;
   };
 
@@ -557,7 +563,12 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     },
     mappings: async () => (await mgmt('GET', '/directory-sync/group-workspace-mappings', { plane: 'admin' })).mappings || [],
     cieDirectories: async () => (await mgmt('GET', '/directory-sync/v1/domains', { plane: 'cie' })).result || [],
-    accessPolicies: async () => (await mgmt('GET', '/access_policies', { plane: 'iam' })).items || [],
+    // An answer without a list is an error, not an empty tenant: the console decides who is a Superuser from it.
+    async accessPolicies() {
+      const r = await mgmt('GET', '/access_policies', { plane: 'iam' });
+      if (!Array.isArray(r?.items)) throw new HttpError(502, 'IAM answered without a list of access policies.');
+      return r.items;
+    },
     // What the organisation trusts tokens from. The GET also answers with registry credentials and the SCIM token:
     // only the key IDs, the JWKS URL and whether JWT settings exist leave this function.
     async jwtTrust(orgId) {

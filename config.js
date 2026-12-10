@@ -43,6 +43,9 @@ export const emptyConfig = () => ({
   // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
   // deletes people's user keys. It never reaches the user portal's settings.
   keyAdmin: { clientId: '', clientSecret: '', tsgId: '' },
+  // Service accounts the console made for the user portal that it no longer uses ({ id, name, clientId, tsgId, at }),
+  // kept until Delete account or down deletes them, so no account the console made is ever forgotten.
+  retired: [],
   // Service keys handed to people: the default-metadata keys that name a service key's owners, and what each
   // identifier in those values stands for (identifier → emails). An email in a value needs no entry.
   serviceKeys: { metadataKeys: [], owners: {} },
@@ -95,25 +98,32 @@ export function saveConfig(file, cfg) {
   const dir = path.dirname(path.resolve(file));
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   checkPrivateDir(dir);
+  writeAtomic(file, JSON.stringify(cfg, null, 2) + '\n', 0o600);
+}
+
+// Writes the file through a temp file with a random name, created with O_EXCL and the final mode, then one rename:
+// the write never lands in a file or symlink someone else put there, and a crash never leaves half a file.
+export function writeAtomic(file, content, mode = 0o600) {
+  const dir = path.dirname(path.resolve(file));
   const tmp = path.join(dir, `.${path.basename(file)}.${crypto.randomBytes(8).toString('hex')}.tmp`);
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try { fs.writeFileSync(fd, JSON.stringify(cfg, null, 2) + '\n'); fs.fchmodSync(fd, 0o600); } catch (e) {
+  const fd = fs.openSync(tmp, 'wx', mode);
+  try { fs.writeFileSync(fd, content); fs.fchmodSync(fd, mode); } catch (e) {
     fs.closeSync(fd); fs.rmSync(tmp, { force: true }); throw e;
   }
   fs.closeSync(fd);
   fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
 }
 
 // Owned by this user and not writable by others. The default folder is tightened to 0700 if it was
 // looser; a folder the admin chose is left alone and refused, since it may be shared on purpose.
-function checkPrivateDir(dir) {
+// what/flag name the folder in the message: the config folder and --config, or the output folder and --out.
+export function checkPrivateDir(dir, { what = 'config folder', flag = '--config' } = {}) {
   if (typeof process.getuid !== 'function') return;
   const st = fs.statSync(dir);
-  if (st.uid !== process.getuid()) fail(`The config folder ${dir} belongs to another user. Choose a folder in your home directory with --config.`);
+  if (st.uid !== process.getuid()) fail(`The ${what} ${dir} belongs to another user. Choose a folder in your home directory with ${flag}.`);
   if (st.mode & 0o022) {
     if (dir === path.dirname(defaultConfigPath({}))) fs.chmodSync(dir, 0o700);
-    else fail(`Other users can write to the config folder ${dir}, so the console will not save secrets there. Run chmod 700 on it, or choose a folder only you can write to with --config.`);
+    else fail(`Other users can write to the ${what} ${dir}, so the console will not save secrets there. Run chmod 700 on it, or choose a folder only you can write to with ${flag}.`);
   }
 }
 
@@ -124,7 +134,8 @@ export const isLocalHost = hostname => LOCAL.has(hostname);
 
 // Values end up in an env file (docker), single-quoted in a systemd EnvironmentFile and in a YAML
 // Secret. A single quote or a line break would break the systemd file, so neither is allowed anywhere.
-export const envSafe = v => typeof v === 'string' && !/['\r\n]/.test(v);
+// Other control characters (NUL and the rest) have no place in a setting either.
+export const envSafe = v => typeof v === 'string' && !/['\x00-\x08\x0a-\x1f\x7f]/.test(v);
 export function text(v, label, { required = true, max = 2000 } = {}) {
   const s = typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : v == null ? '' : fail(`${label} must be text.`);
   if (!s && required) fail(`${label} is required.`);
@@ -386,10 +397,10 @@ spec:
   # ingressClassName: nginx${named ? `
   tls:
     - hosts:
-        - ${host}
+        - "${host}"
       secretName: ${NS}-tls` : ''}
   rules:
-    - ${named ? `host: ${host}
+    - ${named ? `host: "${host}"
       http` : 'http'}:
         paths:
           - path: /

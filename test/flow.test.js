@@ -169,7 +169,7 @@ test('deploy files for every target carry the saved setup', async () => {
   assert.equal(k.files[0].name, 'portal.yaml');
   assert.ok(k.files[0].content.includes('replicas: 3'));
   assert.ok(k.files[0].content.includes(`SESSION_SECRET: "${secret}"`));
-  assert.ok(k.files[0].content.includes('host: portal.example.com'));
+  assert.ok(k.files[0].content.includes('host: "portal.example.com"'));
   assert.deepEqual(k.commands.map(c => c.command), ['kubectl apply -f portal.yaml', 'kubectl -n ai-user-portal rollout status deploy/ai-user-portal']);
 
   const l = (await get('/api/deploy?target=linux')).body;

@@ -61,11 +61,12 @@ export async function freePort(from = 8180, to = 8199) {
   return null;
 }
 
-// docker run for the demo Keycloak: on 127.0.0.1 only, known to Keycloak as http://localhost:<port>, so the
-// issuer is the same for the browser and for the console and portal on this computer.
+// docker run for the demo Keycloak: on 127.0.0.1 only, known to Keycloak as http://127.0.0.1:<port>, so the
+// issuer is the same for the browser and for the console and portal on this computer. Not localhost: that name
+// can reach another program listening on ::1 first, which Docker does not hold.
 export const runArgs = port => ['run', '-d', '--name', DEMO_CONTAINER, '--label', 'ai-user-portal=demo-idp',
   '-p', `127.0.0.1:${port}:8080`, '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=admin', '-e', 'KC_BOOTSTRAP_ADMIN_PASSWORD',
-  '-e', `KC_HOSTNAME=http://localhost:${port}`, DEMO_IMAGE, 'start-dev'];
+  '-e', `KC_HOSTNAME=http://127.0.0.1:${port}`, DEMO_IMAGE, 'start-dev'];
 
 /* ── Keycloak's admin API ── */
 export class KeycloakError extends Error {}

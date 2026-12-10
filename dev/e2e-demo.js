@@ -126,7 +126,7 @@ try {
   }
   check('Demo: Keycloak runs and is set up', s.running && !s.error, s.error || (!started && `start: ${st.status} ${st.body?.error}`) || `${Math.round((Date.now() - t0) / 1000)} s, container ${s.container}`);
   if (!s.running) throw new Error('the demo provider did not start');
-  check('Demo: the issuer is on localhost', /^http:\/\/localhost:81\d\d\/realms\/ai-user-portal-demo$/.test(s.issuer), s.issuer);
+  check('Demo: the issuer is on 127.0.0.1', /^http:\/\/127\.0\.0\.1:81\d\d\/realms\/ai-user-portal-demo$/.test(s.issuer), s.issuer);
   const inspect = Bun.spawnSync(['docker', 'inspect', '-f', '{{json .HostConfig.PortBindings}} {{index .Config.Labels "ai-user-portal"}}', DEMO_CONTAINER]).stdout.toString();
   check('Docker: the container listens on 127.0.0.1 only, with its label', /"HostIp":"127\.0\.0\.1"/.test(inspect) && !/"HostIp":""/.test(inspect) && inspect.trim().endsWith('demo-idp'));
   const ps = Bun.spawnSync(['ps', '-axww', '-o', 'command']).stdout.toString();

@@ -62,6 +62,19 @@ test('a role the console cannot give: the account it made is removed again', asy
   assert.equal(auditLines().at(-1).outcome, 'error');
 });
 
+// A Superuser whose role IAM did not return never becomes the user portal's account.
+for (const [what, answer] of [['refuses', 403], ['fails', [503, { error: 'down' }]], ['answers without a list', { count: 0 }], ['lists no row for it', { count: 0, items: [] }]]) {
+  test(`IAM ${what}: a Superuser is refused, not saved as the user portal's account`, async () => {
+    mock.state.policiesAnswer = answer;
+    const r = await post('/api/setup/scm', su());
+    mock.state.policiesAnswer = undefined;
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.match(r.body.error, /can change keys/);
+    assert.deepEqual([cfg().scm.clientId, cfg().keyAdmin.clientId, cfg().steps.scm], ['', '', undefined]);
+    assert.ok(!Object.values(envObject(cfg())).some(v => v.includes(mock.keyAdmin.clientSecret)));
+  });
+}
+
 test('a Superuser: the console makes the user portal a View Only account, and keeps the Superuser as key admin', async () => {
   const r = await post('/api/setup/scm', su());
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -129,7 +142,10 @@ test('delete: the console deletes the account it made, one already gone included
   const id = cfg().scm.made.id;
   const r = await post('/api/setup/account/remove', {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.match(r.body.name, /^ai-user-portal-[0-9a-f]{6}$/);
+  // The accounts made before and no longer used (someone removed one; one did not sign in in time) go too.
+  assert.equal(r.body.names.length, 3);
+  assert.ok(r.body.names.every(n => /^ai-user-portal-[0-9a-f]{6}$/.test(n)));
+  assert.deepEqual(cfg().retired, []);
   assert.ok(!mock.state.accounts.some(a => a.id === id));
   assert.equal(cfg().scm.made, undefined);
   assert.equal(cfg().scm.clientId, '');
@@ -142,7 +158,7 @@ test('delete: the console deletes the account it made, one already gone included
   assert.equal((await post('/api/setup/scm', su())).status, 200);
   mock.state.accounts = [];
   assert.equal((await post('/api/setup/account/remove', {})).status, 200, 'an account someone removed already');
-  assert.equal(auditLines().filter(l => l.audit === 'account.remove' && l.outcome === 'ok').length, 2);
+  assert.equal(auditLines().filter(l => l.audit === 'account.remove' && l.outcome === 'ok').length, 4);
 });
 
 test('a View Only account is the user portal\'s own, as before, and no account is made', async () => {
@@ -153,4 +169,57 @@ test('a View Only account is the user portal\'s own, as before, and no account i
   assert.equal(mock.state.accounts.length, made);
   assert.equal(cfg().scm.clientId, mock.env.SCM_CLIENT_ID);
   assert.equal(cfg().scm.made, undefined);
+});
+
+test('IAM refused: a View Only account still works, since it cannot write keys', async () => {
+  mock.state.policiesAnswer = 403;
+  const r = await post('/api/setup/scm', viewOnly());
+  mock.state.policiesAnswer = undefined;
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.account, 'view-only');
+  assert.equal(cfg().scm.clientId, mock.env.SCM_CLIENT_ID);
+});
+
+// An account the console made stays recorded until the console deletes it.
+test('a View Only account after a made one: the made account is kept on record, and Delete account removes it', async () => {
+  assert.equal((await post('/api/setup/scm', su())).status, 200);
+  const a = cfg().scm.made;
+  assert.ok(a);
+  const r = await post('/api/setup/scm', viewOnly());
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(cfg().scm.made, undefined);
+  assert.deepEqual(cfg().retired.map(x => x.id), [a.id]);
+  assert.ok(mock.state.accounts.some(x => x.id === a.id), 'not deleted while a running portal may use it');
+  const del = await post('/api/setup/account/remove', {});
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.deepEqual(del.body.names, [a.name]);
+  assert.ok(!mock.state.accounts.some(x => x.id === a.id));
+  assert.deepEqual(cfg().retired, []);
+  assert.equal(cfg().scm.clientId, mock.env.SCM_CLIENT_ID, 'the account the admin gave stays');
+  assert.ok(cfg().steps.scm);
+});
+
+test('entering the made account by hand keeps it the console\'s to delete', async () => {
+  assert.equal((await post('/api/setup/scm', su())).status, 200);
+  const a = mock.state.accounts.find(x => x.id === cfg().scm.made.id);
+  const r = await post('/api/setup/scm', { clientId: a.client_id, clientSecret: a.client_secret, tsgId: mock.env.SCM_TSG_ID });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(cfg().scm.made.id, a.id);
+  assert.deepEqual(cfg().retired, []);
+});
+
+test('a re-check that makes a new account keeps the old one on record, and Delete account removes both', async () => {
+  const a = cfg().scm.made;
+  mock.state.accountsAsleep = true;
+  const r = await post('/api/setup/scm', { ...su(), clientSecret: '' });
+  mock.state.accountsAsleep = false;
+  assert.equal(r.status, 400);
+  const b = cfg().scm.made;
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual(cfg().retired.map(x => x.id), [a.id]);
+  const del = await post('/api/setup/account/remove', {});
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.deepEqual(del.body.names, [a.name, b.name]);
+  assert.ok(!mock.state.accounts.some(x => x.id === a.id || x.id === b.id));
+  assert.deepEqual([cfg().retired, cfg().scm.made, cfg().scm.clientId], [[], undefined, '']);
 });

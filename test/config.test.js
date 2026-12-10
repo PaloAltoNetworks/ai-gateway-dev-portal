@@ -185,7 +185,7 @@ test('kubernetes: one file with Namespace, Secret (JSON-escaped), the reveals Co
     'allowPrivilegeEscalation: false', 'drop: ["ALL"]', 'cpu: 100m', 'memory: 128Mi', 'cpu: 500m', 'memory: 256Mi',
     'serviceAccountName: ai-user-portal', 'name: REVEAL_STORE\n              value: kubernetes',
     'readinessProbe:', 'livenessProbe:', 'path: /healthz', 'containerPort: 3000', 'secretRef:', 'targetPort: 3000', 'port: 80',
-    'type: ClusterIP', 'secretName: ai-user-portal-tls', 'host: portal.example.com', '- portal.example.com',
+    'type: ClusterIP', 'secretName: ai-user-portal-tls', 'host: "portal.example.com"', '- "portal.example.com"',
     'seccompProfile:\n          type: RuntimeDefault', '# ingressClassName: nginx', 'ingressclass.kubernetes.io/is-default-class']) {
     assert.ok(y.includes(s), s);
   }

@@ -67,16 +67,25 @@ async function portalAs(email, extra = envObject(cfg())) {
 
 /* ── Who a service key belongs to ── */
 
+// An owner label such as __proto__ is a name like any other, not a crash.
+test('an identifier named __proto__ or constructor is only a name', () => {
+  const settings = parseServiceKeys('service_owner', '{"__proto__":["ana.lee@example.com"],"constructor":["tom@example.com"]}');
+  assert.deepEqual(serviceKeyLabels({ service_owner: '__proto__ constructor toString' }, settings), [
+    { key: 'service_owner', value: '__proto__ constructor toString', emails: ['ana.lee@example.com', 'tom@example.com'], unknown: ['tostring'] }]);
+  assert.deepEqual(serviceKeyLabels({ service_owner: 'constructor' }, { metadataKeys: ['service_owner'], owners: {} }),
+    [{ key: 'service_owner', value: 'constructor', emails: [], unknown: ['constructor'] }]);
+});
+
 test('a label names its owners by email, or by an identifier mapped to emails, in any case, several at once', () => {
   const settings = parseServiceKeys('service_owner, team', JSON.stringify(OWNERS));
-  assert.deepEqual(settings, { metadataKeys: ['service_owner', 'team'], owners: { 'team-data': ['sarah.chen@example.com', 'diane.kowalski@example.com'] } });
+  assert.deepEqual({ ...settings, owners: { ...settings.owners } }, { metadataKeys: ['service_owner', 'team'], owners: { 'team-data': ['sarah.chen@example.com', 'diane.kowalski@example.com'] } });
   assert.deepEqual(serviceKeyLabels({ service_owner: 'TEAM-DATA; Ana.Lee@example.com ops', environment: 'x' }, settings), [
     { key: 'service_owner', value: 'TEAM-DATA; Ana.Lee@example.com ops', emails: ['sarah.chen@example.com', 'diane.kowalski@example.com', 'ana.lee@example.com'], unknown: ['ops'] },
   ]);
   assert.deepEqual(serviceKeyLabels({ team: 'team-data', service_owner: ' ' }, settings).map(l => l.key), ['team'], 'an empty label is no label');
   assert.deepEqual(serviceKeyLabels({ environment: 'Production' }, settings), []);
   assert.deepEqual(serviceKeyLabels({ service_owner: 'x@example.com' }, { metadataKeys: [] }), [], 'nothing without settings');
-  assert.deepEqual(parseServiceKeys('', ''), { metadataKeys: [], owners: {} });
+  assert.deepEqual({ ...parseServiceKeys('', ''), owners: { ...parseServiceKeys('', '').owners } }, { metadataKeys: [], owners: {} });
   assert.throws(() => parseServiceKeys('service owner'), /not a metadata key name/);
   assert.throws(() => parseServiceKeys('service_owner', '{oops'), /must be JSON/);
   assert.throws(() => parseServiceKeys('service_owner', '["a"]'), /JSON object/);
