@@ -70,6 +70,16 @@
   .saved-in { margin-top: var(--space-6); font-size: 13px; line-height: 18px; color: var(--muted); }
   .saved-in + .term-group { margin-top: var(--space-4); }
 
+  /* Readiness checks & Decisions settings */
+  .readiness-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-3); }
+  .readiness-item { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
+  .readiness-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .readiness-title { font-weight: var(--weight-semibold); color: var(--ink); font-size: var(--text-sm); }
+  .readiness-sub { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+  .readiness-meta { font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
+  .decisions-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
+  .decisions-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
   /* Boot skeleton */
   .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
   .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
@@ -363,6 +373,95 @@ const DeployPage = ({ me, doc, sub, go }) => {
   );
 };
 
+/* ── Readiness checks (batched /v1/decisions noul checks with fallback) ── */
+const ReadinessSection = () => {
+  const [wsId, setWsId] = useState('');
+  const state = useApi(`/api/readiness${wsId ? `?workspace=${encodeURIComponent(wsId)}` : ''}`);
+  const d = state.data;
+  const toneOf = c => (c.status === 'ready' ? 'success' : c.severity === 'danger' ? 'danger' : c.severity === 'warning' ? 'warning' : 'info');
+  return (
+    <Section title="Guardrail & onboarding readiness"
+      description="Evaluates workspace budget caps, guardrail policies, key expiration, and sign-in state."
+      actions={d?.workspaces?.length > 1 && (
+        <WorkspacePicker workspaces={d.workspaces} current={d.workspaces.find(w => w.id === d.workspace?.id) || d.workspaces[0]} onChange={setWsId} />
+      )}>
+      <Loaded state={state} what="readiness checks" skeleton={<SkeletonLines rows={4} />}>{r => (
+        <div className="stack">
+          <div className="decisions-row">
+            <Tag tone={r.overall === 'ready' ? 'success' : r.overall === 'blocked' ? 'danger' : 'warning'}>
+              {r.readyCount} of {r.totalCount} ready
+            </Tag>
+            <span className="readiness-meta">
+              {r.source === 'decisions'
+                ? 'Evaluated via /v1/decisions (batched noul checks)'
+                : 'Evaluated with local heuristics (configure Decisions in Settings to use /v1/decisions)'}
+            </span>
+          </div>
+          <div className="readiness-grid">
+            {r.checks.map(c => (
+              <article key={c.id} className="card readiness-item">
+                <div className="readiness-head">
+                  <span className="readiness-title">{c.label}</span>
+                  <Tag tone={toneOf(c)}>{c.badge}</Tag>
+                </div>
+                {c.remediation && <div className="readiness-sub">{c.remediation}</div>}
+                {c.probability != null && (
+                  <div className="readiness-meta">Confidence: {Math.round(c.probability * 100)}%</div>
+                )}
+              </article>
+            ))}
+          </div>
+        </div>
+      )}</Loaded>
+    </Section>
+  );
+};
+
+/* ── Decisions settings (configurable decision-model slug & gateway key) ── */
+const DecisionsSettingsSection = ({ setupInfo }) => {
+  const saved = setupInfo.data?.values?.decisions || { enabled: false, model: '', hasApiKey: false };
+  const [enabled, setEnabled] = useState(saved.enabled);
+  const [model, setModel] = useState(saved.model || '');
+  const [apiKey, setApiKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    setEnabled(saved.enabled);
+    setModel(saved.model || '');
+  }, [saved.enabled, saved.model]);
+  const saveDecisions = async () => {
+    setBusy(true); setNotice(null);
+    const r = await post('/api/settings/decisions', { enabled, model: model.trim(), apiKey: apiKey.trim() });
+    setBusy(false);
+    if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
+    setApiKey('');
+    setNotice({ tone: 'success', text: enabled ? 'Saved Decisions settings. Redeploy the user portal to apply.' : 'Turned off /v1/decisions. Local fallbacks will be used.' });
+    setupInfo.reload();
+  };
+  return (
+    <Section title="Decisions API (/v1/decisions)"
+      description="Optional typed-judgment model for guided model selection, readiness checks, and question routing. Falls back cleanly when unavailable.">
+      <div className="decisions-form">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <Switch checked={enabled} onChange={setEnabled} label={enabled ? 'Enabled' : 'Disabled (using local fallbacks)'} aria-label="Enable Decisions API" />
+        {enabled && (
+          <>
+            <Field label="Decision model slug" help="For example @typesafe/jev-latest or @openai/gpt-6-luna.">
+              <Input value={model} mono onChange={setModel} placeholder="@typesafe/jev-latest" />
+            </Field>
+            <Field label="Gateway API key" help={saved.hasApiKey ? 'A key is saved. Leave empty to keep it.' : 'Used only to call /v1/decisions on your AI Gateway.'}>
+              <Input value={apiKey} type="password" mono onChange={setApiKey} placeholder={saved.hasApiKey ? 'Saved (leave empty to keep)' : 'sk-...'} />
+            </Field>
+          </>
+        )}
+        <div className="decisions-row">
+          <Button variant="primary" loading={busy} onClick={saveDecisions}>Save</Button>
+        </div>
+      </div>
+    </Section>
+  );
+};
+
 /* ── Settings ───────────────────────────────────────────────────────────── */
 const SettingsPage = ({ me, setupInfo }) => (
   <>
@@ -371,6 +470,8 @@ const SettingsPage = ({ me, setupInfo }) => (
       <>
         {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
         <SetupSummary setup={s} edit={step => ({ href: `/setup#${step}` })} />
+        <ReadinessSection />
+        <DecisionsSettingsSection setupInfo={setupInfo} />
         <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
         <Terminal label="To start the console again">{me.startCommand}</Terminal>
       </>

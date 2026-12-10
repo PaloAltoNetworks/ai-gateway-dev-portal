@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-17-0">
+<div class="when"><a href="#v1-17-0">1.17.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Guided model selection, workspace readiness checks, and question routing powered by <code>/v1/decisions</code>.</p>
+<ul><li><strong>Guided model and workspace selection.</strong> On Catalog, describe a use case to get a recommended catalog model, optional workspace suggestion, and guardrail/PII protection flags via Prisma AIRS AI Gateway <code>/v1/decisions</code> (<code>choice</code>, <code>score</code>, and <code>noul</code>), with a clean local fallback when <code>/v1/decisions</code> is unavailable.</li><li><strong>Guardrail and onboarding readiness checks.</strong> In the admin console's Settings page, batched <code>noul</code> checks evaluate missing budget caps, guardrail policies, key expiration, and SSO readiness, surfacing clear readiness badges instead of brittle heuristics.</li><li><strong>In-console assistant question routing.</strong> On Getting started, developer questions are classified via <code>/v1/decisions</code> (<code>choice</code> + <code>noul</code>) into quickstart/SDK help, access/key requests, guardrail troubleshooting, or admin escalation before invoking heavier LLM flows.</li><li><strong>Configurable and stateless.</strong> Gate <code>/v1/decisions</code> on a decision-model slug (<code>DECISIONS_MODEL</code>), gateway key (<code>DECISIONS_API_KEY</code>), and <code>DECISIONS_ENABLED</code> flag from Settings or environment variables, with automatic fallback when unconfigured or unsupported.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-16-1">
 <div class="when"><a href="#v1-16-1">1.16.1</a><span>10 December 2026</span></div>
 <div class="notes">

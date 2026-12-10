@@ -60,6 +60,16 @@
   .cat-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-1); min-width: 0; }
   .cat-foot .copy-cell { flex: 1; }
 
+  /* Guided model selection & assistant routing (/v1/decisions) */
+  .guide-card { margin-bottom: var(--space-5); }
+  .guide-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .guide-form .input { flex: 1 1 280px; min-width: 0; }
+  .guide-result { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+  .guide-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .guide-meta { font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
+  .guide-reasons { margin: 0; padding-left: 18px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
+  .assist-section { margin-top: var(--space-6); }
+
   /* Boot skeleton: the same frame as the first screen */
   .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
   .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
@@ -104,6 +114,66 @@
 // The portal name before /api/me answers, and after a sign-out (when document.title names a page).
 let portalName = document.title || PRODUCT;
 const muted = t => <span className="muted">{t}</span>;
+
+const postJson = async (path, body) => {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data;
+};
+
+/* ── Assistant router (on Getting started) ──────────────────────────────── */
+const AssistantRouter = ({ ws, me }) => {
+  const [question, setQuestion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const submit = async () => {
+    const q = question.trim();
+    if (!q) return;
+    setBusy(true); setError(null);
+    try { setRes(await postJson('/api/assistant/route', { question: q, workspaceId: ws.id })); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  return (
+    <Section className="assist-section" title="Ask the portal assistant"
+      description="Describe what you need help with. Questions are routed to the right guide or escalation path.">
+      <Card>
+        <div className="guide-form">
+          <Input value={question} onChange={setQuestion} onEnter={submit}
+            placeholder="e.g. Why was my prompt blocked by a PII guardrail? Or how do I rotate my key?"
+            aria-label="Ask a question" />
+          <Button variant="primary" loading={busy} onClick={submit} disabled={!question.trim()}>Route question</Button>
+        </div>
+        {error && <Alert tone="danger" className="guide-result">{error}</Alert>}
+        {res && (
+          <div className="guide-result" role="status">
+            <div className="guide-row">
+              <Tag tone={res.needsEscalation ? 'warning' : 'accent'}>{res.label}</Tag>
+              {res.needsEscalation && <Tag tone="danger">Admin escalation suggested</Tag>}
+              <span className="guide-meta">
+                {res.source === 'decisions'
+                  ? `Routed via /v1/decisions${res.confidence != null ? ` (${Math.round(res.confidence * 100)}% confidence)` : ''}`
+                  : 'Routed with local fallback'}
+              </span>
+            </div>
+            <div>{res.guidance}</div>
+            {res.nextAction && (
+              <div className="guide-row">
+                <Button size="sm" href={res.nextAction.href}>{res.nextAction.label}</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+    </Section>
+  );
+};
 
 /* ── Getting started ────────────────────────────────────────────────────── */
 const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
@@ -181,6 +251,7 @@ const GetStartedPage = ({ ws, me }) => {
         { title: 'Send a request', state: seen ? 'done' : first ? 'current' : keys.data === undefined && !keys.error ? 'todo' : hasKey || config.jwt ? 'current' : 'locked',
           body: <><Terminal nowrap highlight={[cred]}>{curl}</Terminal>{requestRow}</> },
       ]} />
+      <AssistantRouter ws={ws} me={me} />
     </div>
   );
 };
@@ -521,7 +592,59 @@ const CatalogSkeleton = () => (
   </div>
 );
 
-const CatalogPage = ({ ws, sub, go }) => {
+const ModelGuide = ({ ws, me, choose }) => {
+  const [useCase, setUseCase] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const run = async () => {
+    const q = useCase.trim();
+    if (!q) return;
+    setBusy(true); setError(null);
+    try { setRes(await postJson(`/api/w/${ws.id}/guide`, { useCase: q })); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  return (
+    <Card className="guide-card" title="Guided model & workspace selection">
+      <div className="guide-form">
+        <Input value={useCase} onChange={setUseCase} onEnter={run}
+          placeholder="Describe your use case (e.g. coding assistant, low-latency routing, sensitive customer PII documents)"
+          aria-label="Use case" />
+        <Button variant="primary" loading={busy} onClick={run} disabled={!useCase.trim()}>Recommend</Button>
+      </div>
+      {error && <Alert tone="danger" className="guide-result">{error}</Alert>}
+      {res && (
+        <div className="guide-result" role="status">
+          <div className="guide-row">
+            {res.model && <CopyCell value={res.model} label="Copy recommended model ID" small />}
+            {res.guardrailsRecommended && <Tag tone="warning">Guardrails recommended</Tag>}
+            {res.piiProtectionRecommended && <Tag tone="danger">PII protection applies</Tag>}
+            {res.sensitivityLabel && <Tag>Sensitivity: {res.sensitivityLabel}</Tag>}
+          </div>
+          {res.workspace && res.workspace.id !== ws.id && (
+            <div className="guide-row">
+              <span className="guide-meta">Suggested workspace: <strong>{res.workspace.name}</strong></span>
+              {choose && <Button size="sm" onClick={() => choose(res.workspace.id)}>Switch workspace</Button>}
+            </div>
+          )}
+          {res.alternatives?.length > 0 && (
+            <div className="guide-meta">Alternatives: {res.alternatives.join(', ')}</div>
+          )}
+          {res.reasons?.length > 0 && (
+            <ul className="guide-reasons">{res.reasons.map(r => <li key={r}>{r}</li>)}</ul>
+          )}
+          <div className="guide-meta">
+            {res.source === 'decisions'
+              ? `Powered by /v1/decisions${res.confidence != null ? ` · ${Math.round(res.confidence * 100)}% confidence` : ''}`
+              : 'Local catalog recommendation (/v1/decisions unavailable or not configured)'}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};
+
+const CatalogPage = ({ ws, me, sub, go, choose }) => {
   const catalog = useApi(`/api/w/${ws.id}/catalog`);
   const tab = sub === 'mcp' ? 'mcp' : 'models';
   const c = catalog.data;
@@ -530,7 +653,7 @@ const CatalogPage = ({ ws, sub, go }) => {
     <Segmented className="catalog-tabs" aria-label="Catalog" value={tab} onChange={v => (v === 'mcp' ? go('catalog', 'mcp') : go('catalog'))}
       options={[{ value: 'models', label: 'Models', count: c?.models.length }, { value: 'mcp', label: 'MCP servers', count: c?.mcpServers.length }]} />
     <Loaded state={catalog} what="the catalog" skeleton={<CatalogSkeleton />}>{data => (tab === 'models'
-      ? <ModelCards models={data.models} ws={ws} />
+      ? <>{data.models.length > 0 && <ModelGuide ws={ws} me={me} choose={choose} />}<ModelCards models={data.models} ws={ws} /></>
       : <McpCards servers={data.mcpServers} ws={ws} />)}</Loaded>
   </>;
 };
@@ -579,7 +702,7 @@ const Portal = ({ me, ws, choose }) => {
       drawerSwitch={<WorkspaceRows me={me} ws={ws} choose={choose} />}
       foot={<SideAccount user={me.user} onSignOut={signOut} />}>
       <main id="main" className="page wrap">
-        <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} />
+        <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} choose={choose} />
       </main>
     </AppShell>
   );

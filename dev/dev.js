@@ -32,6 +32,9 @@ const app = createApp({
   OIDC_ISSUER: idp.issuer, OIDC_CLIENT_ID: idp.clientId, OIDC_CLIENT_SECRET: idp.clientSecret,
   JWT_AUTH: process.env.JWT_AUTH || 'on',   // JWT_AUTH=first bun run dev: the token leads
   GATEWAY_URL: process.env.GATEWAY_URL || `${mock.url}/v1`,
+  DECISIONS_ENABLED: process.env.DECISIONS_ENABLED || 'on',
+  DECISIONS_MODEL: process.env.DECISIONS_MODEL || '@typesafe/jev-latest',
+  DECISIONS_API_KEY: process.env.DECISIONS_API_KEY || 'dev-only-decisions-key',
 });
 app.listen(port, process.env.HOST || '127.0.0.1', () => {
   console.log(`User portal: http://localhost:${port}  (signed in as ${idp.state.email}; mock management plane and AI Gateway: ${mock.url})`);
