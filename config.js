@@ -46,7 +46,9 @@ export const emptyConfig = () => ({
   // How long a sign-in to the user portal lasts (hours, at most a week), and after how many idle minutes it ends
   // (0: never). The user portal's own defaults; other values go to the deploy files.
   sessions: { hours: SESSION_DEFAULTS.hours, idleMinutes: SESSION_DEFAULTS.idleMinutes },
-  sso: { issuer: '', clientId: '', clientSecret: '', emailClaim: 'email' },
+  // backchannelUrl: where the user portal's server reaches the provider when that differs from the issuer, such as an
+  // in-cluster address next to a public one behind a sign-in gate. Browsers and issuer checks keep the issuer.
+  sso: { issuer: '', clientId: '', clientSecret: '', emailClaim: 'email', backchannelUrl: '' },
   directory: {},
   // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
   // deletes people's user keys. It never reaches the user portal's settings.
@@ -167,6 +169,18 @@ export function httpsUrl(v, label, example) {
   return s.replace(/\/+$/, '');
 }
 
+// The address a server reaches the sign-in provider at instead of its issuer, such as
+// http://keycloak.example.svc:8080/realms/example: https or http (an in-cluster address), with no user name,
+// password, ? or #. Returns it without a trailing slash.
+export function backchannelUrl(v, label, example) {
+  const s = text(v, label);
+  let u;
+  try { u = new URL(s); } catch { fail(`${label} is not a URL. Enter it in full, for example ${example}.`); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') fail(`${label} must start with https:// or http://, for example ${example}.`);
+  if (u.username || u.password || u.search || u.hash || /[?#]/.test(s)) fail(`${label} cannot contain a user name, a password, a ? or a #.`);
+  return s.replace(/\/+$/, '');
+}
+
 // An origin: scheme, host and optional port. No path, query or fragment; a trailing slash is dropped.
 export function origin(v, label, example) {
   const s = httpsUrl(v, label, example);
@@ -219,6 +233,7 @@ export function configToEnv(cfg) {
   if (ses.hours != null && ses.hours !== SESSION_DEFAULTS.hours) add('SESSION_HOURS', ses.hours);
   if (ses.idleMinutes != null && ses.idleMinutes !== SESSION_DEFAULTS.idleMinutes) add('SESSION_IDLE_MINUTES', ses.idleMinutes);
   add('OIDC_ISSUER', cfg.sso.issuer);
+  if (cfg.sso.backchannelUrl) add('OIDC_BACKCHANNEL_URL', cfg.sso.backchannelUrl);
   add('OIDC_CLIENT_ID', cfg.sso.clientId);
   add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
   if (cfg.sso.emailClaim && cfg.sso.emailClaim !== 'email') add('OIDC_EMAIL_CLAIM', cfg.sso.emailClaim);

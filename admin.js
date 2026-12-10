@@ -24,7 +24,7 @@ import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } fro
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
-  text, httpsUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
+  text, httpsUrl, backchannelUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -361,8 +361,9 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   }
 
   /* ── Sign-in (OIDC) ── */
-  async function discover(issuer) {
-    const at = `${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`;
+  // via: the address to reach the provider at instead of its issuer (its backchannel address), or ''.
+  async function discover(issuer, via = '') {
+    const at = `${(via || issuer).replace(/\/+$/, '')}/.well-known/openid-configuration`;
     let r;
     try { r = await timed(at, {}, 10); } catch (err) { fail(`Could not reach your SSO provider at ${at}: ${netReason(err, 10)}.`); }
     if (!r.ok) fail(`Your SSO provider answered HTTP ${r.status} at ${at}. Check the issuer URL.`);
@@ -372,18 +373,32 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     return d;
   }
 
+  // Where the console and the user portal's server reach a provider when its issuer's address does not work from
+  // there: the sign-in step's backchannel address, or the demo Keycloak's own address when browsers use another.
+  // Browsers, and every check of the issuer, keep the issuer.
+  const underBase = (u, b) => typeof u === 'string' && !!b && (u === b || u.startsWith(`${b}/`) || u.startsWith(`${b}?`));
+  const viaBackchannel = (u, issuer, via) => (via && underBase(u, issuer) ? via + u.slice(issuer.length) : u);
+  function backchannelOf(issuer) {
+    const i = String(issuer || '').replace(/\/+$/, '');
+    if (i && cfg.sso.backchannelUrl && i === cfg.sso.issuer) return cfg.sso.backchannelUrl;
+    if (i && i === demoIssuer()) return demoBackchannel();
+    return '';
+  }
+
   async function setupSso(b) {
     const publicUrl = portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
-    // The saved secret is reused only for the same provider and client: never sent to another issuer.
+    const backchannel = String(b.backchannelUrl ?? '').trim()
+      ? backchannelUrl(b.backchannelUrl, 'Address the portal uses to reach your provider', 'http://keycloak.example.svc:8080/realms/example') : '';
+    // The saved secret is reused only for the same provider, client and address: never sent anywhere else.
     const clientSecret = text(b.clientSecret, 'Client secret', { required: false })
-      || (issuer === cfg.sso.issuer && clientId === cfg.sso.clientId ? cfg.sso.clientSecret : '');
+      || (issuer === cfg.sso.issuer && clientId === cfg.sso.clientId && backchannel === (cfg.sso.backchannelUrl || '') ? cfg.sso.clientSecret : '');
     if (!clientSecret) fail('Client secret is required.');
     const emailClaim = text(b.emailClaim, 'Email claim', { required: false, max: 200 }) || 'email';
     if (/\s|"/.test(emailClaim)) fail('Email claim cannot contain spaces or quotes.');
 
-    const d = await discover(issuer);
+    const d = await discover(issuer, backchannel);
     if (String(d.issuer || '').replace(/\/+$/, '') !== issuer) {
       fail(`Your SSO provider calls itself ${d.issuer || '(no issuer)'}, but you entered ${issuer}. Enter the issuer exactly as your SSO provider shows it.`);
     }
@@ -391,14 +406,20 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     // but they check the client first, so invalid_client means the ID or secret is wrong.
     let credentials = 'unconfirmed';
     const te = (() => { try { return new URL(d.token_endpoint); } catch { return null; } })();
+    // A provider that names its backchannel address for server calls already (Keycloak with a dynamic backchannel
+    // hostname) is fine: that address is the admin's own.
+    const teOnBackchannel = !!te && !!backchannel && underBase(d.token_endpoint, backchannel);
     // The user portal sends the secret only to a token endpoint on the issuer's own address, and so does setup.
-    if (te && te.origin !== new URL(issuer).origin) {
+    if (te && !teOnBackchannel && te.origin !== new URL(issuer).origin) {
       fail(`Your SSO provider's token endpoint, ${te.origin}, is not on the issuer's address, ${new URL(issuer).origin}. The user portal signs in only with a provider whose endpoints are on its issuer's address.`);
     }
-    if (te && (te.protocol === 'https:' || (te.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(te.hostname)))) {
+    // Called where the user portal's server calls it: at the backchannel address when there is one.
+    const probe = te && new URL(viaBackchannel(d.token_endpoint, issuer, backchannel));
+    const viaBack = teOnBackchannel || (!!probe && probe.href !== te.href);
+    if (probe && (viaBack || probe.protocol === 'https:' || (probe.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(probe.hostname)))) {
       let r, j = {};
       try {
-        r = await timed(te, {
+        r = await timed(probe, {
           method: 'POST',
           redirect: 'error',
           headers: {
@@ -419,7 +440,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     }
     const next = draft();
     next.portal = { ...next.portal, publicUrl, sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
-    next.sso = { ...next.sso, issuer, clientId, clientSecret, emailClaim };
+    next.sso = { ...next.sso, issuer, clientId, clientSecret, emailClaim, backchannelUrl: backchannel };
     next.steps.sso = now();
     save(next);
     // Whether AI Gateway already takes this provider's tokens: then people get one in the user portal at once.
@@ -813,19 +834,22 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     .filter(k => k && k.kty === 'RSA' && (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256') && typeof k.kid === 'string' && KID.test(k.kid)
       && typeof k.n === 'string' && typeof k.e === 'string' && Buffer.from(k.n, 'base64url').length >= 256)
     .map(({ kid, n, e }) => ({ kty: 'RSA', kid, use: 'sig', alg: 'RS256', n, e }));
+  // The keys are read where the console reaches the provider (backchannelOf); jwksUri is the address as published.
   async function providerKeys(issuer) {
-    const d = await discover(issuer);
+    const via = backchannelOf(issuer);
+    const d = await discover(issuer, via);
     if (String(d.issuer || '').replace(/\/+$/, '') !== issuer) fail(`Your identity provider calls itself ${d.issuer || '(no issuer)'}, but the issuer is ${issuer}. Enter it exactly as your provider shows it.`);
-    let at;
-    try { at = new URL(d.jwks_uri); } catch { fail(`The OpenID configuration of ${issuer} names no jwks_uri, so its signing keys cannot be read.`); }
-    if (!(at.protocol === 'https:' || (at.protocol === 'http:' && isLocalHost(at.hostname)))) fail(`Your identity provider publishes its signing keys at ${at.href}, which is not https://.`);
+    let published, at;
+    try { published = new URL(d.jwks_uri); at = new URL(viaBackchannel(d.jwks_uri, issuer, via)); } catch { fail(`The OpenID configuration of ${issuer} names no jwks_uri, so its signing keys cannot be read.`); }
+    const viaBack = !!via && (at.href !== published.href || underBase(d.jwks_uri, via));
+    if (!(viaBack || published.protocol === 'https:' || (published.protocol === 'http:' && isLocalHost(published.hostname)))) fail(`Your identity provider publishes its signing keys at ${published.href}, which is not https://.`);
     let r;
     try { r = await timed(at, { redirect: 'error' }, 10); } catch (err) { fail(`Could not read your identity provider's signing keys at ${at.href}: ${netReason(err, 10)}.`); }
     if (!r.ok) fail(`Your identity provider answered HTTP ${r.status} at ${at.href}.`);
     const keys = signingKeys(await r.json().catch(() => null));
     if (!keys.length) fail(`Your identity provider publishes no RSA signing key of 2048 bits or more at ${at.href}. AI Gateway accepts only RS256 tokens signed with one.`);
     if (keys.length > 20) fail(`Your identity provider publishes ${keys.length} signing keys. AI Gateway can hold up to 20 from one provider.`);
-    return { jwksUri: at.href, keys };
+    return { jwksUri: published.href, keys };
   }
   // The organisations of the workspaces the key admin can reach: on a tenant, one.
   // strict: every workspace must say, or none is used. Changing the organisations' signing keys must reach all
@@ -998,6 +1022,9 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   };
   const demoIssuer = () => (demoAt || cfg.demo.port || demo.baseUrl ? `${demoPublic()}/realms/${demoIdp.DEMO_REALM}` : null);
   const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
+  // A Keycloak at a URL that browsers reach at another address: the console and the user portal's server reach its
+  // realm at the address they share with it (AIUP_DEMO_KEYCLOAK_URL), not the public one.
+  const demoBackchannel = () => (demoAt && demoAt.url !== demoAt.publicUrl ? `${demoAt.url}/realms/${demoIdp.DEMO_REALM}` : '');
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
   // A setup that ran the demo in Docker, opened by a console set to a Keycloak at a URL. Taking it over would drop
   // the container's admin password and leave sign-in and AI Gateway on the Docker issuer, so every demo action
@@ -1224,7 +1251,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     await demoUp();
     const next = draft();
     if (!demoSignsIn()) next.demo = { ...next.demo, ssoBefore: cfg.steps.sso ? { sso: cfg.sso, publicUrl: cfg.portal.publicUrl, step: cfg.steps.sso } : null };
-    next.sso = { issuer: demoIssuer(), clientId: demoIdp.DEMO_CLIENT, clientSecret: cfg.demo.clientSecret, emailClaim: 'email' };
+    next.sso = { issuer: demoIssuer(), clientId: demoIdp.DEMO_CLIENT, clientSecret: cfg.demo.clientSecret, emailClaim: 'email', backchannelUrl: demoBackchannel() };
     next.portal = { ...next.portal, publicUrl: next.portal.publicUrl || 'http://localhost:3000', sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
     next.steps.sso = now();
     save(next);
@@ -1404,7 +1431,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
         : { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret, portalAccount: null },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
-      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, demo: demoSignsIn(), scannedIssuer },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, backchannelUrl: cfg.sso.backchannelUrl || '', demo: demoSignsIn(), scannedIssuer },
       jwt: jwtState(),
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
@@ -1768,7 +1795,8 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     const name = 'Sign-in is wired';
     if (!cfg.steps.sso) return { name, ok: false, detail: 'Sign-in is not set up. Set it up in Settings, then deploy the new files.' };
     let d;
-    try { d = await discover(cfg.sso.issuer); } catch (err) {
+    // Read where the user portal's server reads it; the browser's redirect is compared with the public address.
+    try { d = await discover(cfg.sso.issuer, backchannelOf(cfg.sso.issuer)); } catch (err) {
       return { name, ok: false, detail: `Sign-in could not be checked. ${err instanceof Fail ? err.message : 'Your SSO provider could not be reached.'}` };
     }
     let r;
