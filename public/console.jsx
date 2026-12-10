@@ -18,7 +18,7 @@ const sessionReady = (async () => {
   q.delete('k');
   window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
   try {
-    const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+    const r = await fetch('api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.session) {
       sessionToken = data.session;
@@ -126,7 +126,7 @@ const JwtLead = ({ lead, onChange }) => {
     if (v === value || busy) return;
     const was = value;
     setValue(v); setBusy(true); setError(null);
-    const r = await post('/api/setup/jwt-lead', { lead: v });
+    const r = await post('api/setup/jwt-lead', { lead: v });
     setBusy(false);
     if (r.ok) onChange?.(r.lead); else { setValue(was); setError(r.error); }
   };

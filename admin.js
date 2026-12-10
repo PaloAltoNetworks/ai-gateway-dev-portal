@@ -23,7 +23,7 @@ import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } fro
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
-  text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
+  text, httpsUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -106,8 +106,11 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
 // demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+// basePath: the path the console is served under behind a proxy, such as /portal/admin ('' at the root).
+export function createAdminConsole({ configPath, port, token, basePath = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
+  const base = String(basePath).replace(/\/+$/, '');
+  if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests with when each began and was last used. They end
   // like the user portal's sign-ins (cfg.sessions): after its hours, or its idle minutes without a request.
@@ -351,7 +354,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
 
   async function setupSso(b) {
-    const publicUrl = origin(b.publicUrl, 'User portal address', 'https://portal.example.com');
+    const publicUrl = portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
     // The saved secret is reused only for the same provider and client: never sent to another issuer.
@@ -1674,13 +1677,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { to = new URL(r.headers.get('location') || '', base); } catch { return { name, ok: false, detail: `${base}/auth/login sent an address that is not a URL.` }; }
     const want = new URL(d.authorization_endpoint);
     // A portal from 1.4.0 on that cannot start sign-in sends the browser back to itself with ?auth=<outcome>.
-    const auth = to.origin === base && to.searchParams.get('auth');
+    const home = (to.origin + to.pathname).replace(/\/+$/, '') === base;
+    const auth = home && to.searchParams.get('auth');
     if (auth) {
       const why = (SIGN_IN_NOTICES[auth] || 'Sign-in failed.').replace(/\.$/, '');
       return { name, ok: false, detail: `The portal could not start sign-in: ${why[0].toLowerCase()}${why.slice(1)}. Its logs say why.` };
     }
     if (to.origin + to.pathname !== want.origin + want.pathname) {
-      if (to.origin === base) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
+      if (home) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
       return { name, ok: false, detail: `The portal sends people to ${to.origin + to.pathname}, but your SSO provider signs people in at ${want.origin + want.pathname}. Check OIDC_ISSUER.` };
     }
     const cid = to.searchParams.get('client_id'), ru = to.searchParams.get('redirect_uri');
@@ -1712,8 +1716,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let u;
     try { u = new URL(raw); } catch { fail('Enter the portal address in full, for example https://portal.example.com.'); }
     if (!['http:', 'https:'].includes(u.protocol)) fail('The portal address must start with https:// or http://.');
-    if (u.pathname.replace(/\/+$/, '') || u.search || u.hash) fail('Enter the portal address without a path, for example https://portal.example.com.');
-    const base = u.origin;
+    const path = basePathOf(raw);
+    if (path === null || u.search || u.hash) fail('Enter the portal address, with the path it is served under if it has one, for example https://portal.example.com or https://tools.example.com/portal.');
+    const base = u.origin + path;
     const [up, ...rest] = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
     const checks = [up, ...rest];
     // With a key admin, the portal must hold the delivery key, or people cannot see the keys made for them.
@@ -1806,7 +1811,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       return res.end('The admin console answers only on 127.0.0.1 and localhost. Open the link printed in the terminal.');
     }
     const url = new URL(req.url, `http://${host}`);
-    const p = url.pathname, route = `${req.method} ${p}`;
+    let p = url.pathname;
+    // Under a base path every request carries it; /healthz answers without it too.
+    if (base && p !== '/healthz') {
+      if (p === base) { res.writeHead(301, { Location: `${base}/${url.search}` }); return res.end(); }
+      if (!p.startsWith(`${base}/`)) return html(res, 404, page('Not found', `<h1 style="font-size:20px">Not found</h1><p><a href="${base}/" style="color:#3451E0">Go to the admin console</a></p>`));
+      p = p.slice(base.length);
+    }
+    const route = `${req.method} ${p}`;
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'admin-console' });
 
     // The pages are the same for everyone and hold no data. The page reads the one-time code from ?k=,
@@ -1814,7 +1826,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
     if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
     if (req.method === 'GET' && serveVendor(req, res, p)) return;
-    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#3451E0">Go to the admin console</a></p>'));
+    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', `<h1 style="font-size:20px">Not found</h1><p><a href="${base}/" style="color:#3451E0">Go to the admin console</a></p>`));
 
     const authed = sessionLive(digest(bearer(req) ?? '').toString('base64'));
     if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });

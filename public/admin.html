@@ -124,8 +124,8 @@
      To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
      npm package file). They sit after #root so the loading screen paints while they load. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<script src="/vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
-<script src="/vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
+<script src="vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
 
 <!-- The admin console after setup: Deploy and Settings. admin.js inlines public/shared.jsx and
      public/console.jsx at the markers below and compiles the JSX once at startup. -->
@@ -227,7 +227,7 @@ const DeployCheck = ({ me }) => {
   const run = async () => {
     if (!url.trim()) return setRes({ ok: false, error: 'Enter the address of your user portal.' });
     setBusy(true);
-    const r = await post('/api/deploy/check', { url: url.trim().replace(/\/+$/, '') });
+    const r = await post('api/deploy/check', { url: url.trim().replace(/\/+$/, '') });
     setBusy(false);
     setRes(r);
   };
@@ -322,7 +322,7 @@ const ScaleSection = ({ replicas, setReplicas, doc }) => {
 };
 
 const AutoscaleFiles = ({ opts }) => {
-  const gen = useFiles(`/api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`, 'scale');
+  const gen = useFiles(`api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`, 'scale');
   return (
     <div className="stack tight scale-files">
       <Loaded state={gen} what="the autoscaling files" skeleton={<SkeletonLines rows={4} />}>{g => <>
@@ -342,7 +342,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
   const choose = t => { saveTarget(t); go('deploy', t); };
   const [replicas, setReplicas] = useState(2);
   const r = useDebounced(replicas, 400);
-  const gen = useFiles(`/api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
+  const gen = useFiles(`api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
   const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
 
   return (
@@ -355,7 +355,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
         </Alert>
       )}
       {!me.signIn && (
-        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="/setup#sso">Set up sign-in</Button>}>
+        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="setup#sso">Set up sign-in</Button>}>
           Set up sign-in before you deploy. The user portal does not start without it.
         </Alert>
       )}
@@ -375,7 +375,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
 /* ── Readiness checks (batched /v1/decisions noul checks with fallback) ── */
 const ReadinessSection = () => {
   const [wsId, setWsId] = useState('');
-  const state = useApi(`/api/readiness${wsId ? `?workspace=${encodeURIComponent(wsId)}` : ''}`);
+  const state = useApi(`api/readiness${wsId ? `?workspace=${encodeURIComponent(wsId)}` : ''}`);
   const d = state.data;
   const toneOf = c => (c.status === 'ready' ? 'success' : c.severity === 'danger' ? 'danger' : c.severity === 'warning' ? 'warning' : 'info');
   return (
@@ -430,7 +430,7 @@ const DecisionsSettingsSection = ({ setupInfo }) => {
   }, [saved.enabled, saved.model]);
   const saveDecisions = async () => {
     setBusy(true); setNotice(null);
-    const r = await post('/api/settings/decisions', { enabled, model: model.trim(), apiKey: apiKey.trim() });
+    const r = await post('api/settings/decisions', { enabled, model: model.trim(), apiKey: apiKey.trim() });
     setBusy(false);
     if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
     setApiKey('');
@@ -471,7 +471,7 @@ const SessionsSection = ({ setupInfo }) => {
   useEffect(() => { setHours(String(saved.hours)); setIdle(String(saved.idleMinutes)); }, [saved.hours, saved.idleMinutes]);
   const save = async () => {
     setBusy(true); setNotice(null);
-    const r = await post('/api/settings/sessions', { hours: Number(hours), idleMinutes: Number(idle) });
+    const r = await post('api/settings/sessions', { hours: Number(hours), idleMinutes: Number(idle) });
     setBusy(false);
     if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
     setNotice({ tone: 'success', text: 'Saved. Redeploy the user portal to apply it there.' });
@@ -500,7 +500,7 @@ const SettingsPage = ({ me, setupInfo }) => (
     <Loaded state={setupInfo} what="your setup" skeleton={<SkeletonLines rows={8} />}>{s => (
       <>
         {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
-        <SetupSummary setup={s} edit={step => ({ href: `/setup#${step}` })} />
+        <SetupSummary setup={s} edit={step => ({ href: `setup#${step}` })} />
         <ReadinessSection />
         <SessionsSection setupInfo={setupInfo} />
         <DecisionsSettingsSection setupInfo={setupInfo} />
@@ -530,7 +530,7 @@ const WorkspacePicker = ({ workspaces, current, onChange }) => (workspaces.lengt
 const NoKeyAdmin = () => (
   <>
     <PageHeader title="Keys" />
-    <Empty title="No key admin account" action={<Button href="/setup#keyadmin">Add one</Button>}>
+    <Empty title="No key admin account" action={<Button href="setup#keyadmin">Add one</Button>}>
       To make and change people's keys here, add a key admin account in setup.
     </Empty>
   </>
@@ -560,7 +560,7 @@ const ServiceKeyForm = ({ labelKeys, identifiers, busy, onMake, onCancel }) => {
 
 // The workspace is the sub-route (#keys/<workspace ID>), so a link can open one.
 const KeysPage = ({ sub, go, doc }) => {
-  const info = useApi(`/api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
+  const info = useApi(`api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
   const [busy, setBusy] = useState(null);         // the key ID, user ID or 'all' being worked on
   const [notice, setNotice] = useState(null);     // { tone, text, sub }
   const [confirm, setConfirm] = useState(null);   // { revoke: row } | { all: n } | { handOff: service key }
@@ -569,7 +569,7 @@ const KeysPage = ({ sub, go, doc }) => {
 
   const act = async (id, path, body, done) => {
     setBusy(id); setNotice(null); setConfirm(null);
-    const r = await post(`/api/keys/${path}`, { workspaceId: d.workspace.id, ...body });
+    const r = await post(`api/keys/${path}`, { workspaceId: d.workspace.id, ...body });
     setBusy(null);
     setNotice(r.ok ? done(r) : { tone: 'danger', text: r.error });
     info.reload();
@@ -589,7 +589,7 @@ const KeysPage = ({ sub, go, doc }) => {
 
   const makeService = async f => {
     setBusy('new'); setNotice(null); setConfirm(null);
-    const r = await post('/api/keys/service', { workspaceId: d.workspace.id, name: f.name.trim(), owners: f.owners, label: f.label,
+    const r = await post('api/keys/service', { workspaceId: d.workspace.id, name: f.name.trim(), owners: f.owners, label: f.label,
       expiresAt: f.ends ? daysFromNow(Number(f.ends)) : null });
     setBusy(null);
     if (r.ok) setMaking(false);
@@ -668,7 +668,7 @@ const KeysPage = ({ sub, go, doc }) => {
               : 'Hand service keys to the people who own them, by a label in each key\'s metadata.'}
             actions={<>
               {data.serviceKeys && !making && <Button size="sm" icon="plus" onClick={() => { setNotice(null); setConfirm(null); setMaking(true); }}>New service key</Button>}
-              <Button size="sm" href="/setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>
+              <Button size="sm" href="setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>
             </>}>
             {making && <ServiceKeyForm labelKeys={data.labelKeys} identifiers={data.identifiers} busy={busy === 'new'} onMake={makeService} onCancel={() => setMaking(false)} />}
             {confirm?.handOff && (
@@ -693,7 +693,7 @@ const KeysPage = ({ sub, go, doc }) => {
 // The console copies the provider's public signing keys to AI Gateway, and keeps them current with Update.
 // Turning it on reveals the issuer and scope; turning it off asks first.
 const JwtSection = ({ doc, go }) => {
-  const info = useApi('/api/keys/jwt');
+  const info = useApi('api/keys/jwt');
   const [form, setForm] = useState(null);       // { issuer, scope } while turning on
   const [busy, setBusy] = useState(null);       // 'on' | 'off'
   const [notice, setNotice] = useState(null);   // { tone, text }
@@ -701,7 +701,7 @@ const JwtSection = ({ doc, go }) => {
   const d = info.data;
   const send = async (body, done) => {
     setBusy(body.enabled === false ? 'off' : 'on'); setNotice(null); setAskOff(false);
-    const r = await post('/api/keys/jwt', body);
+    const r = await post('api/keys/jwt', body);
     setBusy(null);
     if (r.ok) { setForm(null); setNotice(done(r)); } else setNotice({ tone: 'danger', text: r.error });
     info.reload();
@@ -805,8 +805,8 @@ const fmtWhen = t => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'nu
 const claimText = v => (Array.isArray(v) ? v.join(' ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 const DemoPage = ({ doc, go }) => {
-  const st = useApi('/api/demo');
-  const sugg = useApi('/api/demo/suggestions');
+  const st = useApi('api/demo');
+  const sugg = useApi('api/demo/suggestions');
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [confirm, setConfirm] = useState(false);
@@ -826,10 +826,10 @@ const DemoPage = ({ doc, go }) => {
     st.reload();
     return r;
   };
-  const refreshEvents = async () => { setBusy('events'); const r = await api('/api/demo/events').catch(e => ({ error: e.message })); setBusy(null); setEvents(r); };
+  const refreshEvents = async () => { setBusy('events'); const r = await api('api/demo/events').catch(e => ({ error: e.message })); setBusy(null); setEvents(r); };
   const getToken = async email => {
     setBusy('token'); setTok(null);
-    const r = await post('/api/demo/token', { email });
+    const r = await post('api/demo/token', { email });
     setBusy(null);
     setTok(r);
   };
@@ -859,13 +859,13 @@ const DemoPage = ({ doc, go }) => {
                   ]} />}
                   {confirm
                     ? <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(false)}>Cancel</Button>
-                        <Button size="sm" variant="danger" loading={busy === 'remove'} onClick={() => act('remove', '/api/demo/remove', {}, r => (r.notes?.length ? { tone: 'warning', text: r.notes.join(' ') } : { tone: 'success', text: 'Removed the demo provider.' })).then(() => setConfirm(false))}>Remove</Button></>}>
+                        <Button size="sm" variant="danger" loading={busy === 'remove'} onClick={() => act('remove', 'api/demo/remove', {}, r => (r.notes?.length ? { tone: 'warning', text: r.notes.join(' ') } : { tone: 'success', text: 'Removed the demo provider.' })).then(() => setConfirm(false))}>Remove</Button></>}>
                         <div>Remove the demo provider?</div>
                         <div className="alert-sub">{[d.jwt.on && 'JWT is turned off, so AI Gateway drops its keys.', d.signIn && (d.before ? `Sign-in goes back to ${d.before}.` : 'The user portal has no sign-in until you set one up.'), 'The container and its people are deleted.'].filter(Boolean).join(' ')}</div>
                       </Alert>
                     : <div className="demo-row">
-                        {up ? <Button size="sm" loading={busy === 'stop'} onClick={() => act('stop', '/api/demo/stop')}>Stop</Button>
-                          : <Button variant="primary" loading={busy === 'start'} onClick={() => act('start', '/api/demo/start')}>{d.admin ? 'Start again' : 'Start'}</Button>}
+                        {up ? <Button size="sm" loading={busy === 'stop'} onClick={() => act('stop', 'api/demo/stop')}>Stop</Button>
+                          : <Button variant="primary" loading={busy === 'start'} onClick={() => act('start', 'api/demo/start')}>{d.admin ? 'Start again' : 'Start'}</Button>}
                         {d.admin && <Button size={up ? 'sm' : 'md'} variant="ghost" onClick={() => setConfirm(true)}>Remove</Button>}
                       </div>}
                 </div> },
@@ -876,12 +876,12 @@ const DemoPage = ({ doc, go }) => {
                 { key: 'email', title: 'Email', render: p => <>{p.email}{p.outsider && <>{' '}<Tag>In no workspace</Tag></>}</> },
                 { key: 'password', title: 'Password', render: p => <CopyCell value={p.password} label={`Copy the password for ${p.email}`} small /> },
                 { key: 'actions', title: 'Actions', render: p => !p.outsider && <Button size="sm" variant="ghost" aria-label={`Remove ${p.email}`} disabled={!!busy}
-                    onClick={() => act('people', '/api/demo/people', { emails: people.filter(e => e !== p.email) })}>Remove</Button> },
+                    onClick={() => act('people', 'api/demo/people', { emails: people.filter(e => e !== p.email) })}>Remove</Button> },
               ]} />
               <div className="demo-add">
                 <TagInput value={adding} onChange={setAdding} suggestions={members.filter(e => !people.includes(e))} separators={[',', ' ', ';']}
                   placeholder={members.length ? 'Add people: type a name or email' : 'name@example.com'} aria-label="Add people" />
-                <Button loading={busy === 'people'} onClick={() => adding.length && act('people', '/api/demo/people', { emails: [...people, ...adding] }).then(r => { if (r.ok) setAdding([]); })}>Add</Button>
+                <Button loading={busy === 'people'} onClick={() => adding.length && act('people', 'api/demo/people', { emails: [...people, ...adding] }).then(r => { if (r.ok) setAdding([]); })}>Add</Button>
               </div>
             </div> },
           { key: 'signin', state: d.signIn ? 'done' : up ? 'current' : 'todo', title: 'Sign in with it',
@@ -889,27 +889,27 @@ const DemoPage = ({ doc, go }) => {
               : d.otherSignIn ? `The user portal signs people in with ${d.otherSignIn}. Your settings are kept while you try the demo, and Back puts them back.`
               : 'The user portal has no sign-in yet.',
             body: up && <div className="demo-row">
-              {!d.signIn && <Button variant="primary" loading={busy === 'signin'} onClick={() => act('signin', '/api/demo/sign-in', { use: true })}>Use for sign-in</Button>}
+              {!d.signIn && <Button variant="primary" loading={busy === 'signin'} onClick={() => act('signin', 'api/demo/sign-in', { use: true })}>Use for sign-in</Button>}
               {d.signIn && (d.local.running
                 ? <Button variant="primary" href={d.local.url} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
-                : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', '/api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)}
-              {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', '/api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
+                : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', 'api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)}
+              {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', 'api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
             </div> },
           { key: 'jwt', state: d.jwt.on ? 'done' : up && d.keyAdmin ? 'current' : 'todo', title: 'JWT',
             text: !d.keyAdmin ? 'With a key admin, the console copies the demo provider\'s signing keys to AI Gateway, so its tokens work there.'
               : d.jwt.on ? `AI Gateway accepts tokens from the demo provider. Each lasts ${d.tokenMinutes} minutes.`
               : 'The console copies the demo provider\'s signing keys to your organisation in AI Gateway. The demo provider already adds the claims AI Gateway reads.',
             body: <div className="demo-stack">
-              {!d.keyAdmin ? <div><Button size="sm" href="/setup#keyadmin">Add a key admin</Button></div>
+              {!d.keyAdmin ? <div><Button size="sm" href="setup#keyadmin">Add a key admin</Button></div>
                 : d.jwt.other ? <Alert tone="warning" action={<Button size="sm" onClick={() => go('keys')}>Go to Keys</Button>}>JWT is on with {d.jwt.other}. Turning it on for the demo provider would take that provider's keys out of AI Gateway, so turn JWT off on Keys first.</Alert>
                 : up && !d.jwt.on ? <>
                     <Alert tone="warning">
                       <div>AI Gateway in your organisation then accepts tokens from the demo provider, for anyone in it, until you turn JWT off or remove the demo provider.</div>
                       <div className="alert-sub">Use a test tenant if you can.</div>
                     </Alert>
-                    <div><Button variant="primary" loading={busy === 'jwt'} onClick={() => act('jwt', '/api/demo/jwt', { enabled: true })}>Turn on JWT</Button></div>
+                    <div><Button variant="primary" loading={busy === 'jwt'} onClick={() => act('jwt', 'api/demo/jwt', { enabled: true })}>Turn on JWT</Button></div>
                   </>
-                : d.jwt.on ? <div className="demo-row"><Status status="active" label="On" /><Button size="sm" variant="ghost" loading={busy === 'jwt'} onClick={() => act('jwt', '/api/demo/jwt', { enabled: false })}>Turn off</Button></div>
+                : d.jwt.on ? <div className="demo-row"><Status status="active" label="On" /><Button size="sm" variant="ghost" loading={busy === 'jwt'} onClick={() => act('jwt', 'api/demo/jwt', { enabled: false })}>Turn off</Button></div>
                 : null}
               {up && d.people.length > 0 && <div>
                 <div className="demo-row">
@@ -921,7 +921,7 @@ const DemoPage = ({ doc, go }) => {
                   <div className="demo-token">
                     <Alert tone={tok.gateway.ok || tok.gateway.expected ? 'success' : tok.gateway.ok === null ? 'warning' : 'danger'}
                       action={tok.gateway.code === 'unknown_key' && d.jwt.on && <Button size="sm" loading={busy === 'jwt'}
-                        onClick={() => act('jwt', '/api/demo/jwt', { enabled: true }, () => ({ tone: 'success', text: 'Updated the demo provider\'s keys in AI Gateway.' })).then(r => r.ok && getToken(tok.email))}>Update keys</Button>}>
+                        onClick={() => act('jwt', 'api/demo/jwt', { enabled: true }, () => ({ tone: 'success', text: 'Updated the demo provider\'s keys in AI Gateway.' })).then(r => r.ok && getToken(tok.email))}>Update keys</Button>}>
                       <div>{tok.gateway.text}</div>
                       {tok.missing.length > 0 && <div className="alert-sub">{tok.missing.join(' ')}</div>}
                     </Alert>
@@ -965,14 +965,14 @@ const ICONS = { deploy: 'server', keys: 'key', demo: 'flask', settings: 'sliders
 const navFor = me => Object.entries(PAGES).filter(([k]) => k !== 'keys' || me?.keyAdmin).map(([key, label]) => ({ key, label, icon: ICONS[key], href: `#${key}` }));
 
 function App() {
-  const { me, error, reload } = useMe('/api/admin/me');
-  const setupInfo = useApi('/api/setup');
+  const { me, error, reload } = useMe('api/admin/me');
+  const setupInfo = useApi('api/setup');
   const nav = navFor(me);
   const [page, sub, go] = useHashRoute(Object.keys(PAGES), 'deploy');
   useEffect(() => { document.title = `${PAGES[page]} · Admin console`; }, [page]);
   // The page is served only after setup, but setup can be reopened in another tab; send the admin back to it.
   const unfinished = error === 'Finish setup first';
-  useEffect(() => { if (unfinished) window.location.href = '/setup'; }, [unfinished]);
+  useEffect(() => { if (unfinished) window.location.href = 'setup'; }, [unfinished]);
   const doc = path => docUrl(setupInfo.data?.docsBase, path);
 
   if (me === null) return <NoAccess />;

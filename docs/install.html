@@ -139,6 +139,7 @@
   <tr><td><code>--port N</code></td><td>Listen on port N. Default: the first free port from 4100 to 4199.</td></tr>
   <tr><td><code>--no-open</code></td><td>Do not open the browser. Same as <code>AIUP_NO_OPEN=1</code>.</td></tr>
   <tr><td><code>--config PATH</code></td><td>Save the setup in another file, for example one per environment. Same as <code>AIUP_CONFIG=PATH</code>.</td></tr>
+  <tr><td><code>--base-path PATH</code></td><td>Serve the console under PATH, such as <code>/portal/admin</code>, for a proxy that forwards that path to it. The printed link includes it.</td></tr>
   <tr><td><code>AIUP_VERSION</code></td><td>Install a specific release. End the command with <code>| AIUP_VERSION=v1.1.20 sh</code>.</td></tr>
   <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
 </table></div>
@@ -273,7 +274,7 @@ Client Secret: ...</pre></div>
 <p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see, and they see only the workspaces they are a member of in Strata Cloud Manager.</p>
 <p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up.</p>
 <h3>Portal address</h3>
-<p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>: scheme and host only, no path. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
+<p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>. If a proxy serves the portal under a path, include it, for example <code>https://tools.example.com/portal</code>. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
 <h3>Create the app in your identity provider</h3>
 <ol>
   <li>Create a web application that signs users in with OpenID Connect and keeps a client secret. Not a single-page or native app.</li>

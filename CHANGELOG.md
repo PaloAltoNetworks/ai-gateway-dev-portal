@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0 · 10 December 2026
+
+Both apps can run under a path, behind a proxy that serves other things on the same host.
+
+- **The user portal under a path.** Give `PUBLIC_URL` a path, such as `https://tools.example.com/portal`, and the portal serves its pages, sign-in and API under it. Its cookies go to that path only, and the redirect URI is the path plus `/auth/callback`. `/healthz` also answers at the root, for container health checks. The Kubernetes files route that path.
+- **The admin console under a path.** `ai-user-portal admin --base-path /portal/admin` serves the console under that path, and the printed link includes it.
+- **Setup takes an address with a path.** Sign-in and the deploy check accept the user portal's address with a path. A `?` or `#` part, or a path with characters other than letters, digits and `- . _ ~`, is refused.
+
 ## 1.19.0 · 10 December 2026
 
 Sign-in time limits that admins set, a real sign-out, keys that open only for the key they were made for, and signed releases.

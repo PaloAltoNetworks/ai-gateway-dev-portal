@@ -115,7 +115,7 @@ test('the pages hold no data: served to anyone on this host, with a CSP, React f
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
     const html = await r.text();
     const tags = html.match(/<script src="[^"]+"[^>]*>/g);
-    assert.ok(tags.length === 2 && tags.every(t => /^<script src="\/vendor\/react(-dom)?@18\.3\.1\.js" integrity="sha384-[A-Za-z0-9+/]{64}">$/.test(t)), tags.join('\n'));
+    assert.ok(tags.length === 2 && tags.every(t => /^<script src="vendor\/react(-dom)?@18\.3\.1\.js" integrity="sha384-[A-Za-z0-9+/]{64}">$/.test(t)), tags.join('\n'));
     // Compiled on the server: no Babel download, no text/babel, and only scripts carrying this response's nonce.
     assert.ok(!/text\/babel/i.test(html) && !/@babel\/standalone|babel(\.min)?\.js/i.test(html), p);
     const scripts = inlineScripts(html);
@@ -278,10 +278,13 @@ test('gateway: any HTTP answer counts as reachable', async () => {
   await api('POST', '/api/setup/gateway', { url: 'https://gateway.example.com/v1', portalName: 'Acme AI Portal', skipCheck: true });
 });
 
-test('sign-in: the portal address must be an origin, the issuer must match discovery, the credentials must be accepted', async () => {
-  let r = await unchanged(() => api('POST', '/api/setup/sso', SSO({ publicUrl: 'https://portal.example.com/portal' })));
+test('sign-in: the portal address is an origin and an optional plain path, the issuer must match discovery, the credentials must be accepted', async () => {
+  let r = await unchanged(() => api('POST', '/api/setup/sso', SSO({ publicUrl: 'https://portal.example.com/portal?x=1' })));
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /without a path/);
+  assert.match(r.body.error, /\? or #/);
+  r = await unchanged(() => api('POST', '/api/setup/sso', SSO({ publicUrl: 'https://portal.example.com/a%20b' })));
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /letters, digits/);
   r = await unchanged(() => api('POST', '/api/setup/sso', SSO({ publicUrl: 'http://portal.example.com' })));
   assert.match(r.body.error, /https:\/\//);
   const other = idp.issuer.replace('localhost', '127.0.0.1');
@@ -518,7 +521,8 @@ test('deploy check: unreachable addresses, the admin console itself, and bad inp
   assert.match(r.body.checks[0].detail, /^Could not reach 127\.0\.0\.1:9 from this machine: /);
   r = await api('POST', '/api/deploy/check', { url: base });
   assert.match(r.body.checks[0].detail, /is an admin console/);
-  assert.equal((await api('POST', '/api/deploy/check', { url: 'https://portal.example.com/app' })).status, 400);
+  assert.equal((await api('POST', '/api/deploy/check', { url: 'https://portal.example.com/app?x=1' })).status, 400);
+  assert.equal((await api('POST', '/api/deploy/check', { url: 'https://portal.example.com/a%20b' })).status, 400);
   assert.equal((await api('POST', '/api/deploy/check', { url: 'ftp://portal.example.com' })).status, 400);
   assert.equal((await api('POST', '/api/deploy/check', {})).status, 400);
 });

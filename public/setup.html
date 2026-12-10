@@ -142,8 +142,8 @@
      To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
      npm package file). They sit after #root so the loading screen paints while they load. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<script src="/vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
-<script src="/vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
+<script src="vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
 
 <!-- The admin console's Setup. admin.js inlines public/shared.jsx and public/console.jsx at the markers
      below and compiles the JSX once at startup, so the browser runs plain JavaScript. -->
@@ -234,7 +234,7 @@ const ScmStep = ({ setup, reload, go, doc }) => {
       : !f.tsgId.trim() ? 'Enter the TSG ID.' : null;
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
-    const r = await post('/api/setup/scm', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
+    const r = await post('api/setup/scm', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
     setBusy(false);
     setResult(r);
     if (r.ok) { setF(p => ({ ...p, clientSecret: '' })); reload(); }
@@ -344,7 +344,7 @@ const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
 
   if (!p.sync.connected) {
     if (!usable.length) return null;
-    const connect = () => confirm === dirName && send('/api/setup/connect', { directory: dirName, attribute, confirm }, onConnected);
+    const connect = () => confirm === dirName && send('api/setup/connect', { directory: dirName, attribute, confirm }, onConnected);
     return (
       <div className="tenant-act">
         <Field label="Directory">
@@ -368,13 +368,13 @@ const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
   const taken = name => p.workspaces.list.some(w => w.name.trim().toLowerCase() === name.trim().toLowerCase());
   const clash = chosen.find(r => r.ws === 'new' && taken(r.name));
   const setRow = (i, k) => v => { setRows(rs => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r))); setResult(null); };
-  const map = () => send('/api/setup/map', { mappings: chosen.map(r => (r.ws === 'new'
+  const map = () => send('api/setup/map', { mappings: chosen.map(r => (r.ws === 'new'
     ? { groupId: r.groupId, group: r.group, name: r.name.trim() } : { groupId: r.groupId, group: r.group, workspaceId: r.ws })) }, r => onJob(r.job));
   if (!rows.length) return p.sync.mappedGroups > 0 ? (
     <div className="tenant-act">
       <div className="hint">Every group is mapped. A full sync brings their people in now, not at the next sync (every 15 minutes).</div>
       <Failed result={result} />
-      <div><Button variant="primary" disabled={busy} loading={sending} onClick={() => send('/api/setup/sync', {}, r => onJob(r.job))}>Run a full sync</Button></div>
+      <div><Button variant="primary" disabled={busy} loading={sending} onClick={() => send('api/setup/sync', {}, r => onJob(r.job))}>Run a full sync</Button></div>
     </div>
   ) : <div className="hint tenant-later">The {p.sync.connected} directory has no groups to map yet. Add groups to it, then scan again.</div>;
   return (
@@ -425,7 +425,7 @@ const DemoBuild = ({ p, setup, go, busy, onJob }) => {
   const needConfirm = p.sync.connected !== d.directory;
   const build = async () => {
     setSending(true);
-    const r = await post('/api/setup/demo', { confirm, roster: {
+    const r = await post('api/setup/demo', { confirm, roster: {
       workspaces: ws.map(w => w.name),
       people: rows.map(r => ({ name: r.name, email: r.email, workspaces: ws.filter(w => r.ws.includes(w.id)).map(w => w.name) })),
     } });
@@ -483,7 +483,7 @@ const DemoRemove = ({ p, busy, onJob }) => {
   const needConfirm = d.connectedByConsole && p.sync.connected === d.directory;
   const remove = async () => {
     setSending(true);
-    const r = await post('/api/setup/demo/remove', { confirm });
+    const r = await post('api/setup/demo/remove', { confirm });
     setSending(false);
     setResult(r);
     if (r.ok) onJob(r.job);
@@ -509,11 +509,11 @@ const TenantStep = ({ setup, go, doc }) => {
   const [job, setJob] = useState(null);
   const run = useCallback(() => {
     setState(s => ({ data: s.data, busy: true }));
-    api('/api/setup/scan').then(data => setState({ data }), error => setState(s => ({ data: s.data, error })));
+    api('api/setup/scan').then(data => setState({ data }), error => setState(s => ({ data: s.data, error })));
   }, []);
   useEffect(() => { if (setup.steps.scm) run(); }, [run, setup.steps.scm]);
   // A run started earlier (this page was left and opened again) shows its progress.
-  useEffect(() => { if (setup.steps.scm) api('/api/setup/job').then(r => setJob(r.job), () => {}); }, [setup.steps.scm]);
+  useEffect(() => { if (setup.steps.scm) api('api/setup/job').then(r => setJob(r.job), () => {}); }, [setup.steps.scm]);
   // Waiting for the Cloud Identity Engine to be activated: scan again every 15 seconds.
   useEffect(() => {
     if (state.data?.track !== 'D' || state.busy) return;
@@ -522,7 +522,7 @@ const TenantStep = ({ setup, go, doc }) => {
   }, [state, run]);
   useEffect(() => {
     if (!job?.running) return;
-    const t = setTimeout(() => api('/api/setup/job').then(r => { setJob(r.job); if (!r.job?.running) run(); }, () => setJob(j => ({ ...j }))), 1500);
+    const t = setTimeout(() => api('api/setup/job').then(r => { setJob(r.job); if (!r.job?.running) run(); }, () => setJob(j => ({ ...j }))), 1500);
     return () => clearTimeout(t);
   }, [job, run]);
 
@@ -598,7 +598,7 @@ const GatewayStep = ({ setup, reload, go, doc }) => {
     const missing = !f.url.trim() ? 'Enter the gateway URL.' : !f.portalName.trim() ? 'Enter a portal name.' : null;
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(skipCheck ? 'skip' : 'check');
-    const r = await post('/api/setup/gateway', { url: f.url.trim().replace(/\/+$/, ''), portalName: f.portalName.trim(), skipCheck });
+    const r = await post('api/setup/gateway', { url: f.url.trim().replace(/\/+$/, ''), portalName: f.portalName.trim(), skipCheck });
     setBusy(null);
     setResult({ ...r, skipped: skipCheck });
     if (r.ok) reload();
@@ -630,17 +630,21 @@ const GatewayStep = ({ setup, reload, go, doc }) => {
 };
 
 /* ── Sign-in ────────────────────────────────────────────────────────────── */
-// The portal must sit at the root of an https origin (http only for localhost). Mirrors admin.js's rule
-// so the redirect URI shown while typing is the one the server will use.
-const parseOrigin = s => {
+// The portal's address: an https origin (http only for localhost), with the path a proxy serves it under if it
+// has one. Mirrors config.js's portalAddress, so the redirect URI shown while typing is the one the server will use.
+const parsePortalAddress = s => {
   const t = String(s || '').trim();
   if (!t) return null;
   let u; try { u = new URL(t); } catch { return { error: 'Enter a full address, for example https://portal.example.com.' }; }
   if (!/^https?:$/.test(u.protocol)) return { error: 'The address must start with https://.' };
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   if (u.protocol === 'http:' && !local) return { error: 'Use https. Plain http works only for localhost.' };
-  if ((u.pathname && u.pathname !== '/') || u.search || u.hash) return { error: `Enter the scheme and host only, for example ${u.origin}.` };
-  return { origin: u.origin, redirectUri: `${u.origin}/auth/callback` };
+  if (u.search || u.hash || /[?#]$/.test(t)) return { error: `Leave out the ? or # part, for example ${u.origin}.` };
+  const path = u.pathname.replace(/\/+$/, ''), parts = path.split('/').slice(1);
+  if (path && (parts.length > 8 || !parts.every(p => /^[A-Za-z0-9._~-]{1,64}$/.test(p) && p !== '.' && p !== '..'))) {
+    return { error: `The path can have letters, digits and - . _ ~ only, for example ${u.origin}/portal.` };
+  }
+  return { address: u.origin + path, redirectUri: `${u.origin + path}/auth/callback` };
 };
 
 const SsoStep = ({ setup, reload, go, doc }) => {
@@ -655,7 +659,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
   const dirty = Object.keys(init).some(k => f[k] !== init[k]);
   const passed = result?.ok || (setup.steps.sso && !dirty && !result);
   const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
-  const origin = parseOrigin(f.publicUrl);
+  const origin = parsePortalAddress(f.publicUrl);
 
   const check = async () => {
     const missing = !f.publicUrl.trim() ? 'Enter the user portal address.' : origin?.error ? origin.error
@@ -663,11 +667,11 @@ const SsoStep = ({ setup, reload, go, doc }) => {
       : !f.clientSecret && !v.hasSecret ? 'Enter the client secret.' : null;
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
-    const r = await post('/api/setup/sso', { publicUrl: origin.origin, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
+    const r = await post('api/setup/sso', { publicUrl: origin.address, issuer: f.issuer.trim(), clientId: f.clientId.trim(),
       clientSecret: f.clientSecret, emailClaim: f.emailClaim.trim() || 'email' });
     setBusy(false);
     setResult(r);
-    if (r.ok) { setF(p => ({ ...p, publicUrl: origin.origin, clientSecret: '' })); reload(); }
+    if (r.ok) { setF(p => ({ ...p, publicUrl: origin.address, clientSecret: '' })); reload(); }
   };
 
   return (
@@ -676,7 +680,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
       actions={<><Back to="gateway" go={go} />
         {!passed && <Button variant="ghost" onClick={() => go('people')}>Skip for now</Button>}
         <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('people')} /></>}>
-      <Field label="User portal address" help="Where developers will open it. Scheme and host only.">
+      <Field label="User portal address" help="Where developers will open it, with the path if a proxy serves it under one.">
         <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
       </Field>
       {origin?.error && <Alert tone="warning">{origin.error}</Alert>}
@@ -743,7 +747,7 @@ const FOUND = { directory: ['success', 'Directory'], added: ['neutral', 'Added h
 const listNames = names => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 const PeopleStep = ({ setup, reload, go, doc }) => {
-  const people = useApi(setup.steps.scm ? '/api/setup/people' : null);
+  const people = useApi(setup.steps.scm ? 'api/setup/people' : null);
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -771,7 +775,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
       directory[email] = id;
     }
     setBusy(true);
-    const r = await post('/api/setup/people', { directory });
+    const r = await post('api/setup/people', { directory });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     reload();
@@ -856,14 +860,14 @@ const KeyAdminStep = ({ setup, reload, go, doc }) => {
       : !f.tsgId.trim() ? 'Enter the TSG ID.' : null;
     if (missing) return setResult({ ok: false, error: missing });
     setBusy('check');
-    const r = await post('/api/setup/keyadmin', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
+    const r = await post('api/setup/keyadmin', { clientId: f.clientId.trim(), clientSecret: f.clientSecret, tsgId: f.tsgId.trim() });
     setBusy(null);
     setResult(r);
     if (r.ok) { setF(p => ({ ...p, clientSecret: '' })); reload(); }
   };
   const remove = async () => {
     setBusy('remove');
-    const r = await post('/api/setup/keyadmin', { remove: true });
+    const r = await post('api/setup/keyadmin', { remove: true });
     setBusy(null);
     setResult(r);
     if (r.ok) { setF({ clientId: '', clientSecret: '', tsgId: setup.values.scm?.tsgId || '' }); reload(); }
@@ -956,9 +960,9 @@ const ServiceKeysStep = ({ setup, reload, go, doc }) => {
     if (!r.ok) setError(r.error);
     return r;
   };
-  const check = async () => { const b = body(); if (b) { const r = await run('preview', '/api/setup/servicekeys/preview', b); if (r.ok) setPreview(r); } };
-  const save = async () => { const b = body(); if (b && (await run('save', '/api/setup/servicekeys', b)).ok) { reload(); go('review'); } };
-  const remove = async () => { if ((await run('remove', '/api/setup/servicekeys', { remove: true })).ok) { setRemoved(true); setPreview(null); reload(); } };
+  const check = async () => { const b = body(); if (b) { const r = await run('preview', 'api/setup/servicekeys/preview', b); if (r.ok) setPreview(r); } };
+  const save = async () => { const b = body(); if (b && (await run('save', 'api/setup/servicekeys', b)).ok) { reload(); go('review'); } };
+  const remove = async () => { if ((await run('remove', 'api/setup/servicekeys', { remove: true })).ok) { setRemoved(true); setPreview(null); reload(); } };
   const upload = async e => {
     const f = e.target.files?.[0];
     e.target.value = '';
@@ -1040,16 +1044,16 @@ const ReviewStep = ({ setup, go }) => {
 
   const finish = async () => {
     setBusy(true);
-    const r = await post('/api/setup/done', {});
+    const r = await post('api/setup/done', {});
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    window.location.href = '/';
+    window.location.href = './';
   };
 
   return (
     <StepFrame title="Review" intro={setup.setupDone ? 'Redeploy the user portal after a change.' : 'Finish to get your deploy files.'}
       actions={<><Back to="servicekeys" go={go} />
-        {setup.setupDone ? <Button variant="primary" href="/#deploy">Go to Deploy</Button>
+        {setup.setupDone ? <Button variant="primary" href="./#deploy">Go to Deploy</Button>
           : <Button variant="primary" loading={busy} disabled={missing.length > 0} onClick={finish}>Finish setup</Button>}</>}>
       {missing.length > 0 && !setup.setupDone && (
         <Alert tone="warning">Finish {missing.map(k => STEPS.find(s => s.key === k).title).join(', ')} first.</Alert>
@@ -1124,7 +1128,7 @@ const SetupFrame = ({ setup, reload }) => {
   const doc = path => docUrl(setup.docsBase, path);
   return (
     <>
-      <ConsoleBar label="Setup" right={setup.setupDone && <Button size="sm" href="/#settings">Back to Settings</Button>} />
+      <ConsoleBar label="Setup" right={setup.setupDone && <Button size="sm" href="./#settings">Back to Settings</Button>} />
       <div className="wrap setup">
         {!narrow && <Rail step={step} setup={setup} go={go} />}
         <main id="main" className="setup-main">
@@ -1142,7 +1146,7 @@ function SetupApp() {
   const [loadError, setLoadError] = useState(null);
   const [locked, setLocked] = useState(false);
 
-  const load = useCallback(() => api('/api/setup').then(setSetup, e => {
+  const load = useCallback(() => api('api/setup').then(setSetup, e => {
     if (e.message === 'Signed out') setLocked(true); else setLoadError(e.message);
   }), []);
   useEffect(() => {

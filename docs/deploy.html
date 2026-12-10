@@ -214,7 +214,7 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>SCM_TSG_ID</code></td><td>The tenant's TSG ID. Required.</td></tr>
   <tr><td><code>GATEWAY_URL</code></td><td>The gateway URL shown in code samples. Required.</td></tr>
   <tr><td><code>PORTAL_NAME</code></td><td>Name in the header and browser tab. Default AI User Portal.</td></tr>
-  <tr><td><code>PUBLIC_URL</code></td><td>The portal's HTTPS address, no path. The redirect URI is this plus <code>/auth/callback</code>.</td></tr>
+  <tr><td><code>PUBLIC_URL</code></td><td>The portal's HTTPS address. Add a path, such as <code>https://tools.example.com/portal</code>, when a proxy serves the portal under one: every page, cookie and redirect stays under it, and <code>/healthz</code> also answers without it. The redirect URI is this plus <code>/auth/callback</code>.</td></tr>
   <tr><td><code>SESSION_SECRET</code></td><td>Signs session cookies. At least 32 characters, the same on every replica.</td></tr>
   <tr><td><code>OIDC_ISSUER</code></td><td>Your identity provider's issuer URL.</td></tr>
   <tr><td><code>OIDC_CLIENT_ID</code></td><td>The SSO app's client ID.</td></tr>

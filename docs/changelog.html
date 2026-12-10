@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-20-0">
+<div class="when"><a href="#v1-20-0">1.20.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Both apps can run under a path, behind a proxy that serves other things on the same host.</p>
+<ul><li><strong>The user portal under a path.</strong> Give <code>PUBLIC_URL</code> a path, such as <code>https://tools.example.com/portal</code>, and the portal serves its pages, sign-in and API under it. Its cookies go to that path only, and the redirect URI is the path plus <code>/auth/callback</code>. <code>/healthz</code> also answers at the root, for container health checks. The Kubernetes files route that path.</li><li><strong>The admin console under a path.</strong> <code>ai-user-portal admin --base-path /portal/admin</code> serves the console under that path, and the printed link includes it.</li><li><strong>Setup takes an address with a path.</strong> Sign-in and the deploy check accept the user portal's address with a path. A <code>?</code> or <code>#</code> part, or a path with characters other than letters, digits and <code>- . _ ~</code>, is refused.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-19-0">
 <div class="when"><a href="#v1-19-0">1.19.0</a><span>10 December 2026</span></div>
 <div class="notes">
