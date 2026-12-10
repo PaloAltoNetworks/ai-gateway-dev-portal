@@ -86,3 +86,14 @@ test('the user page carries the portal name in its title, escaped', async () => 
   const plain = await listen(createApp(env));
   assert.ok((await (await fetch(plain + '/')).text()).includes('<title>AI User Portal</title>'));
 });
+
+test('admin Deploy has no Try it on this machine flow, and Keys has no stale-files warning banner', () => {
+  const adminHtml = read('../public/admin.html');
+  const deployStart = adminHtml.indexOf('const DeployPage =');
+  const deployEnd = adminHtml.indexOf('/* ── Settings', deployStart);
+  const deploySrc = adminHtml.slice(deployStart, deployEnd);
+  assert.ok(!deploySrc.includes('Try it on this machine'), 'DeployPage still mentions Try it on this machine');
+  assert.ok(!deploySrc.includes('/api/deploy/local'), 'DeployPage still calls /api/deploy/local');
+  assert.ok(!adminHtml.includes('useLocalPortal') && !adminHtml.includes('LocalPanel'), 'admin.html still defines local-try components');
+  assert.ok(!adminHtml.includes('People cannot see the keys you make until the user portal runs its latest files'), 'Keys still renders the stale-files warning banner');
+});

@@ -20,7 +20,7 @@ const REPO = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal';
 // The admin console links to these anchors, so each page must define them and list them in its sidebar.
 const ANCHORS = {
   'install.html': ['install', 'service-account', 'tenant', 'gateway', 'sso', 'people', 'key-admin', 'service-keys', 'jwt', 'demo', 'update', 'troubleshooting'],
-  'deploy.html': ['docker', 'kubernetes', 'linux', 'try-locally', 'check', 'scale', 'reference'],
+  'deploy.html': ['docker', 'kubernetes', 'linux', 'check', 'scale', 'reference'],
 };
 const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];
 // Earlier releases link to these pages; they redirect and stay out of every nav.
