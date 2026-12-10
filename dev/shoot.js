@@ -4,7 +4,8 @@
 // Each URL is shot at WIDTHS (default 1440,390) in SCHEMES (default light,dark), as
 // OUT_DIR/<n>-<slug>-<width>-<scheme>.png. A URL prefixed with "visit:" is opened before every shot
 // and not shot itself (to sign in, say). A URL may end with "#click=<css selector>" to click that
-// element after load, then shoot; repeat it ("#click=a#click=b") to click several in turn. Every shot gets a fresh browser, and a shot that hangs is tried once
+// element after load, then shoot; repeat it ("#click=a#click=b") to click several in turn. "#click=fill:<selector>|<text>"
+// types text into that input instead, as a person would (React sees it). Every shot gets a fresh browser, and a shot that hangs is tried once
 // more, then reported. Prints horizontal overflow and page errors. CHROME overrides the browser path.
 // Keep each session short: with these flags a CDP session can stop answering a few seconds after load on
 // any page, even a blank one, so a stall in a long scripted run says nothing about the page.
@@ -67,6 +68,14 @@ async function browser() {
   return { send, evaluate, go, close, errors };
 }
 
+// Runs in the page: sets an input's value through the native setter, so React's onChange fires.
+const fill = (sel, text) => {
+  const el = document.querySelector(sel);
+  if (!el) return;
+  el.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
 async function shoot(url, clicks, width, scheme, file) {
   const b = await browser();
   try {
@@ -75,7 +84,11 @@ async function shoot(url, clicks, width, scheme, file) {
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     for (const v of visits) await b.go(v);
     await b.go(url);
-    for (const click of clicks) { await b.evaluate(`document.querySelector(${JSON.stringify(click)})?.click()`); await wait(clicks.length > 1 ? 600 : 1200); }
+    for (const click of clicks) {
+      const [, sel, text] = click.match(/^fill:(.*?)\|(.*)$/) || [];
+      await b.evaluate(sel ? `(${fill})(${JSON.stringify(sel)}, ${JSON.stringify(text)})` : `document.querySelector(${JSON.stringify(click)})?.click()`);
+      await wait(clicks.length > 1 ? 600 : 1200);
+    }
     const [sw, iw, sh] = JSON.parse(await b.evaluate('JSON.stringify([document.documentElement.scrollWidth, innerWidth, document.documentElement.scrollHeight])'));
     if (sw > iw) console.log(`  overflow: ${path.basename(file)} is ${sw}px wide at ${iw}px`);
     await metrics(Math.min(Math.max(sh, width < 600 ? 844 : 900), 4000));   // the whole page, up to 4000px

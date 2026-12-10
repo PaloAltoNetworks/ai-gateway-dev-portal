@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-10-0">
+<div class="when"><a href="#v1-10-0">1.10.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Try sign-in and JWT end to end with a demo identity provider on your own computer.</p>
+<ul><li><strong>Demo in the console.</strong> Start runs Keycloak in Docker on your computer, open to it alone, and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. Add members of your workspaces as its people, each with a password. An outsider in no workspace is there too.</li><li><strong>Sign in with it.</strong> Use for sign-in points the user portal at the demo provider, and Try it on this machine opens it. Your own sign-in settings are kept, and Back to your provider puts them back.</li><li><strong>JWT with it.</strong> With a key admin, Turn on JWT copies the demo provider's signing key to your organisation. Get a token shows a person's token, its claims, and whether AI Gateway accepts it, with a request to try it with. The outsider's token shows what AI Gateway tells someone who is in no workspace.</li><li><strong>See what the provider saw.</strong> Sign-ins lists each sign-in, code exchange and failure, with Keycloak's reason. Open Keycloak goes to its admin console.</li><li>Remove turns JWT off, puts sign-in back, and deletes the container. Deploy warns while the demo provider signs people in, since a user portal deployed elsewhere cannot reach it. Every change goes to <code>audit.log</code>.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-9-0">
 <div class="when"><a href="#v1-9-0">1.9.0</a><span>10 December 2026</span></div>
 <div class="notes">

@@ -13,7 +13,8 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createApp, compilePage, newNonce, SIGN_IN_NOTICES } from './server.js';
+import { createApp, compilePage, newNonce, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
+import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import {
@@ -81,7 +82,8 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false } = {}) {
+// demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
+export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {} } = {}) {
   if (!configPath) throw new Error('configPath is required');
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
@@ -620,11 +622,11 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { jwksUri: at.href, keys };
   }
   // The organisations of the workspaces the key admin can reach: on a tenant, one.
-  async function orgIds(g) {
-    const ws = await listWorkspaces(g, 'Superuser');
+  async function orgIds(g, who = 'The key admin account', role = 'Superuser') {
+    const ws = await listWorkspaces(g, role);
     const details = await Promise.all(ws.map(w => within(g.wsDetail(w.id), 20).catch(() => null)));
     const ids = [...new Set(details.map(d => d?.organisation_id).filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)))];
-    if (!ids.length) fail('The key admin account cannot read which organisation its workspaces belong to.');
+    if (!ids.length) fail(`${who} cannot read which organisation its workspaces belong to.`);
     return ids;
   }
   const jwtError = (err, doing) => {
@@ -705,6 +707,248 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true };
   }
 
+  /* ── Demo: a Keycloak on this computer as the sign-in provider (demo-idp.js) ── */
+  // Starting takes a while (a download the first time, then Keycloak's own start), so it runs on its own and the
+  // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | configuring, or null.
+  const demoDocker = demo.docker || demoIdp.dockerCli();
+  let demoJob = { phase: null, error: null };
+  const demoBase = () => demo.baseUrl || `http://localhost:${cfg.demo.port}`;
+  const demoIssuer = () => (cfg.demo.port || demo.baseUrl ? `${demoBase()}/realms/${demoIdp.DEMO_REALM}` : null);
+  const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
+  const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
+  const demoKc = () => demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword);
+  const demoRedirects = () => [...new Set([...Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`),
+    ...(cfg.portal.publicUrl ? [`${cfg.portal.publicUrl}/auth/callback`] : [])])];
+  const demoFail = (err, doing) => (err instanceof Fail ? err.message : err instanceof demoIdp.KeycloakError ? err.message
+    : err.code === 'NO_DOCKER' ? 'Demo mode needs Docker. Install Docker Desktop, start it, then try again.' : `The demo provider could not ${doing}: ${err.message}`);
+  async function demoContainer() {
+    try {
+      const r = await demoDocker(['inspect', '-f', '{{.State.Status}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 });
+      if (r.code === 0) return { docker: 'ok', container: r.out || 'unknown' };
+      return { docker: demoIdp.daemonDown(r.err) ? 'stopped' : 'ok', container: 'missing' };
+    } catch (err) {
+      if (err.code === 'NO_DOCKER') return { docker: 'missing', container: 'missing' };
+      throw err;
+    }
+  }
+  async function demoState() {
+    const busy = !!demoJob.phase;
+    const { docker, container } = busy ? { docker: 'ok', container: 'starting' } : await demoContainer();
+    const issuer = demoIssuer(), base = issuer ? demoBase() : null;
+    return {
+      phase: demoJob.phase, error: demoJob.error, docker, container, running: container === 'running' && !!cfg.demo.at,
+      issuer, url: base, adminUrl: base && `${base}/admin/master/console/#/${demoIdp.DEMO_REALM}`,
+      admin: cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
+      clientId: demoIdp.DEMO_CLIENT, tokenMinutes: demoIdp.DEMO_TOKEN_MINUTES,
+      people: cfg.demo.people.map(p => ({ email: p.email, password: p.password, outsider: p.email === demoIdp.OUTSIDER })),
+      signIn: demoSignsIn(), otherSignIn: !demoSignsIn() && cfg.steps.sso ? cfg.sso.issuer : null, before: cfg.demo.ssoBefore?.sso?.issuer || null,
+      keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret),
+      jwt: { on: demoJwt(), other: cfg.jwt.enabled && !demoJwt() ? cfg.jwt.issuer : null },
+      local: localState(), gatewayUrl: cfg.gateway.url,
+    };
+  }
+  // Keycloak answers its OpenID configuration once it is ready to sign people in.
+  async function demoReady(seconds = 180) {
+    const until = Date.now() + seconds * 1000;
+    while (Date.now() < until) {
+      try { if ((await timed(`${demoBase()}/realms/master/.well-known/openid-configuration`, {}, 5)).ok) return; } catch { /* not yet */ }
+      const st = await demoContainer();
+      if (st.container !== 'running') {
+        const logs = await demoDocker(['logs', '--tail', '5', demoIdp.DEMO_CONTAINER]).catch(() => ({ err: '' }));
+        fail(`Keycloak stopped while it was starting: ${demoIdp.firstLine(logs.err || logs.out)}`);
+      }
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    fail(`Keycloak did not get ready in ${seconds} seconds. Try again; the first start after a download can take longer.`);
+  }
+  async function demoProvision() {
+    const [orgId] = await orgIds(gateway(), 'The service account', 'View Only Administrator');
+    const kc = demoKc();
+    await demoIdp.provision(kc, { clientSecret: cfg.demo.clientSecret, redirectUris: demoRedirects(), orgId });
+    await demoIdp.syncPeople(kc, cfg.demo.people);
+    save({ ...draft(), demo: { ...cfg.demo, at: now() } });
+  }
+  async function demoRun() {
+    const v = await demoDocker(['version', '--format', '{{.Server.Version}}'], { timeout: 20_000 });
+    if (v.code !== 0) fail(demoIdp.daemonDown(v.err) ? 'Docker is installed but not running. Start Docker, then try again.' : `Docker did not answer: ${demoIdp.firstLine(v.err)}`);
+    const fresh = !cfg.demo.adminPassword;
+    const port = cfg.demo.port || await demoIdp.freePort();
+    if (!port) fail('Ports 8180 to 8199 are all in use on this computer. Stop a program that uses one of them, then try again.');
+    const next = draft();
+    next.demo = { ...next.demo, port, adminPassword: next.demo.adminPassword || demoIdp.demoSecret(24), clientSecret: next.demo.clientSecret || demoIdp.demoSecret(32),
+      people: next.demo.people.length ? next.demo.people : [{ email: demoIdp.OUTSIDER, password: demoIdp.demoPassword() }] };
+    save(next);
+    let { container } = await demoContainer();
+    // A container left from an earlier demo has another admin password; this one starts over.
+    if (fresh && container !== 'missing') { await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER]); container = 'missing'; }
+    if (container === 'missing') {
+      if ((await demoDocker(['image', 'inspect', '--format', '{{.Id}}', demoIdp.DEMO_IMAGE])).code !== 0) {
+        demoJob.phase = 'downloading';
+        const p = await demoDocker(['pull', demoIdp.DEMO_IMAGE], { timeout: 20 * 60_000 });
+        if (p.code !== 0) fail(`Docker could not download Keycloak: ${demoIdp.firstLine(p.err)}`);
+      }
+      demoJob.phase = 'starting';
+      const r = await demoDocker(demoIdp.runArgs(port), { env: { KC_BOOTSTRAP_ADMIN_PASSWORD: cfg.demo.adminPassword }, timeout: 120_000 });
+      if (r.code !== 0) {
+        await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER]).catch(() => {});
+        fail(/port is already allocated|address already in use/i.test(r.err) ? `Port ${port} is in use on this computer. Stop the program that uses it, then try again.`
+          : `Docker could not start Keycloak: ${demoIdp.firstLine(r.err)}`);
+      }
+    } else if (container !== 'running') {
+      demoJob.phase = 'starting';
+      const r = await demoDocker(['start', demoIdp.DEMO_CONTAINER]);
+      if (r.code !== 0) fail(`Docker could not start Keycloak: ${demoIdp.firstLine(r.err)}`);
+    }
+    demoJob.phase = 'starting';
+    await demoReady();
+    demoJob.phase = 'configuring';
+    await demoProvision();
+    // A new container has new signing keys: with JWT on for the demo provider, AI Gateway gets them too.
+    if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope });
+  }
+  function demoStart() {
+    if (demoJob.phase) return demoState();
+    needScm();
+    demoJob = { phase: 'checking', error: null };
+    demoRun().then(() => { audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); demoJob = { phase: null, error: null }; },
+      err => { audit('demo.start', { outcome: 'error', reason: err.message }); demoJob = { phase: null, error: demoFail(err, 'start') }; });
+    return demoState();
+  }
+  const demoIdle = () => { if (demoJob.phase) fail('Wait for the demo provider to finish starting.'); };
+  async function demoStop() {
+    demoIdle();
+    const r = await demoDocker(['stop', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => fail(demoFail(err, 'stop')));
+    if (r.code !== 0 && !/no such container/i.test(r.err)) fail(`Docker could not stop the demo provider: ${demoIdp.firstLine(r.err)}`);
+    audit('demo.stop', { outcome: 'ok' });
+    return demoState();
+  }
+  const demoUp = async () => {
+    demoIdle();
+    if (!cfg.demo.at || (await demoContainer()).container !== 'running') fail('Start the demo provider first.');
+  };
+  // Who is in the demo provider: the people the admin chose, and the outsider, each with a password of their own.
+  async function demoPeople(b) {
+    demoIdle();
+    const emails = [...new Set((Array.isArray(b.emails) ? b.emails : []).map(e => String(e).trim().toLowerCase()).filter(Boolean))];
+    if (emails.length > 50) fail('Add up to 50 people.');
+    const bad = emails.find(e => !isEmail(e));
+    if (bad) fail(`${bad} is not an email address.`);
+    const had = new Map(cfg.demo.people.map(p => [p.email, p]));
+    const keep = e => had.get(e) || { email: e, password: demoIdp.demoPassword() };
+    const people = [...emails.filter(e => e !== demoIdp.OUTSIDER).map(keep), keep(demoIdp.OUTSIDER)];
+    save({ ...draft(), demo: { ...cfg.demo, people } });
+    if (cfg.demo.at && (await demoContainer()).container === 'running') {
+      try { await demoIdp.syncPeople(demoKc(), people); } catch (err) { fail(demoFail(err, 'change its people')); }
+    }
+    audit('demo.people', { outcome: 'ok', people: people.map(p => p.email) });
+    return demoState();
+  }
+  // People who can sign in to the user portal: members found in the workspaces, for the People list to offer.
+  async function demoSuggestions() {
+    try {
+      const p = await people();
+      return { emails: p.people.filter(x => x.email && x.source !== 'unknown').map(x => ({ email: x.email, workspaces: x.workspaces })).slice(0, 200) };
+    } catch { return { emails: [] }; }
+  }
+  // Use the demo provider for sign-in, keeping the admin's own settings to put back; or put them back. A user
+  // portal running on this computer restarts, so it signs in the new way at once.
+  async function demoSignIn(b) {
+    const restart = async () => { if (local) { stopLocal(); await startLocal().catch(() => {}); } };
+    if (b.use === false) {
+      if (!demoSignsIn()) return demoState();
+      const before = cfg.demo.ssoBefore, next = draft();
+      if (before?.sso?.issuer) { next.sso = before.sso; next.portal = { ...next.portal, publicUrl: before.publicUrl || next.portal.publicUrl }; next.steps.sso = before.step || now(); }
+      else { next.sso = emptyConfig().sso; delete next.steps.sso; }
+      next.demo = { ...next.demo, ssoBefore: null };
+      save(next);
+      audit('demo.signin', { outcome: 'ok', use: false, back_to: before?.sso?.issuer || null });
+      if (local) { stopLocal(); if (cfg.steps.sso) await startLocal().catch(() => {}); }
+      return demoState();
+    }
+    await demoUp();
+    const next = draft();
+    if (!demoSignsIn()) next.demo = { ...next.demo, ssoBefore: cfg.steps.sso ? { sso: cfg.sso, publicUrl: cfg.portal.publicUrl, step: cfg.steps.sso } : null };
+    next.sso = { issuer: demoIssuer(), clientId: demoIdp.DEMO_CLIENT, clientSecret: cfg.demo.clientSecret, emailClaim: 'email' };
+    next.portal = { ...next.portal, publicUrl: next.portal.publicUrl || 'http://localhost:3000', sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
+    next.steps.sso = now();
+    save(next);
+    // The demo client must allow the user portal's address, which may have changed a moment ago.
+    try { await demoIdp.provision(demoKc(), { clientSecret: cfg.demo.clientSecret, redirectUris: demoRedirects(), orgId: (await orgIds(gateway(), 'The service account', 'View Only Administrator'))[0] }); }
+    catch (err) { fail(demoFail(err, 'allow the user portal\'s address')); }
+    audit('demo.signin', { outcome: 'ok', use: true });
+    await restart();
+    return demoState();
+  }
+  // JWT with the demo provider: its signing keys go to AI Gateway, as for any provider. It never replaces the keys
+  // of another provider: that would stop tokens the customer's own apps use.
+  async function demoJwtSet(b) {
+    if (b.enabled === false) {
+      if (demoJwt()) await jwtOff();
+      return demoState();
+    }
+    await demoUp();
+    if (cfg.jwt.enabled && !demoJwt()) fail(`JWT is on with ${cfg.jwt.issuer}. Turning it on for the demo provider would take that provider's keys out of AI Gateway, so turn JWT off on Keys first.`);
+    await jwtOn({ issuer: demoIssuer(), scope: JWT_SCOPE });
+    return demoState();
+  }
+  // AI Gateway's answer as the admin acts on it here (tokenVerdict speaks to the person in the user portal).
+  function demoVerdict(v, email) {
+    const outsider = email === demoIdp.OUTSIDER;
+    if (v.ok) return outsider ? { ...v, text: 'AI Gateway accepts this token, though the outsider is in no workspace. The gateway lets in people who are in none, so check its settings.' } : v;
+    const text = {
+      unknown_key: demoJwt() ? 'AI Gateway does not have the key this token was signed with: the demo provider has new keys. Update them, then get a new token.' : 'AI Gateway does not know the demo provider yet. Turn on JWT, then get a new token.',
+      expired: 'This token has expired. Get a new one.',
+      scope: 'AI Gateway found no scope it accepts in this token.',
+      workspace: outsider ? `AI Gateway refused it: ${email} is in no workspace. This is what someone outside your workspaces sees.`
+        : `AI Gateway could not match ${email} to a workspace. Add them to a workspace in Strata Cloud Manager, then get a new token.`,
+    }[v.code];
+    return text ? { ...v, text, expected: outsider && v.code === 'workspace' } : v;
+  }
+  // A token for one of the demo people, straight from Keycloak (no browser), with what AI Gateway makes of it.
+  async function demoToken(b) {
+    await demoUp();
+    const p = cfg.demo.people.find(x => x.email === String(b.email || '').toLowerCase());
+    if (!p) fail('Choose one of the demo people.');
+    let r, j = {};
+    try {
+      r = await timed(`${demoIssuer()}/protocol/openid-connect/token`, { method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded',
+          authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(demoIdp.DEMO_CLIENT)}:${encodeURIComponent(cfg.demo.clientSecret)}`).toString('base64') },
+        body: new URLSearchParams({ grant_type: 'password', username: p.email, password: p.password, scope: `openid ${cfg.jwt.scope || JWT_SCOPE}` }) }, 15);
+      j = await r.json().catch(() => ({}));
+    } catch { fail('The demo provider did not answer.'); }
+    if (!r.ok || !j.access_token) fail(`Keycloak did not give ${p.email} a token: ${j.error_description || j.error || `HTTP ${r.status}`}.`);
+    const token = j.access_token, c = claimsOf(token), head = headOf(token);
+    const orgs = await orgIds(gateway(), 'The service account', 'View Only Administrator').catch(() => []);
+    const missing = tokenGaps(token, { orgs, email: p.email });
+    const gateway_ = cfg.gateway.url ? demoVerdict(await tokenVerdict(cfg.gateway.url, token), p.email) : { ok: null, text: 'Set up the gateway first.' };
+    audit('demo.token', { outcome: 'ok', email: p.email, kid: head.kid ?? null, gateway: gateway_.code || (gateway_.ok ? 'accepted' : 'unreachable') });
+    const shown = ['iss', 'sub', 'email_id', 'organisation_id', 'scope', 'scopes', 'workspace_slug', 'aud', 'iat', 'exp'];
+    return { email: p.email, token, header: { alg: head.alg ?? null, kid: head.kid ?? null }, expiresAt: Number(c.exp) > 0 ? Number(c.exp) * 1000 : null,
+      claims: shown.filter(k => c[k] !== undefined).map(k => [k, c[k]]), missing, gateway: gateway_, jwtOn: demoJwt() };
+  }
+  async function demoEvents() {
+    await demoUp();
+    try { return { events: await demoIdp.recentEvents(demoKc()) }; } catch (err) { fail(demoFail(err, 'list its sign-ins')); }
+  }
+  // Remove everything the demo changed: its keys in AI Gateway, sign-in (back to the admin's own provider), and
+  // the container. Keys first: without the container no one can sign with its key, but AI Gateway should not
+  // keep a key that is gone.
+  async function demoRemove() {
+    demoIdle();
+    const notes = [];
+    if (demoJwt()) {
+      try { await jwtOff(); } catch (err) { notes.push(`The demo provider's signing keys are still in AI Gateway: ${err.message} Turn JWT off on Keys.`); }
+    }
+    if (demoSignsIn()) await demoSignIn({ use: false });
+    const r = await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => ({ code: 1, err: demoFail(err, 'be removed') }));
+    if (r.code !== 0 && !/no such container/i.test(r.err)) notes.push(`Docker could not remove the container ${demoIdp.DEMO_CONTAINER}: ${demoIdp.firstLine(r.err)}`);
+    save({ ...draft(), demo: emptyConfig().demo });
+    demoJob = { phase: null, error: null };
+    audit('demo.remove', { outcome: notes.length ? 'partial' : 'ok' });
+    return { ...(await demoState()), notes };
+  }
+
   function finishSetup() {
     const missing = REQUIRED_STEPS.filter(s => !cfg.steps[s]);
     if (missing.length) fail(`Finish these steps first: ${missing.map(s => STEP_NAMES[s]).join(', ')}.`, { missing });
@@ -718,7 +962,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
-      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, demo: demoSignsIn() },
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
       serviceKeys: cfg.serviceKeys,
@@ -733,7 +977,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let workspaces = [], workspacesError = null;
     try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
     return {
-      workspaces, workspacesError, signIn: !!cfg.steps.sso, keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      workspaces, workspacesError, signIn: !!cfg.steps.sso, demoSignIn: demoSignsIn(), keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
@@ -965,6 +1209,16 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/revoke': () => keysApi.revoke(body),
       'POST /api/keys/hand-off': () => keysApi.handOff(body),
       'POST /api/keys/service': () => keysApi.createService(body),
+      'GET /api/demo': () => demoState(),
+      'GET /api/demo/suggestions': () => demoSuggestions(),
+      'GET /api/demo/events': () => demoEvents(),
+      'POST /api/demo/start': () => demoStart(),
+      'POST /api/demo/stop': () => demoStop(),
+      'POST /api/demo/remove': () => demoRemove(),
+      'POST /api/demo/people': () => demoPeople(body),
+      'POST /api/demo/sign-in': () => demoSignIn(body),
+      'POST /api/demo/jwt': () => demoJwtSet(body),
+      'POST /api/demo/token': () => demoToken(body),
       'GET /api/keys/jwt': () => jwtInfo(),
       'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
     }[route];

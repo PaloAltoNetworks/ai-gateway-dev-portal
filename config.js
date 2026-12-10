@@ -49,6 +49,10 @@ export const emptyConfig = () => ({
   // JWT: the identity provider whose public signing keys the console copied to AI Gateway (jwksUri, at), the
   // key IDs it copied (so Update and Turn off touch only those), and the scope the user portal asks for.
   jwt: { enabled: false, issuer: '', scope: JWT_SCOPE, jwksUri: '', kids: [], at: null },
+  // Demo mode: a Keycloak the console runs in Docker on this computer as the sign-in provider (demo-idp.js). Its
+  // port, admin password and client secret, the people in it with their passwords, the sign-in settings it
+  // replaced (put back when the admin goes back to their provider), and when it was last set up.
+  demo: { port: null, adminPassword: '', clientSecret: '', people: [], ssoBefore: null, at: null },
   endpoints: {},
   steps: {},
   setupDone: false,

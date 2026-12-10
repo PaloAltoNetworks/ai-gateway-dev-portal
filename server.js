@@ -28,6 +28,42 @@ const js = new Bun.Transpiler({ loader: 'js' });
 const NONCE = '\u0000nonce\u0000';   // cannot occur in a page; split on it once, joined with the nonce per response
 
 // Returns render(nonce) -> HTML. Throws at startup if a page script would need a module import.
+/* ── Tokens from the identity provider, as AI Gateway reads them ── */
+export const claimsOf = token => { try { return JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url')); } catch { return {}; } };
+export const headOf = token => { try { return JSON.parse(Buffer.from(String(token).split('.')[0], 'base64url')); } catch { return {}; } };
+const scopesOf = c => (Array.isArray(c.scopes) ? c.scopes : String(c.scopes ?? c.scope ?? '').split(' ')).map(String).filter(Boolean);
+// What AI Gateway needs that the token does not carry, as the admin would fix it in the provider. orgs: the
+// organisations the person's workspaces belong to; email: whose token it should be.
+export function tokenGaps(token, { orgs = [], email } = {}) {
+  const c = claimsOf(token), head = headOf(token), scopes = scopesOf(c);
+  const mail = String(c.email_id || '').toLowerCase();
+  const slug = typeof c.workspace_slug === 'string' ? c.workspace_slug : null;
+  const missing = [];
+  if (head.alg !== 'RS256') missing.push(`AI Gateway takes RS256 tokens only; this one is ${String(head.alg || 'unsigned').slice(0, 20)}.`);
+  if (!c.organisation_id) missing.push('It has no organisation_id claim.');
+  else if (orgs.length && !orgs.includes(c.organisation_id)) missing.push('Its organisation_id is not your organisation\'s.');
+  if (!scopes.some(x => x.replace(/^portkey\./, '') === 'completions.write')) missing.push('Its scope does not include completions.write.');
+  if (!mail && !slug) missing.push('It has no email_id claim, so AI Gateway cannot tell which workspaces are yours.');
+  else if (mail && email && mail !== email) missing.push('Its email_id is not your email address.');
+  return missing;
+}
+// Whether AI Gateway takes a token: a models list with it, and AI Gateway's own reason when it refuses.
+export async function tokenVerdict(gatewayUrl, token) {
+  let r, j;
+  try {
+    r = await fetch(`${gatewayUrl}/models`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    j = await r.json().catch(() => null);
+  } catch { return { ok: null, text: 'Could not reach AI Gateway to try this token.' }; }
+  if (r.ok) return { ok: true, text: 'AI Gateway accepts this token.' };
+  // AI Gateway's sentence, without its product prefix and error code.
+  const said = String(j?.error?.message || j?.message || '').replace(/^\S+ Error:\s*/, '').replace(/\s*Error Code: \w+\.?\s*$/, '').trim();
+  if (/no matching key/i.test(said)) return { ok: false, code: 'unknown_key', text: 'AI Gateway does not have the key this token was signed with. Ask your admin to update JWT in the admin console.' };
+  if (/expired/i.test(said)) return { ok: false, code: 'expired', text: 'This token has expired. Get a new one.' };
+  if (/no valid scopes/i.test(said)) return { ok: false, code: 'scope', text: 'AI Gateway found no scope it accepts in this token. Ask your admin.' };
+  if (/no workspace could be resolved/i.test(said)) return { ok: false, code: 'workspace', text: 'AI Gateway could not match this token to a workspace you are a member of. Ask your admin.' };
+  return { ok: false, code: 'refused', text: `AI Gateway refused this token (HTTP ${r.status})${said ? `: ${said.slice(0, 200).replace(/\.$/, '')}` : ''}.` };
+}
+
 export function compilePage(html, name = 'page') {
   const out = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>[ \t]*\n?/gi, (tag, attrs, body) => {
     if (/\bsrc\s*=/i.test(attrs)) return /\bsrc\s*=\s*["'][^"']*babel[^"']*["']/i.test(attrs) ? '' : tag;
@@ -477,24 +513,7 @@ export function createApp(env = process.env, opts = {}) {
 
   /* The token the SSO provider just gave this person, once: what it says, what is missing for AI Gateway, and
      whether AI Gateway takes it (one GET /models with it, which runs no model). Logged without the token. */
-  const claimsOf = token => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); } catch { return {}; } };
-  const headOf = token => { try { return JSON.parse(Buffer.from(token.split('.')[0], 'base64url')); } catch { return {}; } };
-  const scopesOf = c => (Array.isArray(c.scopes) ? c.scopes : String(c.scopes ?? c.scope ?? '').split(' ')).map(String).filter(Boolean);
-  async function gatewayCheck(token) {
-    let r, j;
-    try {
-      r = await fetch(`${cfg.userUi.gatewayUrl}/models`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
-      j = await r.json().catch(() => null);
-    } catch { return { ok: null, text: 'Could not reach AI Gateway to try this token.' }; }
-    if (r.ok) return { ok: true, text: 'AI Gateway accepts this token.' };
-    // AI Gateway's sentence, without its product prefix and error code.
-    const said = String(j?.error?.message || j?.message || '').replace(/^\S+ Error:\s*/, '').replace(/\s*Error Code: \w+\.?\s*$/, '').trim();
-    if (/no matching key/i.test(said)) return { ok: false, code: 'unknown_key', text: 'AI Gateway does not have the key this token was signed with. Ask your admin to update JWT in the admin console.' };
-    if (/expired/i.test(said)) return { ok: false, code: 'expired', text: 'This token has expired. Get a new one.' };
-    if (/no valid scopes/i.test(said)) return { ok: false, code: 'scope', text: 'AI Gateway found no scope it accepts in this token. Ask your admin.' };
-    if (/no workspace could be resolved/i.test(said)) return { ok: false, code: 'workspace', text: 'AI Gateway could not match this token to a workspace you are a member of. Ask your admin.' };
-    return { ok: false, code: 'refused', text: `AI Gateway refused this token (HTTP ${r.status})${said ? `: ${said.slice(0, 200).replace(/\.$/, '')}` : ''}.` };
-  }
+  const gatewayCheck = token => tokenVerdict(cfg.userUi.gatewayUrl, token);
   async function tokenApi(req, res, session) {
     const t = openTokenCookie(cookies(req));
     clearTokenCookie(res);
@@ -502,18 +521,9 @@ export function createApp(env = process.env, opts = {}) {
     if (!cfg.jwt) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
     if (!t || t.email !== session.email) { log('none'); return json(res, 410, { error: 'That token was not picked up in time. Get a new one.', code: 'NO_TOKEN' }); }
     const user = await loadUser(session);
-    const c = claimsOf(t.token), head = headOf(t.token), scopes = scopesOf(c);
-    const orgs = [...new Set(user.workspaces.map(w => w.org).filter(Boolean))];
-    const email = String(c.email_id || '').toLowerCase();
+    const c = claimsOf(t.token), head = headOf(t.token);
     const slug = typeof c.workspace_slug === 'string' ? c.workspace_slug : null;
-    // What AI Gateway needs that the token does not carry, as the admin would fix it in the provider.
-    const missing = [];
-    if (head.alg !== 'RS256') missing.push(`AI Gateway takes RS256 tokens only; this one is ${String(head.alg || 'unsigned').slice(0, 20)}.`);
-    if (!c.organisation_id) missing.push('It has no organisation_id claim.');
-    else if (orgs.length && !orgs.includes(c.organisation_id)) missing.push('Its organisation_id is not your organisation\'s.');
-    if (!scopes.some(x => x.replace(/^portkey\./, '') === 'completions.write')) missing.push('Its scope does not include completions.write.');
-    if (!email && !slug) missing.push('It has no email_id claim, so AI Gateway cannot tell which workspaces are yours.');
-    else if (email && email !== session.email) missing.push('Its email_id is not your email address.');
+    const missing = tokenGaps(t.token, { orgs: [...new Set(user.workspaces.map(w => w.org).filter(Boolean))], email: session.email });
     const gateway = await gatewayCheck(t.token);
     log('ok', { exp: c.exp ?? null, kid: head.kid ?? null, gateway: gateway.code || (gateway.ok ? 'accepted' : 'unreachable') });
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });

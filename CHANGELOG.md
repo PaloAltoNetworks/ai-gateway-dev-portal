@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.0 · 10 December 2026
+
+Try sign-in and JWT end to end with a demo identity provider on your own computer.
+
+- **Demo in the console.** Start runs Keycloak in Docker on your computer, open to it alone, and sets it up for the user portal and AI Gateway: a realm, a client, the `completions.write` scope, and the `organisation_id` and `email_id` claims. Add members of your workspaces as its people, each with a password. An outsider in no workspace is there too.
+- **Sign in with it.** Use for sign-in points the user portal at the demo provider, and Try it on this machine opens it. Your own sign-in settings are kept, and Back to your provider puts them back.
+- **JWT with it.** With a key admin, Turn on JWT copies the demo provider's signing key to your organisation. Get a token shows a person's token, its claims, and whether AI Gateway accepts it, with a request to try it with. The outsider's token shows what AI Gateway tells someone who is in no workspace.
+- **See what the provider saw.** Sign-ins lists each sign-in, code exchange and failure, with Keycloak's reason. Open Keycloak goes to its admin console.
+- Remove turns JWT off, puts sign-in back, and deletes the container. Deploy warns while the demo provider signs people in, since a user portal deployed elsewhere cannot reach it. Every change goes to `audit.log`.
+
 ## 1.9.0 · 10 December 2026
 
 Both apps move their navigation to a sidebar, and the console makes service keys.

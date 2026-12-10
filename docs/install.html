@@ -61,6 +61,7 @@
         <li><a href="#key-admin">Key admin</a></li>
         <li><a href="#service-keys">Service keys</a></li>
         <li><a href="#jwt">JWT</a></li>
+        <li><a href="#demo">Demo</a></li>
         <li><a href="#update">Update</a></li>
         <li><a href="#troubleshooting">Troubleshooting</a></li>
       </ul>
@@ -360,6 +361,26 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 
 <h3>Finish setup</h3>
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
+
+<h2 id="demo">Demo</h2>
+<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB.</p>
+<ol>
+  <li>Open <strong>Demo</strong> and click <strong>Start</strong>. Keycloak listens on <code>127.0.0.1</code> only, on a port from 8180 to 8199.</li>
+  <li>Under <strong>People</strong>, add members of your workspaces. Each gets a password to sign in with. <code>outsider@example.com</code> is in no workspace, to show what happens to someone who is not a member.</li>
+  <li>Click <strong>Use for sign-in</strong>, then <strong>Try it on this machine</strong>, and sign in as one of the people. The console keeps your own sign-in settings, and <strong>Back to your provider</strong> puts them back.</li>
+  <li>With the <a href="#key-admin">key admin</a>, click <strong>Turn on JWT</strong>. The console copies the demo provider's signing key to your organisation, as it does for your own provider. Choose a person and click <strong>Get a token</strong> to see its claims and whether AI Gateway accepts it.</li>
+</ol>
+<p>While JWT is on for the demo provider, AI Gateway in your organisation accepts its tokens, so use a test tenant if you can. The console does not turn it on while JWT is on with another provider, as that would take the other provider's keys out of AI Gateway.</p>
+<p><strong>Sign-ins</strong> lists what Keycloak saw: each sign-in, code exchange and failure, with Keycloak's reason. <strong>Open Keycloak</strong> opens its admin console; sign in as <code>admin</code> with the password the copy button gives you.</p>
+<p>A user portal deployed elsewhere cannot reach a provider on your computer, so go back to your provider before you deploy. <strong>Remove</strong> turns JWT off, puts sign-in back, and deletes the container and its people. Every change goes to <code>audit.log</code>.</p>
+<div class="table"><table>
+  <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Demo mode needs Docker. ..."</td><td>Install Docker Desktop, start it, then click <strong>Start</strong> again.</td></tr>
+  <tr><td>"Docker is installed but not running. ..."</td><td>Start Docker, then click <strong>Check again</strong>.</td></tr>
+  <tr><td>"Ports 8180 to 8199 are all in use on this computer. ..."</td><td>Stop a program that uses one of them.</td></tr>
+  <tr><td>"Keycloak did not get ready in 180 seconds. ..."</td><td>Click <strong>Start</strong> again. <code>docker logs ai-user-portal-demo-idp</code> shows why it is slow.</td></tr>
+  <tr><td>"AI Gateway does not have the key this token was signed with: the demo provider has new keys. ..."</td><td>Click <strong>Update keys</strong>, then get a new token.</td></tr>
+</table></div>
 
 <h2 id="update">Update</h2>
 <p>Stop the console, then run the install command again. It replaces the binary and keeps your setup.</p>

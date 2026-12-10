@@ -4,14 +4,17 @@
 // The console's link uses a fixed code in dev that keeps working, so the same link opens the console
 // after each --watch restart, and dev/shoot.js can open it for every screenshot.
 // Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
-// stand-ins at start, so Deploy and Settings can be opened at once.
+// stand-ins at start, so Deploy and Settings can be opened at once. Demo runs a stand-in Keycloak too;
+// DEMO=docker runs the real one in Docker instead.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
+import { startFakeKeycloak } from './fake-keycloak.js';
 import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig } from '../config.js';
 
 const mock = await startMockMgmtPlane({ port: 4020 });
 const idp = await startStubIdp({ port: 4021 });
+const kc = process.env.DEMO === 'docker' ? null : await startFakeKeycloak({ port: 4022 });
 const configPath = path.resolve(import.meta.dir, '..', '.data', 'admin-config.json');
 const cfg = loadConfig(configPath);
 cfg.endpoints = { authUrl: mock.env.SCM_AUTH_URL, controlUrl: mock.env.AIGW_API_BASE_URL, workspaceUrl: mock.env.WORKSPACE_API_URL };
@@ -19,7 +22,7 @@ saveConfig(configPath, cfg);
 
 const port = Number(process.env.PORT) || 4100;
 const token = 'dev-only-admin-token';
-createAdminConsole({ configPath, port, token, docsBase: process.env.DOCS_BASE, reuseLaunchCode: true }).listen(port, '127.0.0.1', async () => {
+createAdminConsole({ configPath, port, token, docsBase: process.env.DOCS_BASE, reuseLaunchCode: true, demo: kc ? { docker: kc.docker, baseUrl: kc.url } : {} }).listen(port, '127.0.0.1', async () => {
   if (process.env.SETUP === 'done') await finishSetup(`http://127.0.0.1:${port}`);
   console.log(`Admin console: http://127.0.0.1:${port}/?k=${token}
 Config: ${configPath}
