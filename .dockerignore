@@ -13,6 +13,7 @@
 !demo-idp.js
 !scan.js
 !plan.js
+!onboard.js
 !public/*.html
 !public/*.jsx
 !public/*.css

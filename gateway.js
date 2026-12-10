@@ -76,6 +76,20 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
   route('PUT', 'admin', AUTH_SETTINGS, [], { body: true }),
 ]);
 
+// Setup's own changes to the tenant, made with the console's Superuser (the key admin account) and only from setup:
+// AI Gateway directory sync (connect, group → workspace mappings, a full sync), workspaces and the scopes they
+// need. Every route was tried live (API-FINDINGS.md). The user portal never gets this list.
+const MAPPING = new RegExp(`^/directory-sync/group-workspace-mappings/${SEG}$`);
+export const ONBOARD_ROUTES = Object.freeze([...KEY_ADMIN_ROUTES,
+  route('PUT', 'admin', /^\/directory-sync$/, [], { body: true }),
+  route('POST', 'admin', /^\/directory-sync\/group-workspace-mappings$/, [], { body: true }),
+  route('DELETE', 'admin', MAPPING, []),
+  route('POST', 'admin', /^\/directory-sync\/force-sync$/, [], { body: true }),
+  route('GET', 'iam', /^\/scopes$/, []),
+  route('POST', 'iam', /^\/scopes$/, [], { body: true }),
+  route('POST', 'workspace', /^\/workspaces$/, [], { body: true }),
+]);
+
 /* ── Service keys handed to people ── */
 // SERVICE_KEY_METADATA names default-metadata keys (service_owner, say). A service key that carries one of them
 // belongs to the people its value names: an email, or an identifier SERVICE_KEY_OWNERS maps to emails. A value
@@ -539,7 +553,19 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     memberCount: async wsId => ((await mgmt('GET', '/dp-members', { query: { workspace_id: wsId, page_size: 100, current_page: 0 } })).data || []).length,
   };
 
-  // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come
+  /* ── Setup's changes to the tenant (ONBOARD_ROUTES; onboard.js decides when) ── */
+  const onboard = {
+    // domains: the one directory AI Gateway syncs from. Answers with the saved settings.
+    connect: (domain, attribute) => mgmt('PUT', '/directory-sync', { plane: 'admin', body: { domains: [domain], user_identity_attr: attribute } }),
+    addMapping: (groupId, wsId) => mgmt('POST', '/directory-sync/group-workspace-mappings', { plane: 'admin', body: { group_unique_identifier: groupId, workspace_id: wsId } }),
+    removeMapping: id => mgmt('DELETE', `/directory-sync/group-workspace-mappings/${id}`, { plane: 'admin' }),
+    forceSync: () => mgmt('POST', '/directory-sync/force-sync', { plane: 'admin', body: {} }),
+    scopes: async () => (await mgmt('GET', '/scopes', { plane: 'iam' })).items || [],
+    createScope: (name, description) => mgmt('POST', '/scopes', { plane: 'iam', body: { name, description } }),
+    createWorkspace: (name, description, scopeName) => mgmt('POST', '/workspaces', { plane: 'workspace', body: { name, description, scope_name: scopeName } }),
+  };
+
+  // scope 'mine': ws.gatewayUserId's user keys.  // scope 'mine': ws.gatewayUserId's user keys. 'users': every user key in the workspace (service keys come
   // from labelledServiceKeys, so a refused service list never hides people's keys).
   async function listKeys(ws, scope) {
     if (scope === 'users') return (await listType(ws, 'user')).map(toKey);
@@ -612,6 +638,6 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     tokenState: () => tokenState(token), lastAuthStatus: () => lastAuthStatus,
     cached, forget: key => cache.delete(key), allWorkspaces, freshWorkspaces, wsDetail, listKeys, toKey, logs, overview, catalog,
     membership, members, ownSealedKey, userKeys, userDirectory: cfg.userDirectory,
-    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys, orgKeys, tenant,
+    labelledServiceKeys, sealedServiceKey, serviceKeys, serviceKeySettings: cfg.serviceKeys, orgKeys, tenant, onboard,
   };
 }

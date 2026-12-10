@@ -5,7 +5,7 @@
 // after each --watch restart, and dev/shoot.js can open it for every screenshot.
 // Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
 // stand-ins at start, so Deploy and Settings can be opened at once. Demo runs a stand-in Keycloak too;
-// DEMO=docker runs the real one in Docker instead. TENANT=b|c|d starts the stand-in tenant in another state.
+// DEMO=docker runs the real one in Docker instead. TENANT=b|b0|c|d starts the stand-in tenant in another state.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
 import { startFakeKeycloak } from './fake-keycloak.js';
@@ -13,10 +13,16 @@ import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig } from '../config.js';
 
 const mock = await startMockMgmtPlane({ port: 4020 });
-// TENANT=b|c|d starts the stand-in tenant in another state, to see each track of Your tenant: b, no group mapped;
-// c, no directory with people; d, no Cloud Identity Engine.
+// TENANT=b|b0|c|d starts the stand-in tenant in another state, to see each track of Your tenant: b, no group mapped;
+// b0, directory sync off; c, no directory with people; d, no Cloud Identity Engine. In b and b0 the Quant Research
+// group has a member, so a full sync brings someone in.
 const tenant = (process.env.TENANT || '').toLowerCase();
-if (tenant === 'b') mock.state.sync.mappings = [];
+if (tenant === 'b' || tenant === 'b0') {
+  mock.state.sync.mappings = [];
+  for (const w of mock.state.workspaces) w.people = [];
+  mock.state.cie.directories[0].groups.find(g => g.id === 'grp-quant').members = ['diana.prince@example.com'];
+}
+if (tenant === 'b0') mock.state.sync.domain = null;
 if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories = []; }
 if (tenant === 'd') mock.state.cie = null;
 const idp = await startStubIdp({ port: 4021 });

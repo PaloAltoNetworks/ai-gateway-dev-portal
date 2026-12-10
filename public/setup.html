@@ -79,6 +79,9 @@
   .tenant-list li { overflow-wrap: anywhere; }
   .tenant-why { margin: 0 0 var(--space-3); max-width: 65ch; }
   .tenant-later { margin-top: var(--space-3); }
+  .tenant-act { margin-top: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
+  .tenant-ws { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .tenant-ws > * { flex: 1 1 160px; min-width: 0; }
   .tcard .input { min-width: 0; }
 
   @media (max-width: 959px) {
@@ -287,13 +290,123 @@ const Directories = ({ list, connected }) => !list.length ? <span className="uns
   </ul>
 );
 
+// Track B: connect AI Gateway to a directory, then map groups to workspaces and run a full sync. The console
+// makes these changes with the key admin account (onboard.js); a run's progress comes from /api/setup/job.
+const ATTRS = [{ value: 'Mail', label: 'Email address' }, { value: 'User Principal Name', label: 'User principal name' }];
+const JOB_STATES = { done: 'done', running: 'current', waiting: 'current' };
+const JOB_TAGS = { waiting: ['warning', 'Still running'], failed: ['danger', 'Failed'] };
+const MAX_ROWS = 50;
+
+const JobProgress = ({ job }) => (
+  <Card title={job.kind === 'sync' ? 'Full sync' : 'Groups and workspaces'}>
+    <Steps size="sm" titleAs="h3" items={job.steps.map(st => ({
+      key: st.id, state: JOB_STATES[st.state],
+      title: <>{st.title}{st.state === 'running' && <> <Spinner /></>}{JOB_TAGS[st.state] && <> <Tag tone={JOB_TAGS[st.state][0]}>{JOB_TAGS[st.state][1]}</Tag></>}</>,
+      text: st.detail,
+    }))} />
+    {job.error && <Alert tone="danger">{job.error}</Alert>}
+  </Card>
+);
+
+const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
+  const usable = p.cie.directories.filter(d => d.ready && d.users > 0 && !d.demo).sort((a, b) => b.users - a.users);
+  const [dirName, setDir] = useState(usable[0]?.name || '');
+  const [attribute, setAttr] = useState('Mail');
+  const [confirm, setConfirm] = useState('');
+  const [rows, setRows] = useState(() => p.suggestions.slice(0, MAX_ROWS).map(sg => ({
+    groupId: sg.group.id, group: sg.group.name, on: !sg.create, ws: sg.create ? 'new' : sg.workspace.id, name: sg.workspace.name })));
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState(null);
+  const send = async (path, body, then) => {
+    setSending(true);
+    const r = await post(path, body);
+    setSending(false);
+    setResult(r);
+    if (r.ok) then(r);
+  };
+
+  if (!setup.values.keyAdmin?.hasSecret) return (
+    <Alert tone="warning" action={<Button size="sm" onClick={() => go('keyadmin')}>Go to Key admin</Button>}>
+      Setup makes these changes with the key admin account, a Superuser. Add it, then come back here.
+    </Alert>
+  );
+
+  if (!p.sync.connected) {
+    if (!usable.length) return null;
+    const connect = () => confirm === dirName && send('/api/setup/connect', { directory: dirName, attribute, confirm }, onConnected);
+    return (
+      <div className="tenant-act">
+        <Field label="Directory">
+          <RadioCards value={dirName} onChange={v => { setDir(v); setConfirm(''); setResult(null); }} options={usable.map(d => ({
+            value: d.name, title: d.name, description: `${PROVIDERS[d.type] || d.type || 'Directory'} · ${plural(d.users, 'person', 'people')}` }))} />
+        </Field>
+        <Field label="Match people by" help="How AI Gateway finds a person from the directory when they sign in. Most organisations use the email address.">
+          <Segmented value={attribute} onChange={setAttr} options={ATTRS} />
+        </Field>
+        <Field label={<>Type <code>{dirName}</code> to confirm</>} help="Connecting changes directory sync for the whole organisation.">
+          <Input value={confirm} width={360} onChange={v => { setConfirm(v); setResult(null); }} onEnter={connect} />
+        </Field>
+        <Failed result={result} />
+        <div><Button variant="primary" disabled={confirm !== dirName || busy} loading={sending} onClick={connect}>Connect</Button></div>
+      </div>
+    );
+  }
+
+  const chosen = rows.filter(r => r.on);
+  // A new workspace with an existing name would be that workspace (setup reuses workspaces by name).
+  const taken = name => p.workspaces.list.some(w => w.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const clash = chosen.find(r => r.ws === 'new' && taken(r.name));
+  const setRow = (i, k) => v => { setRows(rs => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r))); setResult(null); };
+  const map = () => send('/api/setup/map', { mappings: chosen.map(r => (r.ws === 'new'
+    ? { groupId: r.groupId, group: r.group, name: r.name.trim() } : { groupId: r.groupId, group: r.group, workspaceId: r.ws })) }, r => onJob(r.job));
+  if (!rows.length) return p.sync.mappedGroups > 0 ? (
+    <div className="tenant-act">
+      <div className="hint">Every group is mapped. A full sync brings their people in now, not at the next sync (every 15 minutes).</div>
+      <Failed result={result} />
+      <div><Button variant="primary" disabled={busy} loading={sending} onClick={() => send('/api/setup/sync', {}, r => onJob(r.job))}>Run a full sync</Button></div>
+    </div>
+  ) : <div className="hint tenant-later">The {p.sync.connected} directory has no groups to map yet. Add groups to it, then scan again.</div>;
+  return (
+    <div className="tenant-act">
+      <Table label="Groups to map" rowKey="groupId" rows={rows} columns={[
+        { key: 'group', title: 'Group', render: (r, i) => <Checkbox checked={r.on} onChange={setRow(i, 'on')}>{r.group}</Checkbox> },
+        { key: 'ws', title: 'Workspace', render: (r, i) => (
+          <div className="tenant-ws">
+            <select className="input" value={r.ws} disabled={!r.on} aria-label={`Workspace for ${r.group}`} onChange={e => setRow(i, 'ws')(e.target.value)}>
+              {p.workspaces.list.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+              <option value="new">New workspace</option>
+            </select>
+            {r.ws === 'new' && <Input value={r.name} disabled={!r.on} invalid={taken(r.name) ? 'warning' : undefined} onChange={setRow(i, 'name')} aria-label={`Name of the new workspace for ${r.group}`} />}
+          </div>
+        ) },
+      ]} />
+      {p.suggestions.length > MAX_ROWS && <div className="hint">The first {MAX_ROWS} of {p.suggestions.length} groups. Map more after these, or in Strata Cloud Manager.</div>}
+      {clash && <div className="hint">A workspace named {clash.name.trim()} exists. Choose it from the list, or enter another name.</div>}
+      <Failed result={result} />
+      <div>
+        <Button variant="primary" disabled={!chosen.length || busy || !!clash || chosen.some(r => r.ws === 'new' && !r.name.trim())} loading={sending} onClick={map}>
+          {chosen.length ? `Map ${plural(chosen.length, 'group', 'groups')} and sync` : 'Choose groups to map'}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 const TenantStep = ({ setup, go, doc }) => {
   const [state, setState] = useState({});
+  const [job, setJob] = useState(null);
   const run = useCallback(() => {
     setState(s => ({ data: s.data, busy: true }));
     api('/api/setup/scan').then(data => setState({ data }), error => setState(s => ({ data: s.data, error })));
   }, []);
   useEffect(() => { if (setup.steps.scm) run(); }, [run, setup.steps.scm]);
+  // A run started earlier (this page was left and opened again) shows its progress.
+  useEffect(() => { if (setup.steps.scm) api('/api/setup/job').then(r => setJob(r.job), () => {}); }, [setup.steps.scm]);
+  useEffect(() => {
+    if (!job?.running) return;
+    const t = setTimeout(() => api('/api/setup/job').then(r => { setJob(r.job); if (!r.job?.running) run(); }, () => setJob(j => ({ ...j }))), 1500);
+    return () => clearTimeout(t);
+  }, [job, run]);
 
   const actions = <>
     <Back to="scm" go={go} />
@@ -339,9 +452,11 @@ const TenantStep = ({ setup, go, doc }) => {
                 key: s.id, title: <>{s.title}{KIND_TAGS[s.kind] && <> <Tag tone={KIND_TAGS[s.kind][0] || 'neutral'}>{KIND_TAGS[s.kind][1]}</Tag></>}{s.tenant && <> <Tag>Whole organisation</Tag></>}</>,
                 text: s.detail,
               }))} />
-              {p.track !== 'A' && <div className="hint tenant-later">The console cannot make these changes yet. Make them in Strata Cloud Manager, then scan again.</div>}
+              {p.track === 'B' && <FinishSync key={`${p.at}`} p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} onConnected={run} />}
+              {(p.track === 'C' || p.track === 'D') && <div className="hint tenant-later">The console cannot make these changes yet. Make them in Strata Cloud Manager, then scan again.</div>}
             </Card>
           ) : <Alert tone="warning">{p.why.join(' ')}</Alert>}
+          {job && <JobProgress job={job} />}
         </>
       )}
     </StepFrame>

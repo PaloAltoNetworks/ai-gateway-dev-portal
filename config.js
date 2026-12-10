@@ -53,6 +53,9 @@ export const emptyConfig = () => ({
   // port, admin password and client secret, the people in it with their passwords, the sign-in settings it
   // replaced (put back when the admin goes back to their provider), and when it was last set up.
   demo: { port: null, adminPassword: '', clientSecret: '', people: [], ssoBefore: null, at: null },
+  // What setup changed in the tenant (onboard.js), by ID, so later steps and Remove touch only those: the
+  // directory it connected AI Gateway to, and the workspaces and mappings it made.
+  onboard: { connected: null, at: null, created: { workspaces: [], mappings: [] } },
   endpoints: {},
   steps: {},
   setupDone: false,
