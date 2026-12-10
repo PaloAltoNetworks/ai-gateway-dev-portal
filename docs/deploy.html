@@ -228,6 +228,10 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>SERVICE_KEY_OWNERS</code></td><td class="w">JSON map from an identifier in those labels to email addresses, for example <code>{"team-payments":["ana@example.com"]}</code>. Not needed when labels hold emails.</td></tr>
   <tr><td><code>JWT_AUTH</code></td><td class="w"><code>on</code>: people get a token from your identity provider on <strong>API keys</strong>, to call AI Gateway with in place of a key. <code>first</code>: the same, and the portal leads with the token, with API keys behind a link. Needs SSO sign-in. Set when AI Gateway takes tokens from your sign-in provider. See <a href="install.html#tokens-already">When AI Gateway already takes your provider's tokens</a> and <a href="install.html#jwt">JWT</a>.</td></tr>
   <tr><td><code>JWT_SCOPES</code></td><td class="w">What the token request asks for, on top of <code>OIDC_SCOPES</code>. Default <code>completions.write</code>.</td></tr>
+  <tr><td><code>DECISIONS_ENABLED</code></td><td>Set to <code>on</code> (or <code>true</code>) with <code>DECISIONS_MODEL</code> and <code>DECISIONS_API_KEY</code> to enable AI Gateway <code>/v1/decisions</code> for guided model selection, readiness checks, and question routing. Default <code>off</code> (uses local heuristics).</td></tr>
+  <tr><td><code>DECISIONS_MODEL</code></td><td>Decision-model slug passed to <code>/v1/decisions</code>, for example <code>@typesafe/jev-latest</code>. Set in the console under Settings &gt; Decisions API.</td></tr>
+  <tr><td><code>DECISIONS_API_KEY</code></td><td>AI Gateway API key used only for <code>/v1/decisions</code> requests. Keep secret.</td></tr>
+  <tr><td><code>DECISIONS_TIMEOUT_MS</code></td><td>Per-request timeout for <code>/v1/decisions</code> in milliseconds, from 500 to 30000. Default <code>6000</code>.</td></tr>
   <tr><td><code>STATE_DIR</code></td><td>A folder the portal can write, kept across restarts, where it records which keys it has shown. Set by the Docker command and the systemd unit (as <code>StateDirectory</code>). One portal per folder.</td></tr>
   <tr><td><code>REVEAL_STORE</code></td><td>Where the portal records which keys it has shown: <code>file</code> (in <code>STATE_DIR</code>), <code>kubernetes</code> (the ConfigMap <code>ai-user-portal-reveals</code>, set by <code>portal.yaml</code>) or <code>memory</code> (forgotten on restart, for trying it out). Without one, a production portal shows no keys.</td></tr>
   <tr><td><code>SESSION_HOURS</code></td><td>How many hours a sign-in lasts. Default 8, at most 168. Set in the console under Settings &gt; Sign-in.</td></tr>
@@ -277,6 +281,7 @@ sudo systemctl daemon-reload</pre><button class="copy-icon" type="button" aria-l
 <footer class="foot">
   <div class="wrap">
     <span>AI User Portal</span>
+    <p class="note">AI User Portal is an open-source project maintained by its community. It is not an official Palo Alto Networks product, and Palo Alto Networks does not support it. It is updated from time to time and is not an actively supported product. Review the code fully before you run it. You are responsible for any security or other risks that come from running it.</p>
   </div>
 </footer>
 </body>

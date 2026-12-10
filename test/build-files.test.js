@@ -58,3 +58,25 @@ test('workflow actions are pinned by commit SHA and base images by digest', () =
   assert.ok(froms.length >= 2, froms.join(' '));
   for (const f of froms) assert.match(f, /^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/, f);
 });
+
+test('Dependabot pull requests can reach main on their own', () => {
+  const bot = read('.github/dependabot.yml'), deps = read('.github/workflows/dependencies.yml'), ci = read('.github/workflows/ci.yml');
+  for (const e of ['github-actions', 'docker']) assert.ok(bot.includes(`package-ecosystem: ${e}`), e);
+  assert.equal(bot.match(/default-days: 7/g)?.length, 2, 'both ecosystems wait 7 days');
+  // The files the prepare job accepts: what Dependabot changes, and what changelog.mjs deps writes.
+  const allowed = new RegExp(`^(?:${deps.match(/grep -vxE '([^']+)'/)[1]})$`);
+  for (const f of ['Dockerfile', '.github/workflows/ci.yml', 'package.json', 'CHANGELOG.md', 'docs/changelog.html']) assert.ok(allowed.test(f), f);
+  for (const f of ['server.js', 'public/index.html', '.github/scripts/changelog.mjs', '.github/dependabot.yml', 'Dockerfile.bak']) assert.ok(!allowed.test(f), f);
+  // CI checks the version on the run dependencies.yml starts on the branch, against main.
+  assert.ok(deps.includes('gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"'));
+  assert.ok(ci.includes("github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'") && ci.includes("github.base_ref || 'main'"));
+  // Merges made with GITHUB_TOKEN start nothing, so an image change starts its release.
+  assert.ok(deps.includes('gh workflow run release.yml --repo "$REPO" --ref main'));
+  assert.ok(read('.github/workflows/release.yml').includes('workflow_dispatch:'));
+});
+
+test('every workflow and the Dependabot config are valid YAML', () => {
+  for (const f of [...fs.readdirSync(path.join(root, '.github/workflows')).map(w => `.github/workflows/${w}`), '.github/dependabot.yml']) {
+    assert.doesNotThrow(() => Bun.YAML.parse(read(f)), f);
+  }
+});

@@ -1,0 +1,124 @@
+name: Dependencies
+
+# Takes Dependabot's pull requests (.github/dependabot.yml) to main without a person.
+# 1. prepare: a change to the Dockerfile changes the image, so, as CI asks of every app change, it raises the
+#    patch version and adds a CHANGELOG.md section. A push made with GITHUB_TOKEN starts no workflow, so it
+#    then starts CI on the branch itself, and those are the checks on the new commit.
+# 2. merge: waits for CI on the pull request's latest commit and merges it. A merge made with GITHUB_TOKEN
+#    starts no workflow either, so for an image change it then starts Release, GitHub Pages and CI on main.
+# Major updates wait for a person, and so does a pull request that touches files Dependabot does not manage.
+# Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: dependencies-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    # Only Dependabot's own pushes, not a person's commit on its branch.
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the version commit
+      actions: write # start CI on the branch
+      pull-requests: read # read what Dependabot updated
+    outputs:
+      image: ${{ steps.files.outputs.image }}
+      update-type: ${{ steps.meta.outputs.update-type }}
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # What Dependabot manages, and what the version commit below writes. Anything else needs a person.
+      - id: files
+        name: Check the changed files
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only "$BASE...HEAD")
+          echo "$files"
+          other=$(echo "$files" | grep -vxE 'Dockerfile|\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|package\.json|CHANGELOG\.md|docs/changelog\.html' || true)
+          if [ -n "$other" ]; then echo "::error::Not a file Dependabot manages: $other"; exit 1; fi
+          if echo "$files" | grep -qx Dockerfile; then echo image=true >> "$GITHUB_OUTPUT"; else echo image=false >> "$GITHUB_OUTPUT"; fi
+      - name: Raise the version for the new image
+        if: steps.files.outputs.image == 'true'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          BRANCH: ${{ github.head_ref }}
+          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          node .github/scripts/changelog.mjs deps "$BASE"
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "$(node -p 'require("./package.json").version'): newer base images"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:${BRANCH}"
+          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"
+
+  merge:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # merge
+      pull-requests: write # merge, and say why when it cannot
+      actions: write # start Release, GitHub Pages and CI on main
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      MAJOR: ${{ needs.prepare.outputs.update-type == 'version-update:semver-major' }}
+    steps:
+      - name: Leave a major update to a person
+        if: env.MAJOR == 'true'
+        run: |
+          gh pr comment "$PR" --repo "$REPO" --body "A major update: merge it by hand once you have read what changed."
+      - id: ci
+        name: Wait for CI on the latest commit
+        if: env.MAJOR != 'true'
+        run: |
+          sha=$(gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 40); do
+            id=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId // empty')
+            [ -n "$id" ] && break
+            sleep 15
+          done
+          if [ -z "$id" ]; then echo "::error::CI did not start on $sha"; exit 1; fi
+          gh run watch "$id" --repo "$REPO" --exit-status --interval 20 > /dev/null
+      - id: merge
+        name: Merge
+        if: env.MAJOR != 'true'
+        env:
+          SHA: ${{ steps.ci.outputs.sha }}
+        run: gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$SHA"
+      - name: Release the new image
+        if: env.MAJOR != 'true' && needs.prepare.outputs.image == 'true'
+        run: |
+          gh workflow run release.yml --repo "$REPO" --ref main
+          gh workflow run pages.yml --repo "$REPO" --ref main
+          gh workflow run ci.yml --repo "$REPO" --ref main
+      - name: Say why it is not merged
+        if: failure()
+        env:
+          CI: ${{ steps.ci.outcome }}
+          MERGE: ${{ steps.merge.outcome }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$CI" = failure ]; then why="CI failed on the latest commit"; elif [ "$MERGE" = failure ]; then why="GitHub refused the merge (a workflow cannot merge changes to workflow files, or main moved on)"; else why="a step failed"; fi
+          gh pr comment "$PR" --repo "$REPO" --body "Not merged automatically: $why. Details: $RUN. Merge it by hand, or comment \`@dependabot recreate\`."
