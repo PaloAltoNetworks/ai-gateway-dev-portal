@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install and set up · AI User Portal</title>
+<title>Install · AI User Portal</title>
 <meta name="description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI User Portal">
-<meta property="og:title" content="Install and set up · AI User Portal">
+<meta property="og:title" content="Install · AI User Portal">
 <meta property="og:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta property="og:url" content="https://paloaltonetworks.github.io/ai-user-portal/install.html">
 <meta property="og:image" content="https://paloaltonetworks.github.io/ai-user-portal/og.png">
@@ -21,12 +21,13 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="AI User Portal: developers sign in with SSO and see their AI Gateway keys and usage.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Install and set up · AI User Portal">
+<meta name="twitter:title" content="Install · AI User Portal">
 <meta name="twitter:description" content="Install the AI User Portal admin console and set up the service account, gateway, sign-in, people and the key admin.">
 <meta name="twitter:image" content="https://paloaltonetworks.github.io/ai-user-portal/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
+<script>document.documentElement.classList.add('js')</script>
 <link rel="stylesheet" href="styles.css">
 <script src="site.js" defer></script>
 </head>
@@ -48,46 +49,68 @@
 </header>
 <div class="wrap docs">
 <nav class="side" aria-label="Docs">
-  <div class="side-title">Docs</div>
-  <ul>
-    <li><details open><summary><a class="page" href="install.html" aria-current="page">Install and set up</a></summary>
-      <ul>
-        <li><a href="#install">Install</a></li>
-        <li><a href="#service-account">Service account</a></li>
-        <li><a href="#tenant">Your tenant</a></li>
-        <li><a href="#gateway">Gateway</a></li>
-        <li><a href="#sso">Sign-in</a></li>
-        <li><a href="#keycloak">Keycloak</a></li>
-        <li><a href="#people">People</a></li>
-        <li><a href="#key-admin">Key admin</a></li>
-        <li><a href="#service-keys">Service keys</a></li>
-        <li><a href="#jwt">JWT</a></li>
-        <li><a href="#demo">Demo</a></li>
-        <li><a href="#update">Update</a></li>
-        <li><a href="#troubleshooting">Troubleshooting</a></li>
-      </ul>
-    </details></li>
-    <li><details><summary><a class="page" href="deploy.html">Deploy and scale</a></summary>
-      <ul>
-        <li><a href="deploy.html#docker">Docker</a></li>
-        <li><a href="deploy.html#kubernetes">Kubernetes</a></li>
-        <li><a href="deploy.html#linux">Linux</a></li>
-        <li><a href="deploy.html#check">Check your deployment</a></li>
-        <li><a href="deploy.html#scale">Scale</a></li>
-        <li><a href="deploy.html#reference">Reference</a></li>
-      </ul>
-    </details></li>
-    <li><details><summary><a class="page" href="architecture.html">Architecture</a></summary>
-      <ul>
-        <li><a href="architecture.html#topology">Topology</a></li>
-        <li><a href="architecture.html#data-flow">Data flow</a></li>
-        <li><a href="architecture.html#portals">Admin console and user portal</a></li>
-      </ul>
-    </details></li>
+  <button class="side-bar" type="button" aria-expanded="false" aria-controls="side-pages"><span class="side-bar-page">Install</span><span class="side-bar-sec"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+  <ul class="pages" id="side-pages">
+    <li class="pg current open">
+      <div class="pg-row"><a class="page" href="install.html" aria-current="page">Install</a><button class="pg-toggle" type="button" aria-expanded="true" aria-controls="side-install" aria-label="Install sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-install"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-install-setup">Set up</span><ul aria-labelledby="sg-install-setup">
+          <li><a href="#install">Run the installer</a></li>
+          <li><a href="#service-account">Service account</a></li>
+          <li><a href="#tenant">Your tenant</a></li>
+          <li><a href="#gateway">Gateway</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-signin">Sign-in</span><ul aria-labelledby="sg-install-signin">
+          <li><a href="#sso">Your provider</a></li>
+          <li><a href="#keycloak">Keycloak</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-keys">People and keys</span><ul aria-labelledby="sg-install-keys">
+          <li><a href="#people">People</a></li>
+          <li><a href="#key-admin">Key admin</a></li>
+          <li><a href="#service-keys">Service keys</a></li>
+          <li><a href="#jwt">JWT</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-more">Demo and upkeep</span><ul aria-labelledby="sg-install-more">
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#update">Update</a></li>
+          <li><a href="#troubleshooting">Troubleshooting</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
+    <li class="pg">
+      <div class="pg-row"><a class="page" href="deploy.html">Scale</a><button class="pg-toggle" type="button" aria-expanded="false" aria-controls="side-deploy" aria-label="Scale sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-deploy"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-deploy-deploy">Deploy</span><ul aria-labelledby="sg-deploy-deploy">
+          <li><a href="deploy.html#docker">Docker</a></li>
+          <li><a href="deploy.html#kubernetes">Kubernetes</a></li>
+          <li><a href="deploy.html#linux">Linux</a></li>
+          <li><a href="deploy.html#check">Check your deployment</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-deploy-operate">Operate</span><ul aria-labelledby="sg-deploy-operate">
+          <li><a href="deploy.html#scale">Replicas and limits</a></li>
+          <li><a href="deploy.html#reference">Reference</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
+    <li class="pg">
+      <div class="pg-row"><a class="page" href="architecture.html">Architecture</a><button class="pg-toggle" type="button" aria-expanded="false" aria-controls="side-architecture" aria-label="Architecture sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-architecture"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-architecture-overview">Overview</span><ul aria-labelledby="sg-architecture-overview">
+          <li><a href="architecture.html#topology">Where it runs</a></li>
+          <li><a href="architecture.html#portals">The two apps</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-architecture-flows">Flows</span><ul aria-labelledby="sg-architecture-flows">
+          <li><a href="architecture.html#data-flow">Setup</a></li>
+          <li><a href="architecture.html#flow-signin">Who sees what</a></li>
+          <li><a href="architecture.html#flow-keys">Key delivery</a></li>
+          <li><a href="architecture.html#flow-jwt">Tokens</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
   </ul>
 </nav>
 <main class="prose">
-<h1>Install and set up</h1>
+<h1>Install</h1>
 <div class="cmd">
   <pre><span class="ps" aria-hidden="true">$</span>curl -fsSL <span class="nw">https://paloaltonetworks.github.io/</span><wbr><span class="nw">ai-user-portal/install.sh</span> <span class="nw">| sh</span></pre>
   <button class="copy" type="button" aria-label="Copy the install command" data-copy="curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh">
@@ -97,7 +120,7 @@
 </div>
 <p class="lead">Run it on macOS or Linux. It opens the admin console in your browser, where you set up the user portal.</p>
 
-<h2 id="install">Install</h2>
+<h2 id="install">Run the installer</h2>
 <ul>
   <li>macOS on Apple silicon or Intel. Linux on arm64 or x86_64 with glibc. On Windows, run it in WSL.</li>
   <li>Keep the terminal open while you use the console. <kbd>Ctrl</kbd>+<kbd>C</kbd> stops it.</li>
@@ -125,7 +148,7 @@
 <h3>Before you start</h3>
 <div class="table"><table>
   <tr><th>You need</th><th>For</th></tr>
-  <tr><td>A Strata Cloud Manager service account with View Only Administrator and no scopes</td><td><a href="#service-account">Service account</a></td></tr>
+  <tr><td>A Strata Cloud Manager service account with Superuser and no scopes, or View Only Administrator to change nothing in your tenant</td><td><a href="#service-account">Service account</a></td></tr>
   <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
   <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
   <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
@@ -205,7 +228,7 @@
 <p><strong>Remove the demo tenant</strong> takes down Keycloak with its sign-in and JWT keys, turns directory sync off if the console turned it on, and empties the directory. The directory and the workspaces stay, since Strata Cloud Manager cannot delete them, and the next demo reuses them.</p>
 
 <h2 id="gateway">Gateway</h2>
-<p>Enter the gateway URL your applications send model requests to, for example <code>https://gateway.example.com/v1</code>. The portal shows it in its code samples and never calls it. It must start with <code>https://</code>, except for localhost.</p>
+<p>Enter the gateway URL your applications send model requests to, for example <code>https://gateway.example.com/v1</code>. The portal shows it in its code samples, and calls it only to test a person's token when JWT is on. It must start with <code>https://</code>, except for localhost.</p>
 <p><strong>Portal name</strong> appears in the user portal's header and browser tab. The default is AI User Portal.</p>
 <p>The check passes if the URL answers at all.</p>
 <div class="table"><table>
@@ -254,9 +277,9 @@
 
 <h3>Start Keycloak</h3>
 <p>You need Docker. This runs Keycloak on your machine only, with an admin account for its console:</p>
-<pre><code>docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+<div class="code"><pre>docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
-  quay.io/keycloak/keycloak:26.0.7 start-dev</code></pre>
+  quay.io/keycloak/keycloak:26.0.7 start-dev</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>Open <code>http://localhost:8080</code> and sign in as <code>admin</code> with password <code>admin</code>.</p>
 
 <h3>Create the realm and the app</h3>
@@ -287,11 +310,11 @@
 
 <h3>Or import a ready realm</h3>
 <p>The repository has a ready realm for local testing, with the app and four people. Its secret and passwords are public, so use it on your machine only.</p>
-<pre><code>curl -fsSLO https://raw.githubusercontent.com/PaloAltoNetworks/ai-user-portal/main/dev/keycloak/aiup-realm.json
+<div class="code"><pre>curl -fsSLO https://raw.githubusercontent.com/PaloAltoNetworks/ai-user-portal/main/dev/keycloak/aiup-realm.json
 docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
   -v "$PWD/aiup-realm.json:/opt/keycloak/data/import/aiup-realm.json:ro" \
-  quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm</code></pre>
+  quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>Use client ID <code>ai-user-portal</code> and secret <code>dev-only-keycloak-secret</code>. People: <code>ana</code>, <code>ben</code>, <code>cara</code> and <code>dan</code> (unverified email, so refused). Each password is the name followed by <code>-password</code>, for example <code>ana-password</code>.</p>
 
 <h3>In production</h3>
@@ -425,7 +448,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 </table></div>
 
 <h3>Finish setup</h3>
-<p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Deploy and scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
+<p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
 <h2 id="demo">Demo</h2>
 <p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
@@ -493,7 +516,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
   <tr><td>"AI Gateway could not match this token to a workspace you are a member of. ..."</td><td>Their email is not a member of the workspace, or the token has no <code>email_id</code>. See <a href="#people">People</a>.</td></tr>
 </table></div>
 
-<p class="next"><a href="deploy.html">Deploy and scale <span aria-hidden="true">&rarr;</span></a></p>
+<p class="next"><a href="deploy.html">Scale <span aria-hidden="true">&rarr;</span></a></p>
 </main>
 </div>
 <footer class="foot">

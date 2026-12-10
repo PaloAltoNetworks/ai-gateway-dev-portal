@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deploy and scale · AI User Portal</title>
+<title>Scale · AI User Portal</title>
 <meta name="description" content="Deploy the AI User Portal with Docker, Kubernetes or Linux, check it and scale it.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI User Portal">
-<meta property="og:title" content="Deploy and scale · AI User Portal">
+<meta property="og:title" content="Scale · AI User Portal">
 <meta property="og:description" content="Deploy the AI User Portal with Docker, Kubernetes or Linux, check it and scale it.">
 <meta property="og:url" content="https://paloaltonetworks.github.io/ai-user-portal/deploy.html">
 <meta property="og:image" content="https://paloaltonetworks.github.io/ai-user-portal/og.png">
@@ -21,12 +21,13 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="AI User Portal: developers sign in with SSO and see their AI Gateway keys and usage.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Deploy and scale · AI User Portal">
+<meta name="twitter:title" content="Scale · AI User Portal">
 <meta name="twitter:description" content="Deploy the AI User Portal with Docker, Kubernetes or Linux, check it and scale it.">
 <meta name="twitter:image" content="https://paloaltonetworks.github.io/ai-user-portal/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
+<script>document.documentElement.classList.add('js')</script>
 <link rel="stylesheet" href="styles.css">
 <script src="site.js" defer></script>
 </head>
@@ -48,46 +49,68 @@
 </header>
 <div class="wrap docs">
 <nav class="side" aria-label="Docs">
-  <div class="side-title">Docs</div>
-  <ul>
-    <li><details><summary><a class="page" href="install.html">Install and set up</a></summary>
-      <ul>
-        <li><a href="install.html#install">Install</a></li>
-        <li><a href="install.html#service-account">Service account</a></li>
-        <li><a href="install.html#tenant">Your tenant</a></li>
-        <li><a href="install.html#gateway">Gateway</a></li>
-        <li><a href="install.html#sso">Sign-in</a></li>
-        <li><a href="install.html#keycloak">Keycloak</a></li>
-        <li><a href="install.html#people">People</a></li>
-        <li><a href="install.html#key-admin">Key admin</a></li>
-        <li><a href="install.html#service-keys">Service keys</a></li>
-        <li><a href="install.html#jwt">JWT</a></li>
-        <li><a href="install.html#demo">Demo</a></li>
-        <li><a href="install.html#update">Update</a></li>
-        <li><a href="install.html#troubleshooting">Troubleshooting</a></li>
-      </ul>
-    </details></li>
-    <li><details open><summary><a class="page" href="deploy.html" aria-current="page">Deploy and scale</a></summary>
-      <ul>
-        <li><a href="#docker">Docker</a></li>
-        <li><a href="#kubernetes">Kubernetes</a></li>
-        <li><a href="#linux">Linux</a></li>
-        <li><a href="#check">Check your deployment</a></li>
-        <li><a href="#scale">Scale</a></li>
-        <li><a href="#reference">Reference</a></li>
-      </ul>
-    </details></li>
-    <li><details><summary><a class="page" href="architecture.html">Architecture</a></summary>
-      <ul>
-        <li><a href="architecture.html#topology">Topology</a></li>
-        <li><a href="architecture.html#data-flow">Data flow</a></li>
-        <li><a href="architecture.html#portals">Admin console and user portal</a></li>
-      </ul>
-    </details></li>
+  <button class="side-bar" type="button" aria-expanded="false" aria-controls="side-pages"><span class="side-bar-page">Scale</span><span class="side-bar-sec"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+  <ul class="pages" id="side-pages">
+    <li class="pg">
+      <div class="pg-row"><a class="page" href="install.html">Install</a><button class="pg-toggle" type="button" aria-expanded="false" aria-controls="side-install" aria-label="Install sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-install"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-install-setup">Set up</span><ul aria-labelledby="sg-install-setup">
+          <li><a href="install.html#install">Run the installer</a></li>
+          <li><a href="install.html#service-account">Service account</a></li>
+          <li><a href="install.html#tenant">Your tenant</a></li>
+          <li><a href="install.html#gateway">Gateway</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-signin">Sign-in</span><ul aria-labelledby="sg-install-signin">
+          <li><a href="install.html#sso">Your provider</a></li>
+          <li><a href="install.html#keycloak">Keycloak</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-keys">People and keys</span><ul aria-labelledby="sg-install-keys">
+          <li><a href="install.html#people">People</a></li>
+          <li><a href="install.html#key-admin">Key admin</a></li>
+          <li><a href="install.html#service-keys">Service keys</a></li>
+          <li><a href="install.html#jwt">JWT</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-install-more">Demo and upkeep</span><ul aria-labelledby="sg-install-more">
+          <li><a href="install.html#demo">Demo</a></li>
+          <li><a href="install.html#update">Update</a></li>
+          <li><a href="install.html#troubleshooting">Troubleshooting</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
+    <li class="pg current open">
+      <div class="pg-row"><a class="page" href="deploy.html" aria-current="page">Scale</a><button class="pg-toggle" type="button" aria-expanded="true" aria-controls="side-deploy" aria-label="Scale sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-deploy"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-deploy-deploy">Deploy</span><ul aria-labelledby="sg-deploy-deploy">
+          <li><a href="#docker">Docker</a></li>
+          <li><a href="#kubernetes">Kubernetes</a></li>
+          <li><a href="#linux">Linux</a></li>
+          <li><a href="#check">Check your deployment</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-deploy-operate">Operate</span><ul aria-labelledby="sg-deploy-operate">
+          <li><a href="#scale">Replicas and limits</a></li>
+          <li><a href="#reference">Reference</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
+    <li class="pg">
+      <div class="pg-row"><a class="page" href="architecture.html">Architecture</a><button class="pg-toggle" type="button" aria-expanded="false" aria-controls="side-architecture" aria-label="Architecture sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
+      <div class="pg-body" id="side-architecture"><div class="pg-inner"><ul class="grps">
+        <li><span class="grp-t" id="sg-architecture-overview">Overview</span><ul aria-labelledby="sg-architecture-overview">
+          <li><a href="architecture.html#topology">Where it runs</a></li>
+          <li><a href="architecture.html#portals">The two apps</a></li>
+        </ul></li>
+        <li><span class="grp-t" id="sg-architecture-flows">Flows</span><ul aria-labelledby="sg-architecture-flows">
+          <li><a href="architecture.html#data-flow">Setup</a></li>
+          <li><a href="architecture.html#flow-signin">Who sees what</a></li>
+          <li><a href="architecture.html#flow-keys">Key delivery</a></li>
+          <li><a href="architecture.html#flow-jwt">Tokens</a></li>
+        </ul></li>
+      </ul></div></div>
+    </li>
   </ul>
 </nav>
 <main class="prose">
-<h1>Deploy and scale</h1>
+<h1>Scale</h1>
 <p class="lead">The user portal runs on your infrastructure, where developers can reach it. After setup, the admin console's <strong>Deploy</strong> page generates its files and commands for Docker, Kubernetes or Linux.</p>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>
 <p>Every target runs the same program on port 3000, from this image:</p>
@@ -156,7 +179,7 @@ sudo systemctl enable --now ai-user-portal</pre><button class="copy-icon" type="
   <tr><td>Keys reach people</td><td>With a <a href="install.html#key-admin">key admin</a>: the portal holds the delivery key the console made.</td><td>The deployment has old settings. Generate the files again and redeploy.</td></tr>
 </table></div>
 
-<h2 id="scale">Scale</h2>
+<h2 id="scale">Replicas and limits</h2>
 <p>Run more replicas. Sessions live in signed cookies, so any replica serves any request and the load balancer needs no sticky sessions. All replicas must share one <code>SESSION_SECRET</code>; the generated files already do.</p>
 <h3>Replicas</h3>
 <ul>
