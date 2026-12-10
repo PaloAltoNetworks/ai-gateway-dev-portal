@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-18-1">
+<div class="when"><a href="#v1-18-1">1.18.1</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Show key shows each key once, even when it is rotated while someone opens a key.</p>
+<ul><li><strong>Once, even across a rotation.</strong> If a key was rotated while someone in the same workspace was opening a key, the portal could forget that the key's new value had been shown, and show it again. It now forgets a value only after the value has been off its key for a few minutes. A model check of every order of these steps found the problem and checks the fix (<code>spec/</code>).</li><li>A request that takes more than a minute shows a key only if the key still holds that value. If the key was rotated meanwhile, it says so, and reloading shows the new one.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-18-0">
 <div class="when"><a href="#v1-18-0">1.18.0</a><span>10 December 2026</span></div>
 <div class="notes">
