@@ -138,12 +138,14 @@ export function createApp(env = process.env, opts = {}) {
       docsUrl: env.DOCS_URL || null,
       // Whether the admin hands service keys to people (SERVICE_KEY_METADATA), so the page lists them.
       serviceKeys: gw.serviceKeySettings.metadataKeys.length > 0,
-      // Whether people get tokens here (JWT_AUTH=on), so API keys offers one.
-      jwt: env.JWT_AUTH === 'on',
+      // Whether people get tokens here (JWT_AUTH on or first), so API keys offers one; first: the token leads.
+      jwt: ['on', 'first'].includes(env.JWT_AUTH),
+      jwtFirst: env.JWT_AUTH === 'first',
     },
     // JWT_AUTH=on: people get an access token from the SSO provider here, to call AI Gateway with instead of a key.
+    // first: the same, and the pages lead with the token, with API keys behind a link.
     // JWT_SCOPES: what the token request asks for, on top of OIDC_SCOPES.
-    jwt: env.JWT_AUTH === 'on' ? { scopes: env.JWT_SCOPES || 'completions.write' } : null,
+    jwt: ['on', 'first'].includes(env.JWT_AUTH) ? { scopes: env.JWT_SCOPES || 'completions.write', first: env.JWT_AUTH === 'first' } : null,
   };
   const userPage = userPageNamed(cfg.userUi.portalName);
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
@@ -151,8 +153,8 @@ export function createApp(env = process.env, opts = {}) {
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
   // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it works only for a portal on this machine.
   if (cfg.devEmail && !isLoopback(cfg.publicUrl)) throw new Error('DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address');
-  if (env.JWT_AUTH && !['on', 'off'].includes(env.JWT_AUTH)) throw new Error('JWT_AUTH must be on or off');
-  if (cfg.jwt && cfg.devEmail) throw new Error('JWT_AUTH=on needs SSO sign-in: tokens come from the SSO provider, and DEV_LOGIN_EMAIL has none');
+  if (env.JWT_AUTH && !['on', 'first', 'off'].includes(env.JWT_AUTH)) throw new Error('JWT_AUTH must be on, first or off');
+  if (cfg.jwt && cfg.devEmail) throw new Error(`JWT_AUTH=${env.JWT_AUTH} needs SSO sign-in: tokens come from the SSO provider, and DEV_LOGIN_EMAIL has none`);
   if (cfg.jwt && !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(cfg.jwt.scopes)) throw new Error('JWT_SCOPES must be scope names split by single spaces');
   if (!cfg.devEmail && !(cfg.oidc.issuer && cfg.oidc.clientId && cfg.oidc.clientSecret)) {
     throw new Error('Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (or DEV_LOGIN_EMAIL for local dev)');
@@ -420,9 +422,10 @@ export function createApp(env = process.env, opts = {}) {
     // whose service account Strata Cloud Manager refuses, from one that works.
     // reveals: where it remembers the key values it has shown (file, kubernetes or memory), 'unavailable' when
     // that store cannot be used, or null when there is none, so no value can be shown.
-    // jwt: whether people get tokens here, so the deploy check can tell the latest settings are deployed.
+    // jwt: whether people get tokens here, and jwtFirst whether the token leads, so the deploy check can tell the
+    // latest settings are deployed.
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery,
-      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null, jwt: !!cfg.jwt });
+      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null, jwt: !!cfg.jwt, jwtFirst: !!cfg.jwt?.first });
     if (p === '/auth/token') {
       try { return await tokenStart(req, res, url); } catch (err) {
         if (!(err instanceof SignInFailed)) console.error(err);

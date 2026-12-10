@@ -102,7 +102,9 @@ test('step 3, gateway: reached from this machine', async () => {
 test('step 4, sign-in: discovery and credentials checked, redirect URI returned', async () => {
   const r = await post('/api/setup/sso', { publicUrl: `${PUBLIC_URL}/`, issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { ok: true, redirectUri: `${PUBLIC_URL}/auth/callback`, credentials: 'accepted' });
+  const { jwt, ...rest } = r.body;
+  assert.deepEqual(rest, { ok: true, redirectUri: `${PUBLIC_URL}/auth/callback`, credentials: 'accepted' });
+  assert.deepEqual([jwt.forPeople, jwt.lead, jwt.outside.trusted], [false, null, false], 'AI Gateway takes no tokens from this provider');
   assert.equal((await get('/api/setup')).body.redirectUri, `${PUBLIC_URL}/auth/callback`);
 });
 

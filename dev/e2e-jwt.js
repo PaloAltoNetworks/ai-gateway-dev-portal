@@ -4,12 +4,16 @@
 // gateway (SELF_GATEWAY_URL) running gateway-local JWT with JWT_JIT_USER_ACCESS=ON, where a person who is not a
 // workspace member gets in as the workspace. At the end JWT is turned off, which leaves the organisation's
 // signing keys as they were, and Keycloak's changes are undone. Prints no secrets, tokens or hostnames.
+// OUTSIDE=1: JWT first instead. The script adds Keycloak's signing keys to the organisation itself, as an admin
+// would in Strata Cloud Manager, and the console must find that AI Gateway takes Keycloak's tokens already: the
+// user portal then leads with a token (JWT_AUTH=first). At the end the script removes the keys it added.
 //
 //   docker run -d --name aiup-keycloak -p 127.0.0.1:8080:8080 \
 //     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
 //     -v "$PWD/dev/keycloak:/opt/keycloak/data/import:ro" quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm
 //   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> GATEWAY_URL=https://<gateway>/v1 WORKSPACE=<name> \
-//     MEMBER_EMAIL=<a member of that workspace> [SELF_GATEWAY_URL=http://127.0.0.1:8787/v1] bun dev/e2e-jwt.js
+//     [MEMBER_EMAIL=<a member of that workspace>] [SELF_GATEWAY_URL=http://127.0.0.1:8787/v1] bun dev/e2e-jwt.js
+// Without MEMBER_EMAIL, the first person synced into the workspace signs in.
 //
 // Each creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
 import fs from 'node:fs';
@@ -17,9 +21,10 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createAdminConsole } from '../admin.js';
+import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, CONSOLE_ROUTES } from '../gateway.js';
 
 const env = process.env;
-for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE', 'MEMBER_EMAIL']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }
+for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }
 const KC = (env.KEYCLOAK_URL || 'http://localhost:8080').replace(/\/$/, ''), REALM = 'aiup', ISSUER = `${KC}/realms/${REALM}`;
 const SELF = env.SELF_GATEWAY_URL?.replace(/\/$/, '');
 const creds = file => {
@@ -28,6 +33,9 @@ const creds = file => {
   return { clientId, clientSecret, tsgId: clientId?.match(/@(\d+)\./)?.[1] };
 };
 const viewOnly = creds(env.SCM_CREDS_FILE), superuser = creds(env.KEY_ADMIN_CREDS_FILE);
+const OUTSIDE = env.OUTSIDE === '1';
+// OUTSIDE: the Superuser's own client, standing in for an admin in Strata Cloud Manager.
+const su = createGateway(gatewayConfigFromEnv({ SCM_CLIENT_ID: superuser.clientId, SCM_CLIENT_SECRET: superuser.clientSecret, SCM_TSG_ID: superuser.tsgId }), { routes: KEY_ADMIN_ROUTES });
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -113,7 +121,7 @@ const said = async r => {
   return String(j?.error?.message || j?.message || t).replace(/^\S+ Error:\s*/, '').replace(/\s+/g, ' ').slice(0, 160);
 };
 
-let jwtOn = false;
+let jwtOn = false, memberEmail = '';
 try {
   /* ── Setup ── */
   for (const [p, b] of [['/api/setup/scm', viewOnly], ['/api/setup/gateway', { url: env.GATEWAY_URL, portalName: 'AI User Portal' }],
@@ -128,6 +136,10 @@ try {
   const info = await api('GET', '/api/keys/jwt');
   check('Keys: JWT is off and names one organisation', info.body?.enabled === false && info.body?.orgs?.length === 1, info.body?.error);
   const org = info.body.orgs[0];
+  const synced = env.MEMBER_EMAIL ? [] : await createGateway(gatewayConfigFromEnv({ SCM_CLIENT_ID: viewOnly.clientId, SCM_CLIENT_SECRET: viewOnly.clientSecret, SCM_TSG_ID: viewOnly.tsgId }), { routes: CONSOLE_ROUTES }).members(ws.id);
+  memberEmail = (env.MEMBER_EMAIL || synced.find(m => typeof m.email === 'string' && m.email.includes('@'))?.email || '').toLowerCase();
+  check('A member of the workspace to sign in as', !!memberEmail, env.MEMBER_EMAIL ? 'MEMBER_EMAIL' : `${synced.length} synced`);
+  if (!memberEmail) throw new Error('no member');
 
   /* ── Keycloak: the completions.write scope, organisation_id and email_id claims, and a member ── */
   const scope = await kc('POST', '/client-scopes', { name: 'completions.write', protocol: 'openid-connect', attributes: { 'include.in.token.scope': 'true', 'display.on.consent.screen': 'false' } });
@@ -144,13 +156,13 @@ try {
     const id = r.location?.split('/').pop();
     if (id) undo.push(() => kc('DELETE', `/clients/${client.id}/protocol-mappers/models/${id}`));
   }
-  const member = await kc('POST', '/users', { username: 'aiup-member', email: env.MEMBER_EMAIL.toLowerCase(), emailVerified: true, enabled: true, firstName: 'Member', lastName: 'Test',
+  const member = await kc('POST', '/users', { username: 'aiup-member', email: memberEmail, emailVerified: true, enabled: true, firstName: 'Member', lastName: 'Test',
     credentials: [{ type: 'password', value: 'aiup-member-password', temporary: false }] });
   let memberId = member.location?.split('/').pop(), memberName = 'aiup-member';
   if (memberId) undo.push(() => kc('DELETE', `/users/${memberId}`));
   else if (member.status === 409) {
     // Someone with that email is already in the realm: sign in as them, with the test password, and leave them there.
-    const u = (await kc('GET', `/users?email=${encodeURIComponent(env.MEMBER_EMAIL.toLowerCase())}&exact=true`)).body?.[0];
+    const u = (await kc('GET', `/users?email=${encodeURIComponent(memberEmail)}&exact=true`)).body?.[0];
     if (u && (await kc('PUT', `/users/${u.id}/reset-password`, { type: 'password', value: 'aiup-member-password', temporary: false })).status === 204) {
       memberId = u.id; memberName = u.username;
       if (!u.emailVerified || u.requiredActions?.length) await kc('PUT', `/users/${u.id}`, { emailVerified: true, requiredActions: [] });
@@ -159,12 +171,34 @@ try {
   check('Keycloak: scope, claims and a member set up', !!(scopeId && client && memberId),
     `scope ${scope.status}, member ${member.status}${member.body?.errorMessage ? ` ${member.body.errorMessage}` : ''}${scope.body?.errorMessage ? `, ${scope.body.errorMessage}` : ''}`);
 
-  /* ── Console: turn JWT on ── */
-  const on = await api('POST', '/api/keys/jwt', { enabled: true });
-  jwtOn = !!on.body?.ok;
-  check('Keys: JWT on copies Keycloak\'s signing keys to AI Gateway', on.body?.ok && on.body.keys >= 1 && on.body.forPeople, on.body?.error || `${on.body.keys} key(s)`);
-  const after = await api('GET', '/api/keys/jwt');
-  check('Keys: AI Gateway holds them, nothing to update', after.body?.enabled && !after.body.changed && !after.body.missing?.length);
+  if (OUTSIDE) {
+    /* ── Outside the console: Keycloak's signing keys added to the organisation, as an admin would ── */
+    const published = ((await (await fetch(`${ISSUER}/protocol/openid-connect/certs`)).json()).keys || [])
+      .filter(k => k.kty === 'RSA' && (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256')).map(({ kid, n, e }) => ({ kty: 'RSA', kid, use: 'sig', alg: 'RS256', n, e }));
+    const held = (await su.orgKeys.get(org)).keys;
+    const added = published.filter(k => !held.some(h => h.kid === k.kid)).map(k => k.kid);
+    if (added.length) {
+      undo.push(async () => { const now = (await su.orgKeys.get(org)).keys; await su.orgKeys.set(org, now.filter(k => !added.includes(k.kid))); });
+      await su.orgKeys.set(org, [...held, ...published.filter(k => added.includes(k.kid))]);
+    }
+    const back = (await su.orgKeys.get(org)).keys;
+    check('Outside the console: the organisation holds Keycloak\'s signing keys', published.length > 0 && published.every(k => back.some(h => h.kid === k.kid)), `${published.length} key(s), ${added.length} added`);
+    const sso = await api('POST', '/api/setup/sso', { publicUrl: 'http://localhost:3000', issuer: ISSUER, clientId: 'ai-user-portal', clientSecret: 'dev-only-keycloak-secret' });
+    const j = sso.body?.jwt;
+    check('Setup, sign-in: AI Gateway takes Keycloak\'s tokens already, so the portal leads with tokens', j?.forPeople && j.outside?.trusted && j.outside.by === 'keys' && j.lead === 'tokens' && !j.console,
+      sso.body?.error || JSON.stringify(j?.outside));
+    const files = await api('GET', '/api/deploy?target=docker');
+    check('The user portal\'s settings carry JWT_AUTH=first', files.body?.env?.find(v => v.name === 'JWT_AUTH')?.value === 'first');
+    const info = await api('GET', '/api/keys/jwt');
+    check('Keys: set up outside the console, and nothing copied', info.body?.enabled === false && info.body.outside?.trusted && !info.body.kids?.length && info.body.lead === 'tokens', info.body?.error);
+  } else {
+    /* ── Console: turn JWT on ── */
+    const on = await api('POST', '/api/keys/jwt', { enabled: true });
+    jwtOn = !!on.body?.ok;
+    check('Keys: JWT on copies Keycloak\'s signing keys to AI Gateway', on.body?.ok && on.body.keys >= 1 && on.body.forPeople, on.body?.error || `${on.body.keys} key(s)`);
+    const after = await api('GET', '/api/keys/jwt');
+    check('Keys: AI Gateway holds them, nothing to update', after.body?.enabled && !after.body.changed && !after.body.missing?.length);
+  }
 
   /* ── The user portal on this machine ── */
   const local = await api('POST', '/api/deploy/local', { action: 'start' });
@@ -176,13 +210,23 @@ try {
   const meApi = await me.get('/api/me');
   const mine = meApi.body?.workspaces?.find(w => w.id === ws.id);
   check('The member signs in through Keycloak and sees the workspace', !!mine && meApi.body.config.jwt === true, me.error || `api/me ${meApi.status}, ${meApi.body?.workspaces?.length ?? 0} workspaces`);
+  if (OUTSIDE) {
+    check('The portal leads with the token', meApi.body?.config?.jwtFirst === true);
+    const tokens = (await api('POST', '/api/deploy/check', { url: PORTAL })).body?.checks?.find(c => c.name === 'Tokens');
+    check('Deploy check: the portal leads with tokens and AI Gateway still takes them', tokens?.ok === true, tokens?.detail);
+  }
   const cat = mine ? await me.get(`/api/w/${ws.id}/catalog`) : null;
   const models = [...new Set([env.MODEL, ...(cat?.body?.models || []).map(m => m.id)].filter(Boolean))];
 
-  const t = await me.token();
+  let t = await me.token();
+  // A key newly added to the organisation reaches the hosted gateway after a while: until then it answers "No
+  // matching key". Get a new token every 15 s, for up to 10 minutes, and say how long it took.
+  const added = Date.now();
+  for (let i = 0; i < 40 && t.gateway?.code === 'unknown_key'; i++) { await wait(15000); t = await me.token(); }
+  if (Date.now() - added > 1000) console.log(`      AI Gateway took the signing key after about ${Math.round((Date.now() - added) / 1000)} s${t.gateway?.code === 'unknown_key' ? ' (not within 10 minutes)' : ''}`);
   const c = t.token ? claimsOf(t.token) : {};
   check('Get a token: from Keycloak without a prompt, picked up once', t.status === 200 && !!t.token, `outcome ${t.outcome}`);
-  check('The token carries organisation_id, email_id and scope as one string', c.organisation_id === org && c.email_id === env.MEMBER_EMAIL.toLowerCase() && typeof c.scope === 'string' && c.scope.split(' ').includes('completions.write'));
+  check('The token carries organisation_id, email_id and scope as one string', c.organisation_id === org && c.email_id === memberEmail && typeof c.scope === 'string' && c.scope.split(' ').includes('completions.write'));
   check('The portal finds nothing missing', Array.isArray(t.missing) && !t.missing.length, (t.missing || []).join(' '));
   check('The portal says AI Gateway accepts it', t.gateway?.ok === true, t.gateway?.text);
   if (!t.token) throw new Error('no token for the member');

@@ -22,7 +22,7 @@ import { plan, suggestMappings } from './plan.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
-  text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, isLocalHost,
+  text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -230,7 +230,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     next.sso = { ...next.sso, issuer, clientId, clientSecret, emailClaim };
     next.steps.sso = now();
     save(next);
-    return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials };
+    // Whether AI Gateway already takes this provider's tokens: then people get one in the user portal at once.
+    const outside = await checkOutsideTrust(issuer);
+    return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials, jwt: jwtState(outside) };
   }
 
   /* ── People: who the user portal recognises ── */
@@ -636,6 +638,38 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!ids.length) fail(`${who} cannot read which organisation its workspaces belong to.`);
     return ids;
   }
+  // Whether AI Gateway already takes this provider's tokens without the console: the organisation's JWKS URL is
+  // the provider's, or it holds every signing key the provider publishes now and someone else added them. Read
+  // with the console's own View Only account, so it needs no key admin. by: 'jwks_url' | 'keys' | null; held: how
+  // many of the provider's current keys someone else added, when not all.
+  const sameUrl = (a, b) => { try { return new URL(a).href.replace(/\/+$/, '') === new URL(b).href.replace(/\/+$/, ''); } catch { return false; } };
+  async function outsideTrust(issuer) {
+    const { jwksUri, keys } = await providerKeys(issuer);
+    const g = gateway();
+    const orgs = await orgIds(g, 'The service account', 'View Only Administrator');
+    let held;
+    try { held = await Promise.all(orgs.map(o => within(g.tenant.jwtTrust(o), 20))); } catch (err) {
+      fail(err.upstream === 401 || err.upstream === 403 ? 'The service account may not read which tokens AI Gateway takes. Give it the View Only Administrator role on All Apps & Services.'
+        : unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager did not say which tokens AI Gateway takes.');
+    }
+    const ours = new Set(cfg.jwt.kids), kids = keys.map(k => k.kid);
+    const added = h => kids.filter(k => h.kids.includes(k) && !ours.has(k)).length;
+    const each = held.map(h => (sameUrl(h.jwksUrl, jwksUri) ? 'jwks_url' : added(h) === kids.length ? 'keys' : null));
+    const by = each.every(Boolean) ? each[0] : null;
+    return { trusted: !!by, by, keys: kids.length, held: by ? kids.length : Math.min(...held.map(added)) };
+  }
+  // The sign-in provider's trust, checked now and recorded (cfg.jwt.trusted), so the user portal's settings follow
+  // it. A check that could not finish leaves the record as it was, and says why.
+  async function checkOutsideTrust(issuer = cfg.sso.issuer) {
+    if (!issuer || !cfg.scm.clientId) return null;
+    let t;
+    try { t = await outsideTrust(issuer); } catch (err) { return { trusted: outsideJwt(cfg), error: err instanceof Fail ? err.message : 'Could not check which tokens AI Gateway takes.' }; }
+    const was = cfg.jwt.trusted;
+    if (t.trusted !== !!was || (t.trusted && (was.issuer !== issuer || was.by !== t.by))) {
+      save({ ...draft(), jwt: { ...cfg.jwt, trusted: t.trusted ? { issuer, by: t.by, at: now() } : null } });
+    }
+    return t;
+  }
   const jwtError = (err, doing) => {
     if (err instanceof Fail) return err.message;
     if (err.upstream === 401 || err.upstream === 403) return `The key admin account may not ${doing}. Give it the Superuser role on All Apps & Services.`;
@@ -644,8 +678,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   };
   async function jwtInfo() {
     const g = keyAdmin(), j = cfg.jwt;
+    // outside: whether AI Gateway took the sign-in provider's tokens already, without the console.
+    const outside = await checkOutsideTrust();
     const out = { enabled: !!j.enabled, issuer: j.issuer || cfg.sso.issuer, signInIssuer: cfg.sso.issuer || null, scope: j.scope || JWT_SCOPE,
-      at: j.at, kids: j.kids, forPeople: jwtForPeople(cfg), deployed: cfg.deploy.lastCheck?.jwt === true };
+      at: j.at, kids: j.kids, outside, forPeople: jwtForPeople(cfg), lead: jwtLead(cfg), deployed: jwtDeployed() };
     try { out.orgs = await orgIds(g); } catch (err) { return { ...out, error: jwtError(err, 'read the organisation') }; }
     if (!j.enabled) return out;
     // What AI Gateway holds now, and what the provider publishes now: a provider that rotated its keys needs Update.
@@ -658,6 +694,15 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       out.providerKeys = now.length;
     } else out.providerError = published.reason?.message || 'Could not read your identity provider\'s signing keys.';
     return out;
+  }
+  // Whether the last deploy check found the user portal handing out tokens the way the settings say.
+  const jwtDeployed = () => { const c = cfg.deploy.lastCheck; return c?.jwt === true && !!c.jwtFirst === (jwtLead(cfg) === 'tokens'); };
+  // What the user portal puts first while people get tokens: 'tokens' (API keys behind a link) or 'both'.
+  function setJwtLead(b) {
+    if (!jwtForPeople(cfg)) fail('People get no tokens yet: AI Gateway does not take tokens from your sign-in provider.');
+    if (!JWT_LEADS.includes(b.lead)) fail('Choose tokens, or tokens and keys.');
+    save({ ...draft(), jwt: { ...cfg.jwt, lead: b.lead } });
+    return { ok: true, lead: jwtLead(cfg) };
   }
   // Turn on, or Update: copy the provider's keys now, replacing the ones copied before.
   async function jwtOn(b) {
@@ -686,7 +731,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       audit(event, { outcome: 'error', orgs, issuer, reason: err.detail || err.message });
       fail(jwtError(err, 'change the organisation\'s signing keys'));
     }
-    save({ ...draft(), jwt: { enabled: true, issuer, scope, jwksUri, kids, at: now() } });
+    save({ ...draft(), jwt: { ...cfg.jwt, enabled: true, issuer, scope, jwksUri, kids, at: now() } });
     audit(event, { outcome: 'ok', orgs, issuer, kids });
     return { ok: true, keys: kids.length, forPeople: jwtForPeople(cfg) };
   }
@@ -963,13 +1008,19 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { ok: true };
   }
 
+  // Tokens for people, as setup shows them: whether they get one, from where, and what the user portal puts first.
+  const jwtState = (outside = null) => ({ forPeople: jwtForPeople(cfg), lead: jwtLead(cfg), console: jwtForPeople(cfg) && !outsideJwt(cfg),
+    outside: outside && { trusted: outside.trusted, by: outside.by ?? cfg.jwt.trusted?.by ?? null, keys: outside.keys ?? null, held: outside.held ?? null, error: outside.error ?? null } });
+  // The issuer the last scan found AI Gateway trusting, for the sign-in step to start from.
+  let scannedIssuer = null;
   const setupState = () => ({
     setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath,
     values: {
       scm: { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
       portal: { publicUrl: cfg.portal.publicUrl },
-      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, demo: demoSignsIn() },
+      sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, demo: demoSignsIn(), scannedIssuer },
+      jwt: jwtState(),
       directory: cfg.directory,
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
       serviceKeys: cfg.serviceKeys,
@@ -989,6 +1040,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { profile = await within(scanTenant(g, { clientId: cfg.scm.clientId, consoleKids: cfg.jwt.kids, orgId }), 30); } catch (err) {
       fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager took too long to answer the scan. Try again.');
     }
+    scannedIssuer = profile.jwt.issuer || null;
     const demoTenant = { roster: cfg.onboard.demo?.roster || DEFAULT_ROSTER, built: !!(cfg.onboard.demo?.at || cfg.onboard.demo?.groups?.length), directory: DEMO_DIRECTORY, outsider: demoIdp.OUTSIDER,
       connectedByConsole: cfg.onboard.connected === DEMO_DIRECTORY,
       docker: ['C', 'D'].includes(profile.track) ? (await demoContainer().catch(() => ({ docker: 'missing' }))).docker : null };
@@ -1310,7 +1362,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         // phase: a portal from before 1.4.0 reports none, which counts as ready.
         if (j.phase === 'misconfigured') return { name, ok: false, detail: 'The user portal is up, but Strata Cloud Manager refuses its service account. Check SCM_CLIENT_ID, SCM_CLIENT_SECRET and SCM_TSG_ID in the deployed settings.' };
         if (j.phase === 'warming') return { name, ok: false, detail: 'The user portal is starting. Check again in a few seconds.' };
-        return { name, ok: true, delivery: j.delivery ?? null, reveals: j.reveals ?? null, jwt: j.jwt ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
+        return { name, ok: true, delivery: j.delivery ?? null, reveals: j.reveals ?? null, jwt: j.jwt ?? null, jwtFirst: j.jwtFirst ?? null, detail: `The user portal answered at ${base}/healthz${j.version ? ` (version ${j.version})` : ''}.` };
       }
       if (j?.app === 'admin-console') return { name, ok: false, detail: `${base} is an admin console. Enter the address of the user portal you deployed.` };
       if (r.status !== 200) return { name, ok: false, detail: `${base}/healthz answered HTTP ${r.status}. Check that this address points at the user portal and that it started. Its logs say why it did not.` };
@@ -1358,6 +1410,18 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return { name, ok: false, detail: `You checked ${base}, but setup saved ${cfg.portal.publicUrl} as the user portal address. Sign-in will fail at ${base} until PUBLIC_URL and the redirect URI in your SSO app both use this address. Change the address in setup, then deploy the new files.` };
   }
 
+  async function tokensCheck(up) {
+    const name = 'Tokens', first = jwtLead(cfg) === 'tokens';
+    if (up.jwt !== true) return { name, ok: false, detail: 'The portal does not hand out tokens yet. Deploy the latest files, which carry JWT_AUTH.' };
+    if (!!up.jwtFirst !== first) return { name, ok: false, detail: first ? 'The portal still puts API keys first. Deploy the latest files, which carry JWT_AUTH=first.' : 'The portal still puts the token first. Deploy the latest files, which carry JWT_AUTH=on.' };
+    if (outsideJwt(cfg)) {
+      const t = await checkOutsideTrust();
+      if (t?.error) return { name, ok: false, detail: t.error };
+      if (!t?.trusted) return { name, ok: false, detail: 'AI Gateway no longer takes tokens from your sign-in provider: someone changed its JWKS URL or keys in Strata Cloud Manager. Turn on JWT on Keys, or put them back.' };
+    }
+    return { name, ok: true, detail: first ? 'People get a token on Token in the user portal, with API keys behind a link.' : 'People can get a token in the user portal, on API keys.' };
+  }
+
   async function deployCheck(b) {
     const raw = text(b.url, 'Portal address');
     let u;
@@ -1378,14 +1442,12 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         : up.reveals === 'memory' ? { name, ok: false, detail: 'The portal records which keys it has shown only in memory, so after a restart, or on another replica, a key could show again. Deploy the latest files.' }
         : { name, ok: false, detail: 'The portal has nowhere to record which keys it has shown, so it shows none. Deploy the latest files, which give it one.' });
     }
-    // With JWT on for people, the portal must hand out tokens.
-    if (jwtForPeople(cfg) && up.ok) {
-      checks.push(up.jwt === true ? { name: 'Tokens', ok: true, detail: 'People can get a token in the user portal, on API keys.' }
-        : { name: 'Tokens', ok: false, detail: 'The portal does not hand out tokens yet. Deploy the latest files, which carry JWT_AUTH.' });
-    }
+    // With tokens for people, the portal must hand them out the way the settings say, and AI Gateway must still take
+    // the provider's tokens when someone else set that up.
+    if (jwtForPeople(cfg) && up.ok) checks.push(await tokensCheck(up));
     const ok = checks.every(c => c.ok);
-    const { delivery, reveals, jwt, ...upShown } = up;
-    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null, jwt: jwt ?? null } } });
+    const { delivery, reveals, jwt, jwtFirst, ...upShown } = up;
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null, jwt: jwt ?? null, jwtFirst: jwtFirst ?? null } } });
     return { ok, checks: [upShown, ...checks.slice(1)] };
   }
 
@@ -1500,6 +1562,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/setup/demo/remove': () => onboardDemoRemove(body),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
+      'POST /api/setup/jwt-lead': () => setJwtLead(body),
       'GET /api/setup/people': () => people(),
       'POST /api/setup/people': () => setupPeople(body),
       'POST /api/setup/keyadmin': () => setupKeyAdmin(body),

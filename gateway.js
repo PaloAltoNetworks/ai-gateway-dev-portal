@@ -592,7 +592,8 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
         return rows;
       },
       addUsers: (directoryId, users) => mgmt('POST', `${CIE_DIR}/users`, { plane: 'cie', body: { directoryId, users } }),
-      deleteUsers: (directoryId, ids) => mgmt('DELETE', `${CIE_DIR}/users`, { plane: 'cie', body: { directoryId, users: ids } }),
+      // Each person by ID and email: an ID alone is refused (400 "users[0] must be of type object", then "email is required").
+      deleteUsers: (directoryId, users) => mgmt('DELETE', `${CIE_DIR}/users`, { plane: 'cie', body: { directoryId, users: users.map(u => ({ id: u.id, email: u.email })) } }),
       createGroup: (directoryId, displayName) => mgmt('POST', `${CIE_DIR}/groups`, { plane: 'cie', body: { directoryId, displayName } }),
       findGroup: async (directoryId, name) => ((await mgmt('GET', `${CIE_DIR}/groupId`, { plane: 'cie', query: { directoryId, groupName: name } })).Resources || [])
         .find(x => x.displayName === name) || null,
