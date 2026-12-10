@@ -88,7 +88,7 @@ test('before setup, / is setup with the shared code inlined', async () => {
 test('step 2, service account: checked live and its workspaces listed', async () => {
   const r = await post('/api/setup/scm', { clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { ok: true, workspaces: [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }] });
+  assert.deepEqual(r.body, { ok: true, workspaces: [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }], account: 'view-only' });
 });
 
 test('step 3, gateway: reached from this machine', async () => {

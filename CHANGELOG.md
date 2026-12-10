@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0 · 10 December 2026
+
+One account to start with: a Superuser.
+
+- **The console makes the user portal's account.** Give setup's first step a Superuser service account. The console keeps it on this computer as the key admin, and makes the user portal a service account of its own, `ai-user-portal-` and six letters or digits, with View Only Administrator on the tenant and no other role. It waits until the new account signs in, usually a few seconds.
+- **The portal never holds the Superuser.** The deploy files carry the account the console made. Checking the step again keeps it while it signs in, and makes a new one if someone removed it.
+- A View Only account still works as before: it becomes the user portal's, and setup changes nothing in your tenant until you add a Superuser under Key admin. Each account the console makes goes to `audit.log`.
+
 ## 1.14.0 · 10 December 2026
 
 When AI Gateway already takes your sign-in provider's tokens, the user portal leads with a token.

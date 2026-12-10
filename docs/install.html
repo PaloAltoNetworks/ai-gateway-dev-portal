@@ -133,14 +133,17 @@
 <p>You can stop at any step and pick up later.</p>
 
 <h2 id="service-account">Service account</h2>
-<p>The user portal reads AI Gateway through one Strata Cloud Manager service account.</p>
+<p>Give the console one Strata Cloud Manager service account with the <strong>Superuser</strong> role. The console keeps it on this computer to set up your tenant and manage keys, and makes the user portal a View Only account of its own with it. The user portal never holds the Superuser.</p>
 <ol>
   <li>Open <a href="https://stratacloudmanager.paloaltonetworks.com/settings/iam/access" target="_blank" rel="noopener">Identity &amp; Access</a> in Strata Cloud Manager and click <strong>Add Identity</strong>.</li>
   <li>Choose <strong>Service Account</strong> as the identity type and give it a name.</li>
   <li>Copy the client ID and secret. The TSG ID is the number in the client ID: <code>&lt;name&gt;@&lt;tsg_id&gt;.iam.panserviceaccount.com</code>.</li>
-  <li>On the next screen, set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>View Only Administrator</strong>. Leave <strong>Scopes</strong> empty, so the account covers the whole tenant and every new workspace. Then save.</li>
+  <li>On the next screen, set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>Superuser</strong>. Leave <strong>Scopes</strong> empty, so the account covers the whole tenant and every new workspace. Then save.</li>
   <li>Enter the three values in the console and click <strong>Check</strong>, then <strong>Continue</strong>. When you edit this step later, leave the secret empty to keep the saved one.</li>
 </ol>
+<h3 id="portal-account">The user portal's account</h3>
+<p>With a Superuser, <strong>Check</strong> makes a service account named <code>ai-user-portal-</code> and six letters or digits, gives it <strong>View Only Administrator</strong> on the whole tenant and no other role, and waits until it signs in, usually a few seconds. The deploy files carry this account, never the Superuser. The Superuser becomes the <a href="#key-admin">key admin</a>. Checking again keeps the account while it signs in. It shows in Identity &amp; Access like any other account, and goes to <code>audit.log</code>.</p>
+<p>Rather make the portal's account yourself? Give it <strong>View Only Administrator</strong> in step 4 and enter it here. It becomes the user portal's account, and setup changes nothing in your tenant until you add a Superuser under <a href="#key-admin">Key admin</a>.</p>
 <p>The user portal only reads. It makes a fixed list of read calls and refuses any other, and the token never leaves the server. View Only Administrator is the second wall: even a call that got through could not change anything.</p>
 <p>Strata Cloud Manager shows the client ID and secret before the role is saved. If you leave at that point, the account exists but can read nothing, and the check fails until you finish step 4.</p>
 <p>Check that every workspace you expect is listed.</p>
@@ -151,6 +154,8 @@
   <tr><td>"Could not reach Strata Cloud Manager: ..."</td><td>Check your network, VPN or proxy. The console must reach <code>auth.apps.paloaltonetworks.com</code> and <code>api.sase.paloaltonetworks.com</code>.</td></tr>
   <tr><td>"The service account signed in, but Strata Cloud Manager would not list its workspaces. ..."</td><td>Check that the account has View Only Administrator on All Apps &amp; Services, with no scopes. See step 4.</td></tr>
   <tr><td>"The service account signed in, but it cannot see any AI Gateway workspace. ..."</td><td>Give it View Only Administrator on All Apps &amp; Services and remove its scopes, so it covers the whole tenant. Then check again. See step 4.</td></tr>
+  <tr><td>"The key admin account may not make a service account. ..."</td><td>The account needs Superuser on All Apps &amp; Services, with no scopes. Or enter a View Only account you made for the user portal.</td></tr>
+  <tr><td>"The console made ai-user-portal-..., but it does not sign in yet. ..."</td><td>Click <strong>Check</strong> again in a minute. The console keeps the account it made.</td></tr>
 </table></div>
 
 <h2 id="tenant">Your tenant</h2>
@@ -312,7 +317,7 @@ docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
 <p>After you add people, generate the files again and redeploy.</p>
 
 <h2 id="key-admin">Key admin</h2>
-<p>Optional. Without it, keys are made in Strata Cloud Manager, as before. With it, the console gets a <strong>Keys</strong> page where you make, rotate, end and revoke people's personal keys, and each person opens their new key in the user portal. Setup also uses it to <a href="#tenant">finish directory sync</a>.</p>
+<p>Set already if you gave a Superuser under <a href="#service-account">Service account</a>: that account is the key admin. Otherwise optional. Without it, keys are made in Strata Cloud Manager, as before. With it, the console gets a <strong>Keys</strong> page where you make, rotate, end and revoke people's personal keys, and each person opens their new key in the user portal. Setup also uses it to <a href="#tenant">finish directory sync</a>.</p>
 <ol>
   <li>In <a href="https://stratacloudmanager.paloaltonetworks.com/settings/iam/access" target="_blank" rel="noopener">Identity &amp; Access</a>, add a second service account. Do not reuse the user portal's.</li>
   <li>Set <strong>Apps &amp; Services</strong> to <strong>All Apps &amp; Services</strong> and the role to <strong>Superuser</strong>. Leave <strong>Scopes</strong> empty, then save.</li>

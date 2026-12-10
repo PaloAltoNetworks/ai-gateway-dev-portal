@@ -79,7 +79,9 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
 // Setup's own changes to the tenant, made with the console's Superuser (the key admin account) and only from setup:
 // AI Gateway directory sync (connect, group → workspace mappings, a full sync; disconnect only for a demo tenant
 // the console connected), workspaces and the scopes they need, and the people and groups of the console's own
-// Cloud Identity Engine directory. Every route was tried live (API-FINDINGS.md). The user portal never gets this list.
+// Cloud Identity Engine directory, and the user portal's own View Only account (made in IAM, given View Only
+// Administrator on the tenant and nothing else). Every route was tried live (API-FINDINGS.md). The user portal never
+// gets this list.
 const MAPPING = new RegExp(`^/directory-sync/group-workspace-mappings/${SEG}$`);
 const CIE_DIR = '/directory-sync/v1/cie-directory';
 export const ONBOARD_ROUTES = Object.freeze([...KEY_ADMIN_ROUTES,
@@ -99,6 +101,9 @@ export const ONBOARD_ROUTES = Object.freeze([...KEY_ADMIN_ROUTES,
   route('GET', 'cie', new RegExp(`^${CIE_DIR}/groupId$`), ['directoryId', 'groupName']),
   route('PATCH', 'cie', new RegExp(`^${CIE_DIR}/groups/${SEG}$`), [], { body: true }),
   route('DELETE', 'cie', new RegExp(`^${CIE_DIR}/groups/${SEG}$`), [], { body: true }),
+  route('POST', 'iam', /^\/service_accounts$/, [], { body: true }),
+  route('POST', 'iam', /^\/access_policies$/, [], { body: true }),
+  route('DELETE', 'iam', new RegExp(`^/service_accounts/${SEG}$`), []),
 ]);
 
 /* ── Service keys handed to people ── */
@@ -576,6 +581,13 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
     createWorkspace: (name, description, scopeName) => mgmt('POST', '/workspaces', { plane: 'workspace', body: { name, description, scope_name: scopeName } }),
     // Every mapping and synced person goes with it. Only for a demo tenant the console connected.
     disconnect: () => mgmt('DELETE', '/directory-sync', { plane: 'admin' }),
+    // The user portal's own account. The secret comes back only from makeAccount. The only role granted is View Only
+    // Administrator on the whole tenant; removing the account takes its policies with it.
+    iam: {
+      makeAccount: (name, description) => mgmt('POST', '/service_accounts', { plane: 'iam', body: { name, description } }),
+      grantViewOnly: (clientId, tsgId) => mgmt('POST', '/access_policies', { plane: 'iam', body: { principal: clientId, resource: `prn:${tsgId}::::`, role: 'view_only_admin' } }),
+      removeAccount: id => mgmt('DELETE', `/service_accounts/${id}`, { plane: 'iam' }),
+    },
     // The console's own Cloud Identity Engine directory (a CIE Directory): its people and groups, as SCIM records.
     cie: {
       createDirectory: name => mgmt('POST', CIE_DIR, { plane: 'cie', body: { name } }),

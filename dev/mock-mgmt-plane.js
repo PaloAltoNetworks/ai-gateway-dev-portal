@@ -157,6 +157,10 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
   s.raw = [];   // every request that arrives, before any check, for the security tests
   const policy = (principal, role) => ({ id: crypto.randomUUID(), principal, principal_type: 'service_account', principal_display_name: principal.split('@')[0], resource: `prn:${tsgId}::::`, role, inherited_from: tsgId });
   s.policies = [policy(clientId, 'view_only_admin'), policy(keysClientId, 'superuser'), policy('someone@example.com', 'superuser')];
+  // Service accounts made through IAM: { id, name, client_id, client_secret }. They sign in at once (live: 7 s), and
+  // write only with a Superuser policy. s.accountsDenied: the caller may not make one. s.grantDenied: nor give one a
+  // role. s.accountsAsleep: made accounts do not sign in yet.
+  s.accounts = [];
   const page = (rows, q) => {
     const size = Number(q.get('page_size')) || rows.length || 1, cur = Number(q.get('current_page')) || 0;
     return { object: 'list', total: rows.length, data: rows.slice(cur * size, cur * size + size) };
@@ -475,6 +479,28 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
     }],
     // IAM: every access policy in the tenant, as View Only reads them.
     ['iam', 'GET', /^\/access_policies$/, () => ({ count: s.policies.length, items: s.policies })],
+    ['iam', 'POST', /^\/service_accounts$/, (q, p, b = {}) => {
+      if (s.accountsDenied) return 403;
+      if (!b.name) return [400, { _errors: [{ message: 'name is required' }] }];
+      const a = { id: crypto.randomUUID(), name: b.name, tsg_id: tsgId, description: b.description || '', type: 'service_account',
+        client_id: `${b.name}@${tsgId}.iam.panserviceaccount.com`, client_secret: crypto.randomBytes(18).toString('hex') };
+      s.accounts.push(a);
+      return [201, a];
+    }],
+    ['iam', 'POST', /^\/access_policies$/, (q, p, b = {}) => {
+      if (s.grantDenied) return 403;
+      if (!b.principal || !b.role || b.resource !== `prn:${tsgId}::::`) return [400, { _errors: [{ message: 'principal, role and resource are required' }] }];
+      const row = policy(b.principal, b.role);
+      s.policies.push(row);
+      return [201, row];
+    }],
+    ['iam', 'DELETE', /^\/service_accounts\/([^/]+)$/, (q, p) => {
+      const a = s.accounts.find(x => x.id === p[0]);
+      if (!a) return 404;
+      s.accounts = s.accounts.filter(x => x !== a);
+      s.policies = s.policies.filter(x => x.principal !== a.client_id);
+      return [200, { id: a.id }];
+    }],
     // The workspace's directory-provisioned members, each with their email and gateway user ID. search is a
     // case-insensitive substring match over email and names, '_' and '%' literal, as live. No workspace_id: 404.
     ['control', 'GET', /^\/dp-members$/, (q) => {
@@ -501,8 +527,11 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
         s.tokenRequests++;
         const form = new URLSearchParams(raw);
         const basic = (id, secret) => `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`;
-        const writer = req.headers.authorization === basic(keysClientId, keysClientSecret);
-        if (!writer && req.headers.authorization !== basic(clientId, clientSecret)) return send(401, { error: 'invalid_client' });
+        const made = s.accounts.find(a => req.headers.authorization === basic(a.client_id, a.client_secret));
+        const writer = req.headers.authorization === basic(keysClientId, keysClientSecret)
+          || (made && s.policies.some(x => x.principal === made.client_id && x.role === 'superuser'));
+        if (made && s.accountsAsleep) return send(401, { error: 'invalid_client' });
+        if (!writer && !made && req.headers.authorization !== basic(clientId, clientSecret)) return send(401, { error: 'invalid_client' });
         if (form.get('grant_type') !== 'client_credentials' || form.get('scope') !== `tsg_id:${tsgId}`) return send(400, { error: 'invalid_scope' });
         if (s.tokenBody) return send(200, s.tokenBody);   // s.tokenBody: a 200 that is not a usable token
         const access_token = `mock-token-${crypto.randomBytes(8).toString('hex')}`;

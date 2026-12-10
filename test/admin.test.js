@@ -242,7 +242,7 @@ test('service account: an unreachable Strata Cloud Manager is named as such', as
 test('service account: a working one is saved and its workspaces listed; an empty secret keeps the saved one', async () => {
   const r = await api('POST', '/api/setup/scm', SCM());
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { ok: true, workspaces: [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }] });
+  assert.deepEqual(r.body, { ok: true, workspaces: [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }], account: 'view-only' });
   const saved = loadConfig(configPath);
   assert.deepEqual(saved.scm, SCM());
   assert.ok(saved.steps.scm);
