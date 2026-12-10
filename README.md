@@ -8,6 +8,12 @@ curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh
 
 The command installs the `ai-user-portal` binary on macOS or Linux and opens the admin console.
 
+To set up from the terminal instead, without a browser:
+
+```sh
+curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh -s -- up --creds sa.txt --gateway https://gateway.example.com/v1
+```
+
 ## Two apps, one binary
 
 | App | Runs on | Start it with |

@@ -1,6 +1,6 @@
 // Tests for docs/install.sh: syntax across POSIX shells, non-TTY / NO_COLOR plain output,
 // real TTY animated progress bar + cursor hide/restore, checksum mismatch error path, and
-// clean argument forwarding to `ai-user-portal admin`.
+// clean argument forwarding to `ai-user-portal admin`, or to `ai-user-portal up` when the arguments start with up.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -155,6 +155,25 @@ test('non-TTY install prints clean plain ASCII with no ANSI escapes and forwards
     assert.ok(res.stdout.includes('ok Check'), res.stdout);
     assert.ok(res.stdout.includes('ADMIN_STARTED:admin --port 4200 --no-open'), res.stdout);
     assert.ok(fs.existsSync(path.join(home, 'bin', 'ai-user-portal')));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('install with up first sets up without a browser: the arguments go to ai-user-portal up', async () => {
+  mode = 'ok';
+  chunkDelayMs = 0;
+  const home = mkHome();
+  try {
+    const res = await runAsync('sh', [INSTALLER, 'up', '--creds', 'sa.txt', '--gateway', 'https://gw.example.com/v1', '--yes'], {
+      AIUP_BASE_URL: baseUrl,
+      AIUP_HOME: home,
+      TERM: 'xterm-256color',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(res.stdout.includes('Setting up.'), res.stdout);
+    assert.ok(!res.stdout.includes('Starting the admin console'), res.stdout);
+    assert.ok(res.stdout.includes('ADMIN_STARTED:up --creds sa.txt --gateway https://gw.example.com/v1 --yes'), res.stdout);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

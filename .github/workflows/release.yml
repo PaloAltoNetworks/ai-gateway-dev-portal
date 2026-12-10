@@ -20,6 +20,7 @@ on:
       - 'scan.js'
       - 'plan.js'
       - 'onboard.js'
+      - 'headless.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

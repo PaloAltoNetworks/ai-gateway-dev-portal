@@ -4,7 +4,10 @@
 #   curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh
 #   curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh -s -- --port 4200 --no-open
 #
-# Arguments after `sh -s --` go to `ai-user-portal admin`.
+#   curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh -s -- up --creds sa.txt --gateway URL --yes
+#
+# Arguments after `sh -s --` go to `ai-user-portal admin`, or, starting with up, to `ai-user-portal up`, which sets
+# up without a browser.
 # AIUP_VERSION=vX.Y.Z installs that release instead of the latest one (v1.1 or later).
 # AIUP_HOME changes where the binary goes (default ~/.ai-user-portal, binary in its bin/ folder).
 # Prints a live progress bar and step transitions on a terminal, and plain ASCII in a pipe or a file.
@@ -456,18 +459,26 @@ fi
 cursor_restore
 trap - EXIT INT TERM HUP
 
+cmd=admin
+starting='Starting the admin console'
+if [ "${1:-}" = up ]; then
+  cmd=up
+  starting='Setting up'
+  shift
+fi
+
 say ""
 if [ "$use_tty" = 1 ]; then
   say "  ${track}$(repeat_str 46 "$rule_ch")${off}"
   say "  ${green}${bold}Ready${off}  ${bold}AI User Portal${version:+ $version}${off} ${dim}in ${shown%/*}${off}"
   say "  ${dim}Run again later:${off}  ${accent}${bold}$shown admin${off}"
   say ""
-  say "  ${dim}Starting the admin console...${off}"
+  say "  ${dim}${starting}...${off}"
 else
   say "AI User Portal${version:+ $version} is installed in ${shown%/*}."
   say "Start it again later with: $shown admin"
   say ""
-  say "Starting the admin console."
+  say "${starting}."
 fi
 say ""
 
@@ -475,4 +486,4 @@ say ""
 # /dev/tty as its input: Bun on macOS cannot watch that device (kqueue answers EINVAL) and the console
 # crashed. Without a terminal to read, it skips "Press Enter for a new link"; started again later from
 # the terminal, it has one.
-exec "$bin" admin "$@" </dev/null
+exec "$bin" "$cmd" "$@" </dev/null
