@@ -4,22 +4,26 @@
 //   const kc = await startFakeKeycloak();
 //   createAdminConsole({ ..., demo: { docker: kc.docker, baseUrl: kc.url } })
 // kc.state.docker: 'ok' | 'missing' | 'stopped'. kc.state.image: whether the image is already downloaded.
+// A Keycloak that runs on its own, as next to a console in a pod: startFakeKeycloak({ adminPassword, path: '/idp',
+// hostname }) answers at once under path, with that admin, and issues tokens as hostname (Keycloak's KC_HOSTNAME,
+// default kc.url). kc.restart() empties it, as a Keycloak without a database that starts again.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-export async function startFakeKeycloak({ port = 0 } = {}) {
+export async function startFakeKeycloak({ port = 0, path = '', hostname = null, adminUser = 'admin', adminPassword = null } = {}) {
   let sig, kid;
   // A new realm signs with a new key, as Keycloak makes one per realm.
   const rotate = () => { sig = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); kid = crypto.randomBytes(16).toString('base64url'); };
   rotate();
   const enc = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const state = {
-    docker: 'ok', image: false, container: 'missing', adminPassword: null, runs: [], calls: [],
+    docker: 'ok', image: false, container: adminPassword ? 'running' : 'missing', adminPassword, runs: [], calls: [],
     realms: {},   // name → { rep, clients: [], scopes: [], users: [], events: [] }
   };
-  let url;
+  let url, origin;
+  const pub = () => hostname || url;
   const ids = () => crypto.randomUUID();
   const realmOf = name => state.realms[name];
 
@@ -33,7 +37,7 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
   function accessToken(name, client, user) {
     const r = realmOf(name), now = Math.floor(Date.now() / 1000);
     const scopes = ['openid', 'email', 'profile', ...client.defaultScopes.map(id => r.scopes.find(s => s.id === id)?.name).filter(Boolean)];
-    const claims = { exp: now + (r.rep.accessTokenLifespan || 300), iat: now, jti: ids(), iss: `${url}/realms/${name}`, sub: user.id, typ: 'Bearer',
+    const claims = { exp: now + (r.rep.accessTokenLifespan || 300), iat: now, jti: ids(), iss: `${pub()}/realms/${name}`, sub: user.id, typ: 'Bearer',
       azp: client.clientId, scope: scopes.join(' '), email: user.email, preferred_username: user.username };
     for (const m of client.mappers) {
       if (m.protocolMapper === 'oidc-hardcoded-claim-mapper') claims[m.config['claim.name']] = m.config['claim.value'];
@@ -43,7 +47,10 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const u = new URL(req.url, url);
+    const full = new URL(req.url, origin);
+    // Keycloak under a relative path (KC_HTTP_RELATIVE_PATH) answers nothing outside it.
+    if (path && full.pathname !== path && !full.pathname.startsWith(`${path}/`)) { res.writeHead(404); res.end(); return; }
+    const u = new URL(full.pathname.slice(path.length) + full.search, origin);
     let raw = '';
     for await (const c of req) raw += c;
     const send = (status, data, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(data === undefined ? '' : JSON.stringify(data)); };
@@ -56,7 +63,7 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
     // OpenID endpoints
     if ((m = u.pathname.match(/^\/realms\/([^/]+)\/\.well-known\/openid-configuration$/))) {
       if (m[1] !== 'master' && !realmOf(m[1])) return send(404, { error: 'Realm does not exist' });
-      const iss = `${url}/realms/${m[1]}`;
+      const iss = `${pub()}/realms/${m[1]}`;
       return send(200, { issuer: iss, authorization_endpoint: `${iss}/protocol/openid-connect/auth`, token_endpoint: `${iss}/protocol/openid-connect/token`,
         jwks_uri: `${iss}/protocol/openid-connect/certs`, end_session_endpoint: `${iss}/protocol/openid-connect/logout` });
     }
@@ -69,7 +76,7 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
     if ((m = u.pathname.match(/^\/realms\/([^/]+)\/protocol\/openid-connect\/token$/)) && req.method === 'POST') {
       const f = form();
       if (m[1] === 'master') {
-        if (f.client_id === 'admin-cli' && f.username === 'admin' && f.password === state.adminPassword) return send(200, { access_token: 'mock-admin-token', expires_in: 60 });
+        if (f.client_id === 'admin-cli' && f.username === adminUser && f.password === state.adminPassword) return send(200, { access_token: 'mock-admin-token', expires_in: 60 });
         return send(401, { error: 'invalid_grant', error_description: 'Invalid user credentials' });
       }
       const r = realmOf(m[1]);
@@ -98,6 +105,7 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
     if (rest === '') {
       if (req.method === 'GET') return send(200, r.rep);
       if (req.method === 'PUT') { r.rep = json(); return send(204); }
+      if (req.method === 'DELETE') { delete state.realms[m[1]]; return send(204); }
     }
     if (rest === '/clients' && req.method === 'GET') return send(200, r.clients.filter(c => !u.searchParams.get('clientId') || c.clientId === u.searchParams.get('clientId')));
     if (rest === '/clients' && req.method === 'POST') return created(r.clients, { ...json(), id: ids(), defaultScopes: [], mappers: [] }, `${R}/clients`);
@@ -135,7 +143,8 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
     return send(404, { error: 'Not found' });
   });
   await new Promise(resolve => server.listen(port, resolve));
-  url = `http://localhost:${server.address().port}`;
+  origin = `http://localhost:${server.address().port}`;
+  url = origin + path;
 
   // docker as the console calls it, acting on this fake: run and start bring it up, stop and rm take it down.
   const ok = (out = '') => ({ code: 0, out, err: '' });
@@ -165,5 +174,6 @@ export async function startFakeKeycloak({ port = 0 } = {}) {
       default: return no(`unknown command ${cmd} ${rest.join(' ')}`);
     }
   };
-  return { url, state, docker, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }) };
+  const restart = () => { state.realms = {}; rotate(); };
+  return { url, state, docker, restart, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }) };
 }

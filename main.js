@@ -124,6 +124,8 @@ async function admin(args) {
     if (err.code !== 'EADDRINUSE' || o.port) die(err.code === 'EADDRINUSE' ? `Port ${p} is in use. Choose another with --port.` : `Could not start the admin console: ${err.message}`);
   }
   if (!port) die('Ports 4100 to 4199 are all in use. Choose a free port with --port.');
+  // A Keycloak at a URL (AIUP_DEMO_KEYCLOAK_URL) may have started again without its demo realm.
+  server.demoHeal();
   const link = code => `http://127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/?k=${code}`;
   // The link works once, so a copy left in browser history is useless after use. It never goes on a command line.
   // With a terminal to read from, Enter prints a fresh one (for another browser, or after a cleared session).

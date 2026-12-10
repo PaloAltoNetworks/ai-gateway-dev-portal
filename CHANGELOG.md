@@ -7,6 +7,7 @@ Both apps can run under a path, behind a proxy that serves other things on the s
 - **The user portal under a path.** Give `PUBLIC_URL` a path, such as `https://tools.example.com/portal`, and the portal serves its pages, sign-in and API under it. Its cookies go to that path only, and the redirect URI is the path plus `/auth/callback`. `/healthz` also answers at the root, for container health checks. The Kubernetes files route that path.
 - **The admin console under a path.** `ai-user-portal admin --base-path /portal/admin` serves the console under that path, and the printed link includes it.
 - **Setup takes an address with a path.** Sign-in and the deploy check accept the user portal's address with a path. A `?` or `#` part, or a path with characters other than letters, digits and `- . _ ~`, is refused.
+- **The demo provider can be a Keycloak at a URL.** Where there is no Docker, set `AIUP_DEMO_KEYCLOAK_URL`, `AIUP_DEMO_KEYCLOAK_PUBLIC_URL` and `AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD` (and `AIUP_DEMO_KEYCLOAK_ADMIN_USER` if it is not `admin`). Demo then sets up its realm in that Keycloak, under a path if it has one, instead of starting a container. The admin password is never shown or saved. If Keycloak starts again without the realm, the console sets it up again with the same people and passwords. Remove deletes the realm.
 
 ## 1.19.0 · 10 December 2026
 

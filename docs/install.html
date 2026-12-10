@@ -485,7 +485,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
 <h2 id="demo">Demo</h2>
-<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
+<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer, or uses <a href="#demo-url">a Keycloak at a URL</a>, and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
 <ol>
   <li>Open <strong>Demo</strong> and click <strong>Start</strong>. Keycloak listens on <code>127.0.0.1</code> only, on a port from 8180 to 8199.</li>
   <li>Under <strong>People</strong>, add members of your workspaces. Each gets a password to sign in with. <code>outsider@example.com</code> is in no workspace, to show what happens to someone who is not a member.</li>
@@ -495,8 +495,20 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>While JWT is on for the demo provider, AI Gateway in your organisation accepts its tokens, so use a test tenant if you can. The console does not turn it on while JWT is on with another provider, as that would take the other provider's keys out of AI Gateway.</p>
 <p><strong>Sign-ins</strong> lists what Keycloak saw: each sign-in, code exchange and failure, with Keycloak's reason. <strong>Open Keycloak</strong> opens its admin console; sign in as <code>admin</code> with the password the copy button gives you.</p>
 <p>A user portal deployed elsewhere cannot reach a provider on your computer, so go back to your provider before you deploy. <strong>Remove</strong> turns JWT off, puts sign-in back, and deletes the container and its people. Every change goes to <code>audit.log</code>.</p>
+<h3 id="demo-url">A Keycloak at a URL</h3>
+<p>Where the console has no Docker, as when it runs in a website's pod, run Keycloak as its own workload and point the console at it with these variables. The console then starts no container: <strong>Start</strong> sets up the demo realm, client and people in that Keycloak through its admin API, and the issuer is the public address plus <code>/realms/ai-user-portal-demo</code>.</p>
+<div class="table"><table>
+  <tr><th>Variable</th><th>What it sets</th></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_URL</code></td><td>The address the console uses for Keycloak's admin API, such as <code>http://keycloak:8080/idp</code>. Keep the path if Keycloak runs under one (<code>KC_HTTP_RELATIVE_PATH</code>).</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_PUBLIC_URL</code></td><td>The address browsers use, such as <code>https://tools.example.com/idp</code>. It must start with <code>https://</code> and match Keycloak's own <code>KC_HOSTNAME</code>. Without it, the console uses <code>AIUP_DEMO_KEYCLOAK_URL</code>.</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD</code></td><td>The password of Keycloak's admin. Required. The console never shows it or saves it in your setup.</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_ADMIN_USER</code></td><td>That admin's user name. <code>admin</code> if you leave it out.</td></tr>
+</table></div>
+<p>The console and the user portal both read the issuer at the public address, so they must be able to reach it from where they run. If Keycloak starts again without its data, the console sets the realm up again, with the same client secret, people and passwords, when it starts and whenever it finds the realm missing. If JWT is on for the demo provider, AI Gateway gets the new realm's keys. There is no <strong>Stop</strong>, since Keycloak runs on its own. <strong>Remove</strong> deletes the demo realm and leaves Keycloak running.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Keycloak at ... did not answer in 120 seconds. ..."</td><td>Check that Keycloak runs and that <code>AIUP_DEMO_KEYCLOAK_URL</code> reaches it from the console.</td></tr>
+  <tr><td>"Keycloak did not accept the demo admin password ..."</td><td>Check <code>AIUP_DEMO_KEYCLOAK_ADMIN_USER</code> and <code>AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD</code>.</td></tr>
   <tr><td>"Demo mode needs Docker. ..."</td><td>Install Docker Desktop, start it, then click <strong>Start</strong> again.</td></tr>
   <tr><td>"Docker is installed but not running. ..."</td><td>Start Docker, then click <strong>Check again</strong>.</td></tr>
   <tr><td>"Ports 8180 to 8199 are all in use on this computer. ..."</td><td>Stop a program that uses one of them.</td></tr>

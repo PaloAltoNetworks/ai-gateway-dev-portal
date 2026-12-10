@@ -105,7 +105,10 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
-// demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
+// demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address, and
+// { keycloak: { url, publicUrl, adminUser, adminPassword } } in place of the AIUP_DEMO_KEYCLOAK_* variables, which
+// make the demo provider a Keycloak that runs on its own at a URL instead of in Docker. readySeconds: how long to
+// wait for that Keycloak to answer (120).
 // basePath: the path the console is served under behind a proxy, such as /portal/admin ('' at the root).
 export function createAdminConsole({ configPath, port, token, basePath = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
@@ -124,9 +127,10 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     return true;
   };
   let cfg = loadConfig(configPath);
+  const demoAt = demo.keycloak !== undefined ? demoIdp.keycloakAt(demo.keycloak || {}) : demoIdp.keycloakFromEnv(process.env);
   // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
   // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
-  if (!demo.baseUrl && cfg.demo?.port) {
+  if (!demo.baseUrl && !demoAt && cfg.demo?.port) {
     const was = `http://localhost:${cfg.demo.port}/`, is = `http://127.0.0.1:${cfg.demo.port}/`;
     const move = v => (typeof v === 'string' && v.startsWith(was) ? is + v.slice(was.length) : v);
     const next = structuredClone(cfg);
@@ -961,26 +965,31 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
 
   /* ── Demo: a Keycloak on this computer as the sign-in provider (demo-idp.js) ── */
   // Starting takes a while (a download the first time, then Keycloak's own start), so it runs on its own and the
-  // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | configuring, or null.
+  // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | waiting | configuring, or null.
+  // With demoAt, the Keycloak runs on its own at a URL: no Docker, nothing to start or stop, and the console only
+  // sets up its demo realm. Its admin password stays in the environment, never in the setup file or a response.
   const demoDocker = demo.docker || demoIdp.dockerCli();
   let demoJob = { phase: null, error: null };
   // 127.0.0.1, the address Docker publishes Keycloak on: localhost could reach another program on ::1 first.
-  const demoBase = () => demo.baseUrl || `http://127.0.0.1:${cfg.demo.port}`;
+  // demoBase is where the console calls Keycloak; demoPublic is where browsers do, and what the issuer is made of.
+  const demoBase = () => demoAt?.url || demo.baseUrl || `http://127.0.0.1:${cfg.demo.port}`;
+  const demoPublic = () => demoAt?.publicUrl || demoBase();
   // A container started before 1.17 knows itself as localhost. Only with real Docker (no demo.baseUrl).
   const demoOldHost = async () => {
-    if (demo.baseUrl) return false;
+    if (demo.baseUrl || demoAt) return false;
     const r = await demoDocker(['inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 }).catch(() => null);
     return !!r && r.code === 0 && !String(r.out).split('\n').includes(`KC_HOSTNAME=${demoBase()}`);
   };
-  const demoIssuer = () => (cfg.demo.port || demo.baseUrl ? `${demoBase()}/realms/${demoIdp.DEMO_REALM}` : null);
+  const demoIssuer = () => (demoAt || cfg.demo.port || demo.baseUrl ? `${demoPublic()}/realms/${demoIdp.DEMO_REALM}` : null);
   const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
-  const demoKc = () => demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword);
+  const demoKc = () => (demoAt ? demoIdp.keycloakAdmin(demoAt.url, demoAt.adminPassword, fetch, demoAt.adminUser) : demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword));
   const demoRedirects = () => [...new Set([...Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`),
     ...(cfg.portal.publicUrl ? [`${cfg.portal.publicUrl}/auth/callback`] : [])])];
   const demoFail = (err, doing) => (err instanceof Fail ? err.message : err instanceof demoIdp.KeycloakError ? err.message
     : err.code === 'NO_DOCKER' ? 'Demo mode needs Docker. Install Docker Desktop, start it, then try again.' : `The demo provider could not ${doing}: ${err.message}`);
   async function demoContainer() {
+    if (demoAt) return { docker: null, container: null };
     try {
       const r = await demoDocker(['inspect', '-f', '{{.State.Status}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 });
       if (r.code === 0) return { docker: 'ok', container: r.out || 'unknown' };
@@ -990,14 +999,32 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       throw err;
     }
   }
+  // A Keycloak at a URL: 'ok' with the demo realm, 'no-realm' without it (it started again with an empty
+  // database, or was never set up), 'down' when it does not answer.
+  async function demoRealm() {
+    try {
+      const r = await timed(`${demoAt.url}/realms/${demoIdp.DEMO_REALM}/.well-known/openid-configuration`, {}, 5);
+      return r.ok ? 'ok' : r.status === 404 ? 'no-realm' : 'down';
+    } catch { return 'down'; }
+  }
+  const demoLive = async () => (demoAt ? (await demoRealm()) === 'ok' : (await demoContainer()).container === 'running');
   async function demoState() {
-    const busy = !!demoJob.phase;
-    const { docker, container } = busy ? { docker: 'ok', container: 'starting' } : await demoContainer();
-    const issuer = demoIssuer(), base = issuer ? demoBase() : null;
+    let where;
+    if (demoAt) {
+      const realm = demoJob.phase ? null : await demoRealm();
+      if (realm === 'no-realm') demoHeal();
+      const busy = !!demoJob.phase;
+      where = { mode: 'url', docker: null, container: null, keycloak: busy ? 'starting' : realm, running: !busy && realm === 'ok' && !!cfg.demo.at };
+    } else {
+      const busy = !!demoJob.phase;
+      const { docker, container } = busy ? { docker: 'ok', container: 'starting' } : await demoContainer();
+      where = { mode: 'docker', docker, container, keycloak: null, running: container === 'running' && !!cfg.demo.at };
+    }
+    const issuer = demoIssuer(), base = issuer ? demoPublic() : null;
     return {
-      phase: demoJob.phase, error: demoJob.error, docker, container, running: container === 'running' && !!cfg.demo.at,
+      phase: demoJob.phase, error: demoJob.error, ...where, provisionedAt: cfg.demo.at || null,
       issuer, url: base, adminUrl: base && `${base}/admin/master/console/#/${demoIdp.DEMO_REALM}`,
-      admin: cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
+      admin: !demoAt && cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
       clientId: demoIdp.DEMO_CLIENT, tokenMinutes: demoIdp.DEMO_TOKEN_MINUTES,
       people: cfg.demo.people.map(p => ({ email: p.email, password: p.password, outsider: p.email === demoIdp.OUTSIDER })),
       signIn: demoSignsIn(), otherSignIn: !demoSignsIn() && cfg.steps.sso ? cfg.sso.issuer : null, before: cfg.demo.ssoBefore?.sso?.issuer || null,
@@ -1011,6 +1038,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     const until = Date.now() + seconds * 1000;
     while (Date.now() < until) {
       try { if ((await timed(`${demoBase()}/realms/master/.well-known/openid-configuration`, {}, 5)).ok) return; } catch { /* not yet */ }
+      if (demoAt) { await new Promise(r => setTimeout(r, 1000)); continue; }
       const st = await demoContainer();
       if (st.container !== 'running') {
         const logs = await demoDocker(['logs', '--tail', '5', demoIdp.DEMO_CONTAINER]).catch(() => ({ err: '' }));
@@ -1018,6 +1046,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       }
       await new Promise(r => setTimeout(r, 1000));
     }
+    if (demoAt) fail(`Keycloak at ${demoAt.url} did not answer in ${seconds} seconds. Check that it runs and that ${demoIdp.DEMO_ENV.url} is its address, then try again.`);
     fail(`Keycloak did not get ready in ${seconds} seconds. Try again; the first start after a download can take longer.`);
   }
   async function demoProvision() {
@@ -1027,7 +1056,23 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     await demoIdp.syncPeople(kc, cfg.demo.people);
     save({ ...draft(), demo: { ...cfg.demo, at: now() } });
   }
+  // A Keycloak at a URL: wait for it to answer, then set up the realm, the client and the people, keeping the client
+  // secret and the people's passwords, so a realm lost when Keycloak started again comes back as it was. Keycloak
+  // makes new signing keys for a new realm: with JWT on for it, AI Gateway gets them too.
+  async function demoRunAt() {
+    const next = draft();
+    next.demo = { ...next.demo, port: null, adminPassword: '', clientSecret: next.demo.clientSecret || demoIdp.demoSecret(32),
+      people: next.demo.people.length ? next.demo.people : [{ email: demoIdp.OUTSIDER, password: demoIdp.demoPassword() }] };
+    save(next);
+    demoJob.phase = 'waiting';
+    await demoReady(demo.readySeconds ?? 120);
+    demoJob.phase = 'configuring';
+    const fresh = (await demoRealm()) !== 'ok';
+    await demoProvision();
+    if (fresh && demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope });
+  }
   async function demoRun() {
+    if (demoAt) return demoRunAt();
     const v = await demoDocker(['version', '--format', '{{.Server.Version}}'], { timeout: 20_000 });
     if (v.code !== 0) fail(demoIdp.daemonDown(v.err) ? 'Docker is installed but not running. Start Docker, then try again.' : `Docker did not answer: ${demoIdp.firstLine(v.err)}`);
     const fresh = !cfg.demo.adminPassword;
@@ -1065,17 +1110,27 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     // A new container has new signing keys: with JWT on for the demo provider, AI Gateway gets them too.
     if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope });
   }
+  function demoKick(again = false) {
+    demoJob = { phase: demoAt ? 'waiting' : 'checking', error: null };
+    demoRun().then(() => { audit('demo.start', { outcome: 'ok', port: cfg.demo.port, ...(again && { again }) }); demoJob = { phase: null, error: null }; },
+      err => { audit('demo.start', { outcome: 'error', reason: err.message, ...(again && { again }) }); demoJob = { phase: null, error: demoFail(err, 'start') }; });
+  }
   function demoStart() {
     if (demoJob.phase) return demoState();
     needScm();
-    demoJob = { phase: 'checking', error: null };
-    demoRun().then(() => { audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); demoJob = { phase: null, error: null }; },
-      err => { audit('demo.start', { outcome: 'error', reason: err.message }); demoJob = { phase: null, error: demoFail(err, 'start') }; });
+    demoKick();
     return demoState();
+  }
+  // A Keycloak at a URL may keep no database, so its realm is gone each time it starts again. A console that set it
+  // up before sets it up again when it starts, and whenever it finds the realm missing.
+  function demoHeal() {
+    if (!demoAt || demoJob.phase || !cfg.demo.at || !cfg.steps.scm) return;
+    demoKick(true);
   }
   const demoIdle = () => { if (demoJob.phase) fail('Wait for the demo provider to finish starting.'); };
   async function demoStop() {
     demoIdle();
+    if (demoAt) fail(`Keycloak at ${demoAt.publicUrl} runs on its own, so the console does not stop it. Remove takes the demo realm out of it.`);
     const r = await demoDocker(['stop', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => fail(demoFail(err, 'stop')));
     if (r.code !== 0 && !/no such container/i.test(r.err)) fail(`Docker could not stop the demo provider: ${demoIdp.firstLine(r.err)}`);
     audit('demo.stop', { outcome: 'ok' });
@@ -1083,6 +1138,16 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
   }
   const demoUp = async () => {
     demoIdle();
+    if (demoAt && cfg.demo.at) {
+      const realm = await demoRealm();
+      if (realm === 'down') fail(`Keycloak at ${demoAt.url} does not answer. Check that it runs, then try again.`);
+      // Keycloak started again without its database: set the realm up again before going on.
+      if (realm === 'no-realm') {
+        try { await demoProvision(); if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope }); } catch (err) { fail(demoFail(err, 'set up its realm again')); }
+        audit('demo.start', { outcome: 'ok', again: true });
+      }
+      return;
+    }
     if (!cfg.demo.at || (await demoContainer()).container !== 'running') fail('Start the demo provider first.');
     if (await demoOldHost()) fail('The demo provider still runs at its old address. Stop it and start it again.');
   };
@@ -1097,7 +1162,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     const keep = e => had.get(e) || { email: e, password: demoIdp.demoPassword() };
     const people = [...emails.filter(e => e !== demoIdp.OUTSIDER).map(keep), keep(demoIdp.OUTSIDER)];
     save({ ...draft(), demo: { ...cfg.demo, people } });
-    if (cfg.demo.at && (await demoContainer()).container === 'running') {
+    if (cfg.demo.at && await demoLive()) {
       try { await demoIdp.syncPeople(demoKc(), people); } catch (err) { fail(demoFail(err, 'change its people')); }
     }
     audit('demo.people', { outcome: 'ok', people: people.map(p => p.email) });
@@ -1171,7 +1236,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     if (!p) fail('Choose one of the demo people.');
     let r, j = {};
     try {
-      r = await timed(`${demoIssuer()}/protocol/openid-connect/token`, { method: 'POST',
+      r = await timed(`${demoBase()}/realms/${demoIdp.DEMO_REALM}/protocol/openid-connect/token`, { method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded',
           authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(demoIdp.DEMO_CLIENT)}:${encodeURIComponent(cfg.demo.clientSecret)}`).toString('base64') },
         body: new URLSearchParams({ grant_type: 'password', username: p.email, password: p.password, scope: `openid ${cfg.jwt.scope || JWT_SCOPE}` }) }, 15);
@@ -1192,8 +1257,8 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
     try { return { events: await demoIdp.recentEvents(demoKc()) }; } catch (err) { fail(demoFail(err, 'list its sign-ins')); }
   }
   // Remove everything the demo changed: its keys in AI Gateway, sign-in (back to the admin's own provider), and
-  // the container. Keys first: without the container no one can sign with its key, but AI Gateway should not
-  // keep a key that is gone.
+  // the container, or with a Keycloak at a URL, the demo realm in it (Keycloak itself runs on). Keys first: without
+  // the container no one can sign with its key, but AI Gateway should not keep a key that is gone.
   async function demoRemove() {
     demoIdle();
     const notes = [];
@@ -1201,8 +1266,13 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
       try { await jwtOff(); } catch (err) { notes.push(`The demo provider's signing keys are still in AI Gateway: ${err.message} Turn JWT off on Keys.`); }
     }
     if (demoSignsIn()) await demoSignIn({ use: false });
-    const r = await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => ({ code: 1, err: demoFail(err, 'be removed') }));
-    if (r.code !== 0 && !/no such container/i.test(r.err)) notes.push(`Docker could not remove the container ${demoIdp.DEMO_CONTAINER}: ${demoIdp.firstLine(r.err)}`);
+    if (demoAt) {
+      const r = await demoKc()('DELETE', `/${demoIdp.DEMO_REALM}`).catch(err => ({ status: 0, err }));
+      if (![204, 404].includes(r.status)) notes.push(`Keycloak at ${demoAt.url} did not delete the realm ${demoIdp.DEMO_REALM}: ${r.err?.message || `HTTP ${r.status}`}. Delete it in Keycloak's admin console.`);
+    } else {
+      const r = await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => ({ code: 1, err: demoFail(err, 'be removed') }));
+      if (r.code !== 0 && !/no such container/i.test(r.err)) notes.push(`Docker could not remove the container ${demoIdp.DEMO_CONTAINER}: ${demoIdp.firstLine(r.err)}`);
+    }
     save({ ...draft(), demo: emptyConfig().demo });
     demoJob = { phase: null, error: null };
     audit('demo.remove', { outcome: notes.length ? 'partial' : 'ok' });
@@ -1551,11 +1621,11 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
           const had = new Map(cfg.demo.people.map(p => [p.email, p]));
           const keep = (email, name) => ({ ...(had.get(email) || { email, password: demoIdp.demoPassword() }), ...(name && { name }) });
           save({ ...draft(), demo: { ...cfg.demo, people: [...roster.people.map(p => keep(p.email, p.name)), keep(demoIdp.OUTSIDER)] } });
-          demoJob = { phase: 'checking', error: null };
+          demoJob = { phase: demoAt ? 'waiting' : 'checking', error: null };
           try { await demoRun(); audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); }
           catch (err) { audit('demo.start', { outcome: 'error', reason: err.message }); throw new OnboardError(demoFail(err, 'start')); }
           finally { demoJob = { phase: null, error: null }; }
-          return { detail: `Keycloak runs on this computer with ${plural(cfg.demo.people.length, 'person', 'people')}. Their passwords are on Demo.` };
+          return { detail: `${demoAt ? `Keycloak at ${demoAt.publicUrl} has` : 'Keycloak runs on this computer with'} ${plural(cfg.demo.people.length, 'person', 'people')}. Their passwords are on Demo.` };
         } },
       { id: 'sign-in', doing: 'sign people in with it', title: 'Sign people in to the user portal with it',
         run: async () => {
@@ -1927,5 +1997,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', doc
   server.stopLocal = stopLocal;
   // A fresh one-time code for a new launch link; an unused older code stops working.
   server.newLaunchCode = () => (launchCode = newSecret());
+  // With a Keycloak at a URL, set its demo realm up again in the background (main.js calls this once listening).
+  server.demoHeal = demoHeal;
   return server;
 }
