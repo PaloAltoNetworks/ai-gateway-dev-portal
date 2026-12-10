@@ -2,7 +2,8 @@
 // through Keycloak's admin API, so an admin can try sign-in and JWT end to end without their own identity
 // provider, and see each step work. This file holds the parts that talk to Docker and Keycloak; admin.js decides
 // when. The container listens on 127.0.0.1 only, its admin password is random and passed to Docker by name, so it
-// never shows in the process list.
+// never shows in the process list. Where there is no Docker, as when the console runs in a website's pod, the
+// console sets up a Keycloak that runs on its own at a URL instead (keycloakFromEnv).
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -68,17 +69,46 @@ export const runArgs = port => ['run', '-d', '--name', DEMO_CONTAINER, '--label'
   '-p', `127.0.0.1:${port}:8080`, '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=admin', '-e', 'KC_BOOTSTRAP_ADMIN_PASSWORD',
   '-e', `KC_HOSTNAME=http://127.0.0.1:${port}`, DEMO_IMAGE, 'start-dev'];
 
+/* ── A Keycloak at a URL, in place of Docker ── */
+// url: where the console reaches Keycloak's admin API (an in-cluster address is fine). publicUrl: where browsers
+// and the user portal reach it, which the issuer is made from; Keycloak's own hostname setting must match it.
+// Either may have a path (Keycloak's KC_HTTP_RELATIVE_PATH), which every URL made from it keeps.
+export const DEMO_ENV = Object.freeze({ url: 'AIUP_DEMO_KEYCLOAK_URL', publicUrl: 'AIUP_DEMO_KEYCLOAK_PUBLIC_URL',
+  adminUser: 'AIUP_DEMO_KEYCLOAK_ADMIN_USER', adminPassword: 'AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD' });
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+function keycloakUrl(v, name, { https = false } = {}) {
+  let u;
+  try { u = new URL(String(v).trim()); } catch { throw new Error(`${name} is not a URL. Enter it in full, for example https://tools.example.com/idp.`); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(`${name} must start with https:// or http://.`);
+  if (https && u.protocol !== 'https:' && !LOOPBACK.has(u.hostname)) throw new Error(`${name} must start with https://, since browsers and AI Gateway use it (http:// is allowed only for localhost).`);
+  if (u.username || u.password || u.search || u.hash) throw new Error(`${name} cannot contain a user name, a password, a ? or a #.`);
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+}
+// { url, publicUrl, adminUser, adminPassword } with each URL checked and without a trailing slash, or null when
+// there is no url (the console then runs Keycloak in Docker). Throws when the settings cannot work.
+export function keycloakAt({ url, publicUrl, adminUser, adminPassword } = {}) {
+  if (!url) {
+    if (publicUrl || adminPassword) throw new Error(`Set ${DEMO_ENV.url} too, or neither ${DEMO_ENV.publicUrl} nor ${DEMO_ENV.adminPassword}.`);
+    return null;
+  }
+  if (!adminPassword) throw new Error(`${DEMO_ENV.adminPassword} is required with ${DEMO_ENV.url}: it is the password of Keycloak's admin.`);
+  const at = keycloakUrl(url, DEMO_ENV.url);
+  return { url: at, publicUrl: publicUrl ? keycloakUrl(publicUrl, DEMO_ENV.publicUrl, { https: true }) : keycloakUrl(at, DEMO_ENV.url, { https: true }),
+    adminUser: String(adminUser || 'admin'), adminPassword: String(adminPassword) };
+}
+export const keycloakFromEnv = (env = process.env) => keycloakAt(Object.fromEntries(Object.entries(DEMO_ENV).map(([k, name]) => [k, env[name] || ''])));
+
 /* ── Keycloak's admin API ── */
 export class KeycloakError extends Error {}
 // call(method, path under /admin/realms, body?) → { status, data, location }. Signs in as the bootstrap admin.
-export function keycloakAdmin(base, password, fetchImpl = fetch) {
+export function keycloakAdmin(base, password, fetchImpl = fetch, username = 'admin') {
   let tok = null, until = 0;
   const token = async () => {
     if (tok && Date.now() < until) return tok;
     let r;
     try {
       r = await fetchImpl(`${base}/realms/master/protocol/openid-connect/token`, { method: 'POST',
-        body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: 'admin', password }), signal: AbortSignal.timeout(15_000) });
+        body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username, password }), signal: AbortSignal.timeout(15_000) });
     } catch { throw new KeycloakError('The demo provider did not answer.'); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) throw Object.assign(new KeycloakError(`Keycloak did not accept the demo admin password (HTTP ${r.status}).`), { refused: r.status === 401 });

@@ -100,8 +100,8 @@
      To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
      npm package file). They sit after #root so the loading screen paints while they load. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
-<script src="/vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
-<script src="/vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
+<script src="vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
 
 <!-- The user portal. server.js inlines public/shared.jsx at the marker below and compiles the JSX once
      at startup, so the browser runs plain JavaScript. -->
@@ -137,7 +137,7 @@ const AssistantRouter = ({ ws, me }) => {
     const q = question.trim();
     if (!q) return;
     setBusy(true); setError(null);
-    try { setRes(await postJson('/api/assistant/route', { question: q, workspaceId: ws.id })); } catch (err) { setError(err.message); }
+    try { setRes(await postJson('api/assistant/route', { question: q, workspaceId: ws.id })); } catch (err) { setError(err.message); }
     setBusy(false);
   };
   return (
@@ -180,16 +180,16 @@ const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
 
 const GetStartedPage = ({ ws, me }) => {
   const { config } = me;
-  const keys = useApi(`/api/w/${ws.id}/keys`);
-  const catalog = useApi(`/api/w/${ws.id}/catalog`);
-  const overview = useApi(`/api/w/${ws.id}/overview`);   // a returning person sees step 2 done
+  const keys = useApi(`api/w/${ws.id}/keys`);
+  const catalog = useApi(`api/w/${ws.id}/catalog`);
+  const overview = useApi(`api/w/${ws.id}/overview`);   // a returning person sees step 2 done
   const [req, setReq] = useState('idle');   // idle | listening | done | timeout
 
   // Poll my usage until a first request shows up in the logs.
   useEffect(() => {
     if (req !== 'listening') return;
     let tries = 0, live = true;
-    const check = () => api(`/api/w/${ws.id}/overview`)
+    const check = () => api(`api/w/${ws.id}/overview`)
       .then(o => { if (!live) return; if (o.requests > 0) setReq('done'); else if (++tries >= POLL_TRIES) setReq('timeout'); })
       .catch(() => { if (live) setReq('idle'); });
     check();
@@ -264,8 +264,8 @@ const METRICS = {
 };
 
 const OverviewPage = ({ ws }) => {
-  const overview = useApi(`/api/w/${ws.id}/overview`);
-  const keys = useApi(`/api/w/${ws.id}/keys`);
+  const overview = useApi(`api/w/${ws.id}/overview`);
+  const keys = useApi(`api/w/${ws.id}/keys`);
   const [metric, setMetric] = useState('requests');
   const m = METRICS[metric];
   const days = useMemo(() => (overview.data ? fillDays(overview.data.series, 30) : []), [overview.data]);
@@ -322,7 +322,7 @@ const KeyName = ({ k, onShow }) => <>
 
 // POST from the page; the portal checks it comes from its own address. kind: keys | service-keys.
 const reveal = async (ws, k, kind = 'keys') => {
-  const r = await fetch(`/api/w/${ws.id}/${kind}/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
+  const r = await fetch(`api/w/${ws.id}/${kind}/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
   if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
@@ -398,7 +398,7 @@ const serviceColumns = onShow => [
 ];
 
 const ServiceKeys = ({ ws }) => {
-  const keys = useApi(`/api/w/${ws.id}/service-keys`);
+  const keys = useApi(`api/w/${ws.id}/service-keys`);
   const [open, setOpen] = useState(null);
   const show = async k => {
     setOpen({ k, step: 'busy' });
@@ -458,7 +458,7 @@ const TokenSection = ({ ws, me, lead }) => {
   useEffect(() => {
     if (tokenArrived !== 'ready') return;
     tokenArrived = null;
-    fetch('/api/token', { method: 'POST' }).then(async r => {
+    fetch('api/token', { method: 'POST' }).then(async r => {
       if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); return; }
       const data = await r.json().catch(() => ({}));
       if (r.ok) { heldToken = data; setT(data); } else setNotice(data.error || TOKEN_NOTICES.failed);
@@ -470,7 +470,7 @@ const TokenSection = ({ ws, me, lead }) => {
     window.addEventListener('pageshow', back);
     return () => window.removeEventListener('pageshow', back);
   }, []);
-  const get = () => { setGoing(true); setNotice(null); window.location.href = '/auth/token'; };
+  const get = () => { setGoing(true); setNotice(null); window.location.href = 'auth/token'; };
   const expired = t?.expiresAt && t.expiresAt <= now;
   const header = me.workspaces.length > 1 && !t?.workspace ? `\n  -H "x-portkey-workspace: ${ws.slug}" \\` : '';
   const curl = `curl ${me.config.gatewayUrl}/chat/completions \\
@@ -510,7 +510,7 @@ const TokenSection = ({ ws, me, lead }) => {
 const ApiKeysPage = ({ ws, me }) => {
   const first = me.config.jwtFirst;
   const [showKeys, setShowKeys] = useState(false);
-  const keys = useApi(!first || showKeys ? `/api/w/${ws.id}/keys` : null);
+  const keys = useApi(!first || showKeys ? `api/w/${ws.id}/keys` : null);
   const [open, setOpen] = useState(null);
   const done = () => { setOpen(null); keys.reload(); };
   const jwt = me.config.jwt;
@@ -601,7 +601,7 @@ const ModelGuide = ({ ws, me, choose }) => {
     const q = useCase.trim();
     if (!q) return;
     setBusy(true); setError(null);
-    try { setRes(await postJson(`/api/w/${ws.id}/guide`, { useCase: q })); } catch (err) { setError(err.message); }
+    try { setRes(await postJson(`api/w/${ws.id}/guide`, { useCase: q })); } catch (err) { setError(err.message); }
     setBusy(false);
   };
   return (
@@ -645,7 +645,7 @@ const ModelGuide = ({ ws, me, choose }) => {
 };
 
 const CatalogPage = ({ ws, me, sub, go, choose }) => {
-  const catalog = useApi(`/api/w/${ws.id}/catalog`);
+  const catalog = useApi(`api/w/${ws.id}/catalog`);
   const tab = sub === 'mcp' ? 'mcp' : 'models';
   const c = catalog.data;
   return <>
@@ -712,7 +712,7 @@ const Portal = ({ me, ws, choose }) => {
 // Sign out is a POST from this page, so another site cannot sign anyone out.
 const signOut = () => {
   const f = document.createElement('form');
-  f.method = 'post'; f.action = '/auth/logout';
+  f.method = 'post'; f.action = 'auth/logout';
   document.body.append(f);
   f.submit();
 };
@@ -753,7 +753,7 @@ const Login = () => {
   return (
     <Doorway title={portalName}
       actions={<Button variant="primary" size="lg" block loading={going}
-        onClick={() => { setGoing(true); window.location.href = '/auth/login'; }}>Sign in with SSO</Button>}>
+        onClick={() => { setGoing(true); window.location.href = 'auth/login'; }}>Sign in with SSO</Button>}>
       {key && <Alert tone={key === 'signed_out' || key === 'expired' ? 'info' : 'warning'} className="login-notice">
         {SIGN_IN_NOTICES[key].replace('{name}', portalName)}</Alert>}
       Sign in with your company account.
@@ -762,7 +762,7 @@ const Login = () => {
 };
 
 function App() {
-  const { me, error, reload } = useMe('/api/me');
+  const { me, error, reload } = useMe('api/me');
   const [ws, choose] = useWorkspace('workspace', me?.workspaces);
   if (me?.config?.portalName) portalName = me.config.portalName;
 

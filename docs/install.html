@@ -139,6 +139,8 @@
   <tr><td><code>--port N</code></td><td>Listen on port N. Default: the first free port from 4100 to 4199.</td></tr>
   <tr><td><code>--no-open</code></td><td>Do not open the browser. Same as <code>AIUP_NO_OPEN=1</code>.</td></tr>
   <tr><td><code>--config PATH</code></td><td>Save the setup in another file, for example one per environment. Same as <code>AIUP_CONFIG=PATH</code>.</td></tr>
+  <tr><td><code>--public-origin URL</code></td><td>Run behind a proxy that signs people in. See <a href="#behind-a-proxy">Behind a proxy</a>.</td></tr>
+  <tr><td><code>--base-path PATH</code></td><td>Serve the console under PATH, such as <code>/portal/admin</code>, for a proxy that forwards that path to it. The printed link includes it.</td></tr>
   <tr><td><code>AIUP_VERSION</code></td><td>Install a specific release. End the command with <code>| AIUP_VERSION=v1.1.20 sh</code>.</td></tr>
   <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
 </table></div>
@@ -174,6 +176,19 @@ Client Secret: ...</pre></div>
 <p>It exits 0 when set up, 3 when it waits on you, and 1 on an error. Run it again any time: it picks up where it stopped, and a step that is done changes nothing.</p>
 <p><code>down --yes</code> takes back what setup made: the demo tenant, the JWT keys the console gave AI Gateway, and the user portal's account. Directory sync to your own directory stays, and so do workspaces, which Strata Cloud Manager cannot delete. Without <code>--yes</code>, it lists what it would take back.</p>
 <div class="code"><pre>~/.ai-user-portal/bin/ai-user-portal down --yes</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
+<h3 id="behind-a-proxy">Behind a proxy that signs people in</h3>
+<p>To host the console on a website that already signs people in, run it there with <code>--public-origin</code>, the address people open, and <code>--base-path</code>, the path the site forwards to it. Set <code>AIUP_PROXY_SECRET</code> to a random value of 32 characters or more. The console still listens on 127.0.0.1 only and prints no link.</p>
+<div class="code"><pre>AIUP_PROXY_SECRET=... ai-user-portal admin --no-open --port 4100 \
+  --base-path /portal/admin --public-origin https://tools.example.com</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>The site's proxy sends three headers with every request, and removes any the browser sent:</p>
+<table>
+  <tr><th>Header</th><th>Value</th></tr>
+  <tr><td><code>X-AIUP-Proxy-Secret</code></td><td>The value of <code>AIUP_PROXY_SECRET</code>. Without it, the console answers only <code>/healthz</code>.</td></tr>
+  <tr><td><code>X-AIUP-Role</code></td><td><code>editor</code> for people who may change the setup. Anything else, or no header, makes the person a viewer.</td></tr>
+  <tr><td><code>X-AIUP-User</code></td><td>The person's email address. The audit log records it with each change.</td></tr>
+</table>
+<p>Viewers see every page, with every secret shown as <code>[hidden]</code>, and cannot change anything. People's passwords in the demo provider stay visible, so viewers can sign in to the demo. Changes must come from the public origin. The preview of the user portal on the Deploy page does not run in this mode.</p>
 
 <h3>Where your setup is saved</h3>
 <p>In <code>~/.ai-user-portal/config.json</code>, readable only by you. It holds secrets, so keep it out of source control.</p>
@@ -273,7 +288,7 @@ Client Secret: ...</pre></div>
 <p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see, and they see only the workspaces they are a member of in Strata Cloud Manager.</p>
 <p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up.</p>
 <h3>Portal address</h3>
-<p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>: scheme and host only, no path. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
+<p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>. If a proxy serves the portal under a path, include it, for example <code>https://tools.example.com/portal</code>. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
 <h3>Create the app in your identity provider</h3>
 <ol>
   <li>Create a web application that signs users in with OpenID Connect and keeps a client secret. Not a single-page or native app.</li>
@@ -484,7 +499,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>Review shows every saved answer. Click <strong>Finish setup</strong> to open <strong>Deploy</strong>, then follow <a href="deploy.html">Scale</a>. To change an answer later, open <strong>Settings</strong> and click <strong>Edit</strong> on that step.</p>
 
 <h2 id="demo">Demo</h2>
-<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
+<p>Try sign-in and JWT end to end before you connect your own identity provider, or compare with a setup that works when yours does not. The console runs Keycloak in Docker on your computer, or uses <a href="#demo-url">a Keycloak at a URL</a>, and sets it up for the user portal and AI Gateway: a realm, a client, the <code>completions.write</code> scope, and the <code>organisation_id</code> and <code>email_id</code> claims. It needs Docker running. The first start downloads Keycloak, about 250 MB. On a tenant with no directory, <a href="#tenant">Your tenant</a> builds a whole demo tenant around it, people and workspaces included.</p>
 <ol>
   <li>Open <strong>Demo</strong> and click <strong>Start</strong>. Keycloak listens on <code>127.0.0.1</code> only, on a port from 8180 to 8199.</li>
   <li>Under <strong>People</strong>, add members of your workspaces. Each gets a password to sign in with. <code>outsider@example.com</code> is in no workspace, to show what happens to someone who is not a member.</li>
@@ -494,8 +509,20 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>While JWT is on for the demo provider, AI Gateway in your organisation accepts its tokens, so use a test tenant if you can. The console does not turn it on while JWT is on with another provider, as that would take the other provider's keys out of AI Gateway.</p>
 <p><strong>Sign-ins</strong> lists what Keycloak saw: each sign-in, code exchange and failure, with Keycloak's reason. <strong>Open Keycloak</strong> opens its admin console; sign in as <code>admin</code> with the password the copy button gives you.</p>
 <p>A user portal deployed elsewhere cannot reach a provider on your computer, so go back to your provider before you deploy. <strong>Remove</strong> turns JWT off, puts sign-in back, and deletes the container and its people. Every change goes to <code>audit.log</code>.</p>
+<h3 id="demo-url">A Keycloak at a URL</h3>
+<p>Where the console has no Docker, as when it runs in a website's pod, run Keycloak as its own workload and point the console at it with these variables. The console then starts no container: <strong>Start</strong> sets up the demo realm, client and people in that Keycloak through its admin API, and the issuer is the public address plus <code>/realms/ai-user-portal-demo</code>.</p>
+<div class="table"><table>
+  <tr><th>Variable</th><th>What it sets</th></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_URL</code></td><td>The address the console uses for Keycloak's admin API, such as <code>http://keycloak:8080/idp</code>. Keep the path if Keycloak runs under one (<code>KC_HTTP_RELATIVE_PATH</code>).</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_PUBLIC_URL</code></td><td>The address browsers use, such as <code>https://tools.example.com/idp</code>. It must start with <code>https://</code> and match Keycloak's own <code>KC_HOSTNAME</code>. Without it, the console uses <code>AIUP_DEMO_KEYCLOAK_URL</code>.</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD</code></td><td>The password of Keycloak's admin. Required. The console never shows it or saves it in your setup.</td></tr>
+  <tr><td><code>AIUP_DEMO_KEYCLOAK_ADMIN_USER</code></td><td>That admin's user name. <code>admin</code> if you leave it out.</td></tr>
+</table></div>
+<p>The console and the user portal both read the issuer at the public address, so they must be able to reach it from where they run. If Keycloak starts again without its data, the console sets the realm up again, with the same client secret, people and passwords, when it starts and whenever it finds the realm missing. If JWT is on for the demo provider, AI Gateway gets the new realm's keys. There is no <strong>Stop</strong>, since Keycloak runs on its own. <strong>Remove</strong> deletes the demo realm and leaves Keycloak running.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
+  <tr><td>"Keycloak at ... did not answer in 120 seconds. ..."</td><td>Check that Keycloak runs and that <code>AIUP_DEMO_KEYCLOAK_URL</code> reaches it from the console.</td></tr>
+  <tr><td>"Keycloak did not accept the demo admin password ..."</td><td>Check <code>AIUP_DEMO_KEYCLOAK_ADMIN_USER</code> and <code>AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD</code>.</td></tr>
   <tr><td>"Demo mode needs Docker. ..."</td><td>Install Docker Desktop, start it, then click <strong>Start</strong> again.</td></tr>
   <tr><td>"Docker is installed but not running. ..."</td><td>Start Docker, then click <strong>Check again</strong>.</td></tr>
   <tr><td>"Ports 8180 to 8199 are all in use on this computer. ..."</td><td>Stop a program that uses one of them.</td></tr>

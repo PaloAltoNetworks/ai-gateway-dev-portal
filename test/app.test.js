@@ -88,10 +88,10 @@ test('/api/me lists only the workspaces the person is a member of, and nothing a
 
 test('the user portal page carries no admin code', async () => {
   const html = await (await sarah.page('/')).text();
-  for (const s of ['/api/admin', 'MembersPage', 'AdminBadge', 'adminConsole', 'ADMIN_GROUPS', 'Members', 'admin portal', 'admin.html', 'Both portals']) {
+  for (const s of ['api/admin', 'MembersPage', 'AdminBadge', 'adminConsole', 'ADMIN_GROUPS', 'Members', 'admin portal', 'admin.html', 'Both portals']) {
     assert.ok(!html.includes(s), `found ${s}`);
   }
-  assert.ok(html.includes('/api/me') && !html.includes('/* @shared */'));
+  assert.ok(/["'`]api\/me["'`]/.test(html) && !html.includes('/* @shared */'));
 });
 
 /* ── The page: compiled at startup, a CSP nonce per response ── */

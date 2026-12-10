@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.20.0 · 10 December 2026
+
+Both apps can run under a path, behind a proxy that serves other things on the same host, and the admin console can be hosted on a site that signs people in, with view-only access for everyone but its editors.
+
+- **The user portal under a path.** Give `PUBLIC_URL` a path, such as `https://tools.example.com/portal`, and the portal serves its pages, sign-in and API under it. Its cookies go to that path only, and the redirect URI is the path plus `/auth/callback`. `/healthz` also answers at the root, for container health checks. The Kubernetes files route that path.
+- **The admin console under a path.** `ai-user-portal admin --base-path /portal/admin` serves the console under that path, and the printed link includes it.
+- **The admin console behind a proxy.** `--public-origin` with `AIUP_PROXY_SECRET` runs the console behind a site that signs people in. The site sends the secret and says who is an editor. There is no launch link, and only `/healthz` answers without the secret.
+- **View only.** Anyone the site does not mark as an editor can open every page, sees every secret as `[hidden]`, and cannot change anything. The audit log names the editor behind each change.
+- **Setup takes an address with a path.** Sign-in and the deploy check accept the user portal's address with a path. A `?` or `#` part, or a path with characters other than letters, digits and `- . _ ~`, is refused.
+- **The demo provider can be a Keycloak at a URL.** Where there is no Docker, set `AIUP_DEMO_KEYCLOAK_URL`, `AIUP_DEMO_KEYCLOAK_PUBLIC_URL` and `AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD` (and `AIUP_DEMO_KEYCLOAK_ADMIN_USER` if it is not `admin`). Demo then sets up its realm in that Keycloak, under a path if it has one, instead of starting a container. The admin password is never shown or saved. If Keycloak starts again without the realm, the console sets it up again with the same people and passwords. Remove deletes the realm.
+- **Another app on the host cannot sign people out.** Under a path, the portal reads its own session cookie first, even when another app on the same host sets a cookie with the same name.
+- **Viewers only look.** Opening Demo as a viewer never sets the demo realm up again or changes AI Gateway's keys; an editor opening it does. Secrets stay hidden in every deploy file, whatever characters they contain.
+- **One set-up at a time.** Requests that find the demo realm missing at the same moment set it up once, and Remove no longer sets it up again halfway through.
+- **A Docker demo is not taken over.** A console set to a Keycloak at a URL leaves a setup that still has the Docker demo alone, and says to remove that demo first.
+
 ## 1.19.1 · 10 December 2026
 
 Newer base images for the container image.

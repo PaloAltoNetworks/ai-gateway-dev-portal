@@ -10,15 +10,24 @@ let sessionToken = (() => { try { return localStorage.getItem(SESSION_KEY); } ca
 let sessionError = null;   // why the code in the link was refused, shown on the locked screen
 window.apiHeaders = () => (sessionToken ? { authorization: `Bearer ${sessionToken}` } : {});
 
+// Behind a site that hosts the console, the site signs people in and the console needs no link: whoami says so,
+// and whether this person is an editor or a viewer, who changes nothing.
+window.consoleWho = { mode: 'local', role: 'editor' };
+const VIEW_ONLY = 'You can look around this admin console, but only its editors can change anything.';
+
 // Resolves once the page is ready to call the API. Render the app after it.
 const sessionReady = (async () => {
+  try {
+    const w = await (await fetch('api/whoami')).json();
+    if (w?.mode === 'proxy') { window.consoleWho = { mode: 'proxy', role: w.role === 'editor' ? 'editor' : 'viewer', user: w.user || null }; return; }
+  } catch { /* an older console, or not reachable: the link decides, as before */ }
   const q = new URLSearchParams(window.location.search);
   const code = q.get('k');
   if (code == null) return;
   q.delete('k');
   window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
   try {
-    const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+    const r = await fetch('api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.session) {
       sessionToken = data.session;
@@ -32,6 +41,7 @@ const sessionReady = (async () => {
 // The shared api() only reads (the user portal never writes), so the console's writes go through here.
 // Always resolves to the server's JSON with ok set; a failure carries a plain sentence in error.
 const post = async (path, body) => {
+  if (window.consoleWho.role === 'viewer') return { ok: false, error: VIEW_ONLY, code: 'READ_ONLY' };
   let r;
   try {
     r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...window.apiHeaders() }, body: JSON.stringify(body || {}) });
@@ -60,10 +70,18 @@ const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 /* The console's top bar: the mark, the name and what this part of the console is ("Setup" or "Admin console"),
    then nav: [{ key, label, href }] as quiet links on the right (active marks one), and right after them.
    column: line up with the 880px task column. */
-const ConsoleBar = ({ label, nav, active, right, home, column }) => (
-  <TopBar column={column} brand={<Brand name={PRODUCT} label={label} href={home} />}
-    right={(nav || right) && <>{nav && <NavLinks items={nav} active={active} label="Console" />}{right}</>} />
-);
+const ConsoleBar = ({ label, nav, active, right, home, column }) => {
+  const viewer = window.consoleWho.role === 'viewer';
+  return (
+    <TopBar column={column} brand={<Brand name={PRODUCT} label={label} href={home} />}
+      right={(nav || right || viewer) && <>{nav && <NavLinks items={nav} active={active} label="Console" />}{right}
+        {viewer && <span title={VIEW_ONLY}><Tag tone="warning">View only</Tag></span>}</>} />
+  );
+};
+
+/* Above every page for a viewer: they can look, and only editors change things. */
+const ViewOnlyNotice = () => (window.consoleWho.role === 'viewer'
+  ? <Alert tone="warning" className="gap-below" title="View only">{VIEW_ONLY}</Alert> : null);
 
 /* What setup saved, one row per step with Edit. Setup's Review and the console's Settings both show it.
    edit(step) returns the props for the Edit button ({ onClick } or { href }).
@@ -126,7 +144,7 @@ const JwtLead = ({ lead, onChange }) => {
     if (v === value || busy) return;
     const was = value;
     setValue(v); setBusy(true); setError(null);
-    const r = await post('/api/setup/jwt-lead', { lead: v });
+    const r = await post('api/setup/jwt-lead', { lead: v });
     setBusy(false);
     if (r.ok) onChange?.(r.lead); else { setValue(was); setError(r.error); }
   };

@@ -13,6 +13,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createApp, compilePage, newNonce, serveVendor, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
 import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
@@ -23,7 +24,7 @@ import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } fro
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
-  text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
+  text, httpsUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
 import adminHtml from './public/admin.html' with { type: 'text' };
@@ -61,6 +62,8 @@ export function writeLaunchPage(dir, link, { keepMs = 60_000 } = {}) {
   return { file, remove };
 }
 
+const VIEW_ONLY = 'You can look around this admin console, but only its editors can change anything.';
+const HIDDEN = '[hidden]';
 const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin', servicekeys: 'Service keys' };
@@ -105,9 +108,27 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // token: the one-time code for the first launch link. server.newLaunchCode() makes the next one.
 // reuseLaunchCode: the link keeps working. Only dev/admin-dev.js sets it, so screenshots can open the console
 // again and again; the installed console never does.
-// demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address.
-export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+// demo: for tests, { docker, baseUrl } in place of the docker CLI and the demo Keycloak's address, and
+// { keycloak: { url, publicUrl, adminUser, adminPassword } } in place of the AIUP_DEMO_KEYCLOAK_* variables, which
+// make the demo provider a Keycloak that runs on its own at a URL instead of in Docker. readySeconds: how long to
+// wait for that Keycloak to answer (120).
+// basePath: the path the console is served under behind a proxy, such as /portal/admin ('' at the root).
+// proxy: { secret, origin } to run behind a proxy that signs people in itself, such as a website that hosts the console.
+// Every request must carry the secret in X-AIUP-Proxy-Secret, and the proxy says who is asking: X-AIUP-Role editor or
+// viewer (viewer when absent), and X-AIUP-User for the audit log. Viewers see every page with secrets hidden and change
+// nothing. origin: the address people open, which writes must come from. No launch code in this mode.
+export function createAdminConsole({ configPath, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath) throw new Error('configPath is required');
+  const base = String(basePath).replace(/\/+$/, '');
+  if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
+  if (proxy) {
+    if (typeof proxy.secret !== 'string' || proxy.secret.length < 32) throw new Error('The proxy secret must be at least 32 characters.');
+    let o; try { o = new URL(proxy.origin); } catch { o = null; }
+    if (!o || !['https:', 'http:'].includes(o.protocol) || o.origin !== String(proxy.origin).replace(/\/+$/, '')) throw new Error('The public origin must be a scheme and host, such as https://tools.example.com.');
+    proxy = { secret: proxy.secret, origin: o.origin };
+  }
+  // Who is asking, for the request being handled: { role, user } behind a proxy, else the admin on this computer.
+  const asker = new AsyncLocalStorage();
   let launchCode = token || newSecret();
   // Session tokens handed out for used codes, kept as digests with when each began and was last used. They end
   // like the user portal's sign-ins (cfg.sessions): after its hours, or its idle minutes without a request.
@@ -121,9 +142,10 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     return true;
   };
   let cfg = loadConfig(configPath);
+  const demoAt = demo.keycloak !== undefined ? demoIdp.keycloakAt(demo.keycloak || {}) : demoIdp.keycloakFromEnv(process.env);
   // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
   // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
-  if (!demo.baseUrl && cfg.demo?.port) {
+  if (!demo.baseUrl && !demoAt && cfg.demo?.port) {
     const was = `http://localhost:${cfg.demo.port}/`, is = `http://127.0.0.1:${cfg.demo.port}/`;
     const move = v => (typeof v === 'string' && v.startsWith(was) ? is + v.slice(was.length) : v);
     const next = structuredClone(cfg);
@@ -351,7 +373,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
 
   async function setupSso(b) {
-    const publicUrl = origin(b.publicUrl, 'User portal address', 'https://portal.example.com');
+    const publicUrl = portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
     // The saved secret is reused only for the same provider and client: never sent to another issuer.
@@ -570,7 +592,8 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
      value is sealed to the user portal's delivery key, and only the person it belongs to sees it there. ── */
   const auditFile = () => path.join(path.dirname(configPath), 'audit.log');
   const audit = (event, fields) => {
-    try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
+    const by = asker.getStore()?.user;
+    try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...(by && { by }), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
   };
   const KEY_NAME = /^[A-Za-z0-9 ._-]{1,60}$/;
   const listed = xs => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`);
@@ -958,26 +981,37 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
 
   /* ── Demo: a Keycloak on this computer as the sign-in provider (demo-idp.js) ── */
   // Starting takes a while (a download the first time, then Keycloak's own start), so it runs on its own and the
-  // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | configuring, or null.
+  // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | waiting | configuring, or null.
+  // With demoAt, the Keycloak runs on its own at a URL: no Docker, nothing to start or stop, and the console only
+  // sets up its demo realm. Its admin password stays in the environment, never in the setup file or a response.
   const demoDocker = demo.docker || demoIdp.dockerCli();
   let demoJob = { phase: null, error: null };
   // 127.0.0.1, the address Docker publishes Keycloak on: localhost could reach another program on ::1 first.
-  const demoBase = () => demo.baseUrl || `http://127.0.0.1:${cfg.demo.port}`;
+  // demoBase is where the console calls Keycloak; demoPublic is where browsers do, and what the issuer is made of.
+  const demoBase = () => demoAt?.url || demo.baseUrl || `http://127.0.0.1:${cfg.demo.port}`;
+  const demoPublic = () => demoAt?.publicUrl || demoBase();
   // A container started before 1.17 knows itself as localhost. Only with real Docker (no demo.baseUrl).
   const demoOldHost = async () => {
-    if (demo.baseUrl) return false;
+    if (demo.baseUrl || demoAt) return false;
     const r = await demoDocker(['inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 }).catch(() => null);
     return !!r && r.code === 0 && !String(r.out).split('\n').includes(`KC_HOSTNAME=${demoBase()}`);
   };
-  const demoIssuer = () => (cfg.demo.port || demo.baseUrl ? `${demoBase()}/realms/${demoIdp.DEMO_REALM}` : null);
+  const demoIssuer = () => (demoAt || cfg.demo.port || demo.baseUrl ? `${demoPublic()}/realms/${demoIdp.DEMO_REALM}` : null);
   const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
-  const demoKc = () => demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword);
+  // A setup that ran the demo in Docker, opened by a console set to a Keycloak at a URL. Taking it over would drop
+  // the container's admin password and leave sign-in and AI Gateway on the Docker issuer, so every demo action
+  // refuses until the Docker demo is removed by a console without the URL.
+  const demoDockerLeft = () => !!demoAt && !!(cfg.demo.port || cfg.demo.adminPassword);
+  const demoDockerLeftText = () => `This setup has a demo provider in Docker${cfg.demo.port ? ` on port ${cfg.demo.port}` : ''}. Open the admin console without ${demoIdp.DEMO_ENV.url}, remove it on Demo, then come back.`;
+  const demoNotDocker = () => { if (demoDockerLeft()) fail(demoDockerLeftText()); };
+  const demoKc = () => (demoAt ? demoIdp.keycloakAdmin(demoAt.url, demoAt.adminPassword, fetch, demoAt.adminUser) : demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword));
   const demoRedirects = () => [...new Set([...Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`),
     ...(cfg.portal.publicUrl ? [`${cfg.portal.publicUrl}/auth/callback`] : [])])];
   const demoFail = (err, doing) => (err instanceof Fail ? err.message : err instanceof demoIdp.KeycloakError ? err.message
     : err.code === 'NO_DOCKER' ? 'Demo mode needs Docker. Install Docker Desktop, start it, then try again.' : `The demo provider could not ${doing}: ${err.message}`);
   async function demoContainer() {
+    if (demoAt) return { docker: null, container: null };
     try {
       const r = await demoDocker(['inspect', '-f', '{{.State.Status}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 });
       if (r.code === 0) return { docker: 'ok', container: r.out || 'unknown' };
@@ -987,14 +1021,35 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       throw err;
     }
   }
-  async function demoState() {
-    const busy = !!demoJob.phase;
-    const { docker, container } = busy ? { docker: 'ok', container: 'starting' } : await demoContainer();
-    const issuer = demoIssuer(), base = issuer ? demoBase() : null;
+  // A Keycloak at a URL: 'ok' with the demo realm, 'no-realm' without it (it started again with an empty
+  // database, or was never set up), 'down' when it does not answer.
+  async function demoRealm() {
+    try {
+      const r = await timed(`${demoAt.url}/realms/${demoIdp.DEMO_REALM}/.well-known/openid-configuration`, {}, 5);
+      return r.ok ? 'ok' : r.status === 404 ? 'no-realm' : 'down';
+    } catch { return 'down'; }
+  }
+  const demoLive = async () => (demoAt ? (await demoRealm()) === 'ok' : (await demoContainer()).container === 'running');
+  // heal: only when the Demo page asks (GET /api/demo). Actions that answer with the state (Remove among them) must
+  // not start a set-up halfway through what they do.
+  async function demoState({ heal = false } = {}) {
+    let where;
+    if (demoAt) {
+      const realm = demoJob.phase ? null : await demoRealm();
+      // A viewer only looks: the realm comes back when an editor opens Demo, or when the console starts.
+      if (heal && realm === 'no-realm' && asker.getStore()?.role !== 'viewer') demoHeal();
+      const busy = !!demoJob.phase;
+      where = { mode: 'url', docker: null, container: null, keycloak: busy ? 'starting' : realm, running: !busy && realm === 'ok' && !!cfg.demo.at };
+    } else {
+      const busy = !!demoJob.phase;
+      const { docker, container } = busy ? { docker: 'ok', container: 'starting' } : await demoContainer();
+      where = { mode: 'docker', docker, container, keycloak: null, running: container === 'running' && !!cfg.demo.at };
+    }
+    const issuer = demoIssuer(), base = issuer ? demoPublic() : null;
     return {
-      phase: demoJob.phase, error: demoJob.error, docker, container, running: container === 'running' && !!cfg.demo.at,
+      phase: demoJob.phase, error: demoJob.error || (demoDockerLeft() ? demoDockerLeftText() : null), ...where, provisionedAt: cfg.demo.at || null,
       issuer, url: base, adminUrl: base && `${base}/admin/master/console/#/${demoIdp.DEMO_REALM}`,
-      admin: cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
+      admin: !demoAt && cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
       clientId: demoIdp.DEMO_CLIENT, tokenMinutes: demoIdp.DEMO_TOKEN_MINUTES,
       people: cfg.demo.people.map(p => ({ email: p.email, password: p.password, outsider: p.email === demoIdp.OUTSIDER })),
       signIn: demoSignsIn(), otherSignIn: !demoSignsIn() && cfg.steps.sso ? cfg.sso.issuer : null, before: cfg.demo.ssoBefore?.sso?.issuer || null,
@@ -1008,6 +1063,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const until = Date.now() + seconds * 1000;
     while (Date.now() < until) {
       try { if ((await timed(`${demoBase()}/realms/master/.well-known/openid-configuration`, {}, 5)).ok) return; } catch { /* not yet */ }
+      if (demoAt) { await new Promise(r => setTimeout(r, 1000)); continue; }
       const st = await demoContainer();
       if (st.container !== 'running') {
         const logs = await demoDocker(['logs', '--tail', '5', demoIdp.DEMO_CONTAINER]).catch(() => ({ err: '' }));
@@ -1015,6 +1071,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       }
       await new Promise(r => setTimeout(r, 1000));
     }
+    if (demoAt) fail(`Keycloak at ${demoAt.url} did not answer in ${seconds} seconds. Check that it runs and that ${demoIdp.DEMO_ENV.url} is its address, then try again.`);
     fail(`Keycloak did not get ready in ${seconds} seconds. Try again; the first start after a download can take longer.`);
   }
   async function demoProvision() {
@@ -1024,7 +1081,24 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     await demoIdp.syncPeople(kc, cfg.demo.people);
     save({ ...draft(), demo: { ...cfg.demo, at: now() } });
   }
+  // A Keycloak at a URL: wait for it to answer, then set up the realm, the client and the people, keeping the client
+  // secret and the people's passwords, so a realm lost when Keycloak started again comes back as it was. Keycloak
+  // makes new signing keys for a new realm: with JWT on for it, AI Gateway gets them too.
+  async function demoRunAt() {
+    demoNotDocker();
+    const next = draft();
+    next.demo = { ...next.demo, port: null, adminPassword: '', clientSecret: next.demo.clientSecret || demoIdp.demoSecret(32),
+      people: next.demo.people.length ? next.demo.people : [{ email: demoIdp.OUTSIDER, password: demoIdp.demoPassword() }] };
+    save(next);
+    demoJob.phase = 'waiting';
+    await demoReady(demo.readySeconds ?? 120);
+    demoJob.phase = 'configuring';
+    const fresh = (await demoRealm()) !== 'ok';
+    await demoProvision();
+    if (fresh && demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope });
+  }
   async function demoRun() {
+    if (demoAt) return demoRunAt();
     const v = await demoDocker(['version', '--format', '{{.Server.Version}}'], { timeout: 20_000 });
     if (v.code !== 0) fail(demoIdp.daemonDown(v.err) ? 'Docker is installed but not running. Start Docker, then try again.' : `Docker did not answer: ${demoIdp.firstLine(v.err)}`);
     const fresh = !cfg.demo.adminPassword;
@@ -1062,17 +1136,27 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // A new container has new signing keys: with JWT on for the demo provider, AI Gateway gets them too.
     if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope });
   }
+  function demoKick(again = false) {
+    demoJob = { phase: demoAt ? 'waiting' : 'checking', error: null };
+    demoRun().then(() => { audit('demo.start', { outcome: 'ok', port: cfg.demo.port, ...(again && { again }) }); demoJob = { phase: null, error: null }; },
+      err => { audit('demo.start', { outcome: 'error', reason: err.message, ...(again && { again }) }); demoJob = { phase: null, error: demoFail(err, 'start') }; });
+  }
   function demoStart() {
     if (demoJob.phase) return demoState();
     needScm();
-    demoJob = { phase: 'checking', error: null };
-    demoRun().then(() => { audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); demoJob = { phase: null, error: null }; },
-      err => { audit('demo.start', { outcome: 'error', reason: err.message }); demoJob = { phase: null, error: demoFail(err, 'start') }; });
+    demoKick();
     return demoState();
+  }
+  // A Keycloak at a URL may keep no database, so its realm is gone each time it starts again. A console that set it
+  // up before sets it up again when it starts, and whenever it finds the realm missing.
+  function demoHeal() {
+    if (!demoAt || demoJob.phase || !cfg.demo.at || !cfg.steps.scm || demoDockerLeft()) return;
+    demoKick(true);
   }
   const demoIdle = () => { if (demoJob.phase) fail('Wait for the demo provider to finish starting.'); };
   async function demoStop() {
     demoIdle();
+    if (demoAt) fail(`Keycloak at ${demoAt.publicUrl} runs on its own, so the console does not stop it. Remove takes the demo realm out of it.`);
     const r = await demoDocker(['stop', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => fail(demoFail(err, 'stop')));
     if (r.code !== 0 && !/no such container/i.test(r.err)) fail(`Docker could not stop the demo provider: ${demoIdp.firstLine(r.err)}`);
     audit('demo.stop', { outcome: 'ok' });
@@ -1080,6 +1164,21 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
   const demoUp = async () => {
     demoIdle();
+    if (demoAt && cfg.demo.at) {
+      demoNotDocker();
+      const realm = await demoRealm();
+      if (realm === 'down') fail(`Keycloak at ${demoAt.url} does not answer. Check that it runs, then try again.`);
+      // Keycloak started again without its database: set the realm up again before going on. The job is marked
+      // busy first, so a request that comes in meanwhile waits instead of setting it up a second time.
+      if (realm === 'no-realm') {
+        demoIdle();
+        demoJob = { phase: 'configuring', error: null };
+        try { await demoProvision(); if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope }); } catch (err) { fail(demoFail(err, 'set up its realm again')); }
+        finally { demoJob = { phase: null, error: null }; }
+        audit('demo.start', { outcome: 'ok', again: true });
+      }
+      return;
+    }
     if (!cfg.demo.at || (await demoContainer()).container !== 'running') fail('Start the demo provider first.');
     if (await demoOldHost()) fail('The demo provider still runs at its old address. Stop it and start it again.');
   };
@@ -1094,7 +1193,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const keep = e => had.get(e) || { email: e, password: demoIdp.demoPassword() };
     const people = [...emails.filter(e => e !== demoIdp.OUTSIDER).map(keep), keep(demoIdp.OUTSIDER)];
     save({ ...draft(), demo: { ...cfg.demo, people } });
-    if (cfg.demo.at && (await demoContainer()).container === 'running') {
+    if (cfg.demo.at && await demoLive()) {
       try { await demoIdp.syncPeople(demoKc(), people); } catch (err) { fail(demoFail(err, 'change its people')); }
     }
     audit('demo.people', { outcome: 'ok', people: people.map(p => p.email) });
@@ -1168,7 +1267,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!p) fail('Choose one of the demo people.');
     let r, j = {};
     try {
-      r = await timed(`${demoIssuer()}/protocol/openid-connect/token`, { method: 'POST',
+      r = await timed(`${demoBase()}/realms/${demoIdp.DEMO_REALM}/protocol/openid-connect/token`, { method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded',
           authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(demoIdp.DEMO_CLIENT)}:${encodeURIComponent(cfg.demo.clientSecret)}`).toString('base64') },
         body: new URLSearchParams({ grant_type: 'password', username: p.email, password: p.password, scope: `openid ${cfg.jwt.scope || JWT_SCOPE}` }) }, 15);
@@ -1189,17 +1288,23 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { return { events: await demoIdp.recentEvents(demoKc()) }; } catch (err) { fail(demoFail(err, 'list its sign-ins')); }
   }
   // Remove everything the demo changed: its keys in AI Gateway, sign-in (back to the admin's own provider), and
-  // the container. Keys first: without the container no one can sign with its key, but AI Gateway should not
-  // keep a key that is gone.
+  // the container, or with a Keycloak at a URL, the demo realm in it (Keycloak itself runs on). Keys first: without
+  // the container no one can sign with its key, but AI Gateway should not keep a key that is gone.
   async function demoRemove() {
     demoIdle();
+    demoNotDocker();
     const notes = [];
     if (demoJwt()) {
       try { await jwtOff(); } catch (err) { notes.push(`The demo provider's signing keys are still in AI Gateway: ${err.message} Turn JWT off on Keys.`); }
     }
     if (demoSignsIn()) await demoSignIn({ use: false });
-    const r = await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => ({ code: 1, err: demoFail(err, 'be removed') }));
-    if (r.code !== 0 && !/no such container/i.test(r.err)) notes.push(`Docker could not remove the container ${demoIdp.DEMO_CONTAINER}: ${demoIdp.firstLine(r.err)}`);
+    if (demoAt) {
+      const r = await demoKc()('DELETE', `/${demoIdp.DEMO_REALM}`).catch(err => ({ status: 0, err }));
+      if (![204, 404].includes(r.status)) notes.push(`Keycloak at ${demoAt.url} did not delete the realm ${demoIdp.DEMO_REALM}: ${r.err?.message || `HTTP ${r.status}`}. Delete it in Keycloak's admin console.`);
+    } else {
+      const r = await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER], { timeout: 60_000 }).catch(err => ({ code: 1, err: demoFail(err, 'be removed') }));
+      if (r.code !== 0 && !/no such container/i.test(r.err)) notes.push(`Docker could not remove the container ${demoIdp.DEMO_CONTAINER}: ${demoIdp.firstLine(r.err)}`);
+    }
     save({ ...draft(), demo: emptyConfig().demo });
     demoJob = { phase: null, error: null };
     audit('demo.remove', { outcome: notes.length ? 'partial' : 'ok' });
@@ -1548,11 +1653,11 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
           const had = new Map(cfg.demo.people.map(p => [p.email, p]));
           const keep = (email, name) => ({ ...(had.get(email) || { email, password: demoIdp.demoPassword() }), ...(name && { name }) });
           save({ ...draft(), demo: { ...cfg.demo, people: [...roster.people.map(p => keep(p.email, p.name)), keep(demoIdp.OUTSIDER)] } });
-          demoJob = { phase: 'checking', error: null };
+          demoJob = { phase: demoAt ? 'waiting' : 'checking', error: null };
           try { await demoRun(); audit('demo.start', { outcome: 'ok', port: cfg.demo.port }); }
           catch (err) { audit('demo.start', { outcome: 'error', reason: err.message }); throw new OnboardError(demoFail(err, 'start')); }
           finally { demoJob = { phase: null, error: null }; }
-          return { detail: `Keycloak runs on this computer with ${plural(cfg.demo.people.length, 'person', 'people')}. Their passwords are on Demo.` };
+          return { detail: `${demoAt ? `Keycloak at ${demoAt.publicUrl} has` : 'Keycloak runs on this computer with'} ${plural(cfg.demo.people.length, 'person', 'people')}. Their passwords are on Demo.` };
         } },
       { id: 'sign-in', doing: 'sign people in with it', title: 'Sign people in to the user portal with it',
         run: async () => {
@@ -1625,16 +1730,18 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let workspaces = [], workspacesError = null;
     try { workspaces = await listWorkspaces(); } catch (err) { workspacesError = err.message; }
     return {
-      workspaces, workspacesError, signIn: !!cfg.steps.sso, demoSignIn: demoSignsIn(), keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      // demoAtUrl: the demo provider is a Keycloak at an address (AIUP_DEMO_KEYCLOAK_URL), which a deployed portal can reach.
+      workspaces, workspacesError, signIn: !!cfg.steps.sso, demoSignIn: demoSignsIn(), demoAtUrl: !!demoAt, keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
 
   /* ── Deploy ── */
-  function deployInfo(q) {
+  // c: the setup to build from; for a viewer, hiddenCfg().
+  function deployInfo(q, c = cfg) {
     const target = q.get('target') || 'docker';
-    const out = deployFiles(cfg, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
-    return { env: configToEnv(cfg), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
+    const out = deployFiles(c, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
+    return { env: configToEnv(c), publicUrl: c.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
   }
 
   async function checkUp(base) {
@@ -1674,13 +1781,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     try { to = new URL(r.headers.get('location') || '', base); } catch { return { name, ok: false, detail: `${base}/auth/login sent an address that is not a URL.` }; }
     const want = new URL(d.authorization_endpoint);
     // A portal from 1.4.0 on that cannot start sign-in sends the browser back to itself with ?auth=<outcome>.
-    const auth = to.origin === base && to.searchParams.get('auth');
+    const home = (to.origin + to.pathname).replace(/\/+$/, '') === base;
+    const auth = home && to.searchParams.get('auth');
     if (auth) {
       const why = (SIGN_IN_NOTICES[auth] || 'Sign-in failed.').replace(/\.$/, '');
       return { name, ok: false, detail: `The portal could not start sign-in: ${why[0].toLowerCase()}${why.slice(1)}. Its logs say why.` };
     }
     if (to.origin + to.pathname !== want.origin + want.pathname) {
-      if (to.origin === base) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
+      if (home) return { name, ok: false, detail: 'The portal signs people in without SSO, so it runs with DEV_LOGIN_EMAIL. Remove that setting.' };
       return { name, ok: false, detail: `The portal sends people to ${to.origin + to.pathname}, but your SSO provider signs people in at ${want.origin + want.pathname}. Check OIDC_ISSUER.` };
     }
     const cid = to.searchParams.get('client_id'), ru = to.searchParams.get('redirect_uri');
@@ -1712,8 +1820,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     let u;
     try { u = new URL(raw); } catch { fail('Enter the portal address in full, for example https://portal.example.com.'); }
     if (!['http:', 'https:'].includes(u.protocol)) fail('The portal address must start with https:// or http://.');
-    if (u.pathname.replace(/\/+$/, '') || u.search || u.hash) fail('Enter the portal address without a path, for example https://portal.example.com.');
-    const base = u.origin;
+    const path = basePathOf(raw);
+    if (path === null || u.search || u.hash) fail('Enter the portal address, with the path it is served under if it has one, for example https://portal.example.com or https://tools.example.com/portal.');
+    const base = u.origin + path;
     const [up, ...rest] = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
     const checks = [up, ...rest];
     // With a key admin, the portal must hold the delivery key, or people cannot see the keys made for them.
@@ -1795,18 +1904,60 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     req.on('error', reject);
   });
 
+  // Every secret the console holds. A viewer's answers carry none of them: each value is replaced wherever it
+  // appears, so a field added later cannot leak one. Demo people's passwords stay: they are for signing in to the demo.
+  // Where the setup file keeps a secret. Add a path here when the setup file gets a new one.
+  const SECRET_PATHS = [['scm', 'clientSecret'], ['portal', 'sessionSecret'], ['portal', 'deliveryKey'], ['sso', 'clientSecret'],
+    ['keyAdmin', 'clientSecret'], ['decisions', 'apiKey'], ['demo', 'adminPassword'], ['demo', 'clientSecret'], ['demo', 'ssoBefore', 'sso', 'clientSecret']];
+  const secretValues = () => [...SECRET_PATHS.map(p => p.reduce((o, k) => o?.[k], cfg)), demoAt?.adminPassword, proxy?.secret]
+    .filter(v => typeof v === 'string' && v.length >= 6);
+  // The setup with each secret replaced, for answers built from it (deploy files), so no quoting or encoding of a
+  // secret can slip past the search in forViewer.
+  const hiddenCfg = () => {
+    const c = structuredClone(cfg);
+    for (const p of SECRET_PATHS) {
+      const o = p.slice(0, -1).reduce((x, k) => x?.[k], c), k = p.at(-1);
+      if (o && typeof o[k] === 'string' && o[k]) o[k] = HIDDEN;
+    }
+    return c;
+  };
+  const forViewer = (who, body) => {
+    if (who.role !== 'viewer') return body;
+    let t = JSON.stringify(body);
+    // Each secret as it appears in a JSON string, and inside a JSON or YAML string within one (a deploy file).
+    const once = v => JSON.stringify(v).slice(1, -1);
+    const needles = [...new Set(secretValues().flatMap(v => [once(once(v)), once(v)]))].sort((a, b) => b.length - a.length);
+    for (const n of needles) t = t.split(n).join(HIDDEN);
+    return JSON.parse(t);
+  };
+
   async function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    // DNS rebinding: a page on another site whose name now points at 127.0.0.1 still sends its own Host.
+    // Behind a proxy, the proxy's secret stands in for the checks below: only the proxy can reach the console.
     const host = String(req.headers.host || '').toLowerCase(), p0 = portOf();
-    if (host !== `127.0.0.1:${p0}` && host !== `localhost:${p0}`) {
+    if (proxy) {
+      // /healthz names the app and nothing else, so probes that call the console directly need no secret.
+      if (!sameToken(String(req.headers['x-aiup-proxy-secret'] || ''), proxy.secret) && String(req.url).split('?')[0] !== '/healthz') {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('Open the admin console through the site that hosts it.');
+      }
+    // DNS rebinding: a page on another site whose name now points at 127.0.0.1 still sends its own Host.
+    } else if (host !== `127.0.0.1:${p0}` && host !== `localhost:${p0}`) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('The admin console answers only on 127.0.0.1 and localhost. Open the link printed in the terminal.');
     }
     const url = new URL(req.url, `http://${host}`);
-    const p = url.pathname, route = `${req.method} ${p}`;
+    let p = url.pathname;
+    // Under a base path every request carries it; /healthz answers without it too.
+    if (base && p !== '/healthz') {
+      if (p === base) { res.writeHead(301, { Location: `${base}/${url.search}` }); return res.end(); }
+      if (!p.startsWith(`${base}/`)) return html(res, 404, page('Not found', `<h1 style="font-size:20px">Not found</h1><p><a href="${base}/" style="color:#3451E0">Go to the admin console</a></p>`));
+      p = p.slice(base.length);
+    }
+    const route = `${req.method} ${p}`;
+    const who = asker.getStore();
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'admin-console' });
 
     // The pages are the same for everyone and hold no data. The page reads the one-time code from ?k=,
@@ -1814,9 +1965,13 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (route === 'GET /') return html(res, 200, cfg.setupDone ? ADMIN_PAGE : SETUP_PAGE);
     if (route === 'GET /setup') return html(res, 200, SETUP_PAGE);
     if (req.method === 'GET' && serveVendor(req, res, p)) return;
-    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', '<h1 style="font-size:20px">Not found</h1><p><a href="/" style="color:#3451E0">Go to the admin console</a></p>'));
+    // Whether this console runs behind a proxy, and as whom, so the page can skip the launch link and show view-only.
+    if (route === 'GET /api/whoami') return json(res, 200, proxy ? { ok: true, mode: 'proxy', role: who.role, user: who.user } : { ok: true, mode: 'local' });
+    if (!p.startsWith('/api/')) return html(res, 404, page('Not found', `<h1 style="font-size:20px">Not found</h1><p><a href="${base}/" style="color:#3451E0">Go to the admin console</a></p>`));
 
-    const authed = sessionLive(digest(bearer(req) ?? '').toString('base64'));
+    const authed = !!proxy || sessionLive(digest(bearer(req) ?? '').toString('base64'));
+    if (proxy && route === 'POST /api/session') return json(res, 404, { ok: false, error: 'This console signs people in through the site that hosts it.', code: 'NOT_FOUND' });
+    if (who.role === 'viewer' && req.method !== 'GET' && req.method !== 'HEAD') return json(res, 403, { ok: false, error: VIEW_ONLY, code: 'READ_ONLY' });
     if (!authed && route !== 'POST /api/session') return json(res, 401, { ok: false, error: 'Open the link printed in the terminal to use the admin console.', code: 'NO_SESSION' });
 
     let body = {};
@@ -1824,7 +1979,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (type !== 'application/json') throw new Fail(415, 'Send the request as JSON.');
       const from = req.headers.origin;
-      if (from !== undefined && from !== `http://${host}`) throw new Fail(403, 'This request came from another site, so the admin console refused it.');
+      if (from !== undefined && from !== (proxy ? proxy.origin : `http://${host}`)) throw new Fail(403, 'This request came from another site, so the admin console refused it.');
       const raw = await readBody(req);
       try { body = raw ? JSON.parse(raw) : {}; } catch { throw new Fail(400, 'The request body is not valid JSON.'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'The request body must be a JSON object.');
@@ -1861,13 +2016,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/setup/servicekeys/preview': () => previewServiceKeys(body),
       'POST /api/setup/done': () => finishSetup(),
     }[route];
-    if (setup) return json(res, 200, await setup());
+    if (setup) return json(res, 200, forViewer(who, await setup()));
 
     const afterSetup = {
-      'GET /api/deploy': () => deployInfo(url.searchParams),
+      'GET /api/deploy': () => deployInfo(url.searchParams, who.role === 'viewer' ? hiddenCfg() : cfg),
       'POST /api/deploy/check': () => deployCheck(body),
       'GET /api/deploy/local': () => localState(),
       'POST /api/deploy/local': () => {
+        if (proxy && body.action === 'start') fail('The preview runs only when the console runs on your computer.');
         if (body.action === 'start') return startLocal();
         if (body.action === 'stop') return stopLocal();
         fail('Choose start or stop.');
@@ -1881,7 +2037,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
       'POST /api/keys/revoke': () => keysApi.revoke(body),
       'POST /api/keys/hand-off': () => keysApi.handOff(body),
       'POST /api/keys/service': () => keysApi.createService(body),
-      'GET /api/demo': () => demoState(),
+      'GET /api/demo': () => demoState({ heal: true }),
       'GET /api/demo/suggestions': () => demoSuggestions(),
       'GET /api/demo/events': () => demoEvents(),
       'POST /api/demo/start': () => demoStart(),
@@ -1900,10 +2056,13 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });
-    return json(res, 200, await afterSetup());
+    return json(res, 200, forViewer(who, await afterSetup()));
   }
 
-  server = http.createServer((req, res) => handle(req, res).catch(err => {
+  // Who is asking: behind a proxy, what the proxy says (checked against its secret in handle); else the admin here.
+  const whoOf = req => (proxy ? { role: req.headers['x-aiup-role'] === 'editor' ? 'editor' : 'viewer',
+    user: isEmail(String(req.headers['x-aiup-user'] || '')) ? String(req.headers['x-aiup-user']).toLowerCase() : null } : { role: 'editor', user: null });
+  server = http.createServer((req, res) => asker.run(whoOf(req), () => handle(req, res)).catch(err => {
     const known = err instanceof Fail || err instanceof ConfigError || err instanceof HttpError;
     if (!known) console.error(err);
     if (res.headersSent) return res.end();
@@ -1915,5 +2074,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   server.stopLocal = stopLocal;
   // A fresh one-time code for a new launch link; an unused older code stops working.
   server.newLaunchCode = () => (launchCode = newSecret());
+  // With a Keycloak at a URL, set its demo realm up again in the background (main.js calls this once listening).
+  server.demoHeal = demoHeal;
   return server;
 }

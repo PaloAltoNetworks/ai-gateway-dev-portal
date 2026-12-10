@@ -177,6 +177,28 @@ export function origin(v, label, example) {
   return u.origin;
 }
 
+// The path a portal is served under, from its address: '' at the root of its host, or segments such as /portal or
+// /tools/ai, without a trailing slash. Null for a path a browser or a proxy could read two ways: empty, '.' or '..'
+// segments, or anything outside letters, digits and - . _ ~.
+export function basePathOf(url) {
+  let p;
+  try { p = new URL(url).pathname.replace(/\/+$/, ''); } catch { return null; }
+  if (!p) return '';
+  const parts = p.split('/').slice(1);
+  return parts.every(s => /^[A-Za-z0-9._~-]{1,64}$/.test(s) && s !== '.' && s !== '..') && parts.length <= 8 ? p : null;
+}
+
+// The user portal's address: an origin, or an origin and the path a proxy serves it under, such as
+// https://tools.example.com/portal. No query or fragment; a trailing slash is dropped.
+export function portalAddress(v, label, example) {
+  const s = httpsUrl(v, label, example);
+  const u = new URL(s);
+  if (u.search || u.hash || s.endsWith('?') || s.endsWith('#')) fail(`${label} cannot have a ? or # part, for example ${example}.`);
+  const base = basePathOf(s);
+  if (base === null) fail(`${label} can have a path made of letters, digits and - . _ ~ only, for example ${example}/portal.`);
+  return u.origin + base;
+}
+
 export const isEmail = v => typeof v === 'string' && /^[^\s@'"<>,;]+@[^\s@'"<>,;]+\.[^\s@'"<>,;]+$/.test(v) && v.length <= 254;
 export const isUserId = v => typeof v === 'string' && /^[^\s'"]{1,200}$/.test(v);
 
@@ -422,7 +444,7 @@ spec:
     - ${named ? `host: "${host}"
       http` : 'http'}:
         paths:
-          - path: /
+          - path: ${basePathOf(cfg.portal.publicUrl) || '/'}
             pathType: Prefix
             backend:
               service:

@@ -12,7 +12,7 @@ import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
 import { createRevealLog, LATE_MS } from './reveals.js';
-import { SESSION_DEFAULTS } from './config.js';
+import { SESSION_DEFAULTS, basePathOf } from './config.js';
 import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from './decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
@@ -142,7 +142,7 @@ const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export function createApp(env = process.env, opts = {}) {
   const port = Number(env.PORT) || 3000;
-  const trim = u => (u || '').replace(/\/$/, '');
+  const trim = u => (u || '').replace(/\/+$/, '');
   const gw = createGateway(gatewayConfigFromEnv(env));
   const { cached } = gw;
   const cfg = {
@@ -179,6 +179,10 @@ export function createApp(env = process.env, opts = {}) {
   const userPage = userPageNamed(cfg.userUi.portalName);
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
   if (cfg.sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
+  // The path the portal is served under, from PUBLIC_URL: '' at the root of its host, or /portal behind a proxy
+  // that serves it at https://tools.example.com/portal. Every route, redirect and cookie lives under it.
+  const base = /[?#]/.test(cfg.publicUrl) ? null : basePathOf(cfg.publicUrl);
+  if (base === null) throw new Error('PUBLIC_URL must be an address with an optional path of letters, digits and - . _ ~, and no ? or # part');
   if (!(cfg.sessionHours > 0 && cfg.sessionHours <= SESSION_DEFAULTS.maxHours)) throw new Error(`SESSION_HOURS must be a number of hours above 0 and at most ${SESSION_DEFAULTS.maxHours}`);
   if (!(Number.isInteger(cfg.idleMinutes) && cfg.idleMinutes >= 0 && cfg.idleMinutes <= SESSION_DEFAULTS.maxIdleMinutes)) throw new Error(`SESSION_IDLE_MINUTES must be a whole number of minutes from 0 to ${SESSION_DEFAULTS.maxIdleMinutes}`);
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
@@ -216,10 +220,19 @@ export function createApp(env = process.env, opts = {}) {
     return obj.exp > Date.now() ? { state: 'active', value: obj } : { state: 'expired' };
   };
   const unsign = (typ, v) => { const r = readSigned(typ, v); return r.state === 'active' ? r.value : null; };
-  const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean)
-    .map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
+  // The first value of a name wins. Browsers send the cookie with the longest Path first, so under a base path
+  // the portal's own sid (Path=/portal) beats another app's sid at Path=/ on the same host.
+  const cookies = req => {
+    const out = Object.create(null);
+    for (const c of (req.headers.cookie || '').split(/;\s*/)) {
+      const i = c.indexOf('=');
+      if (i > 0 && !Object.hasOwn(out, c.slice(0, i))) out[c.slice(0, i)] = c.slice(i + 1);
+    }
+    return out;
+  };
   const setCookie = (res, name, value, maxAgeSec, at = '/') => res.appendHeader('Set-Cookie',
-    `${name}=${value}; Path=${at}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
+    // at is a route path; the cookie's Path puts the base path in front, so another app on the host never gets it.
+    `${name}=${value}; Path=${base + at === '/' ? '/' : (base + at).replace(/\/$/, '')}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);
 
   /* ── The token cookie: an access token on its way from the callback to the page ── */
   // Encrypted (AES-256-GCM, a key derived from SESSION_SECRET), so the token cannot be read from the browser's
@@ -298,7 +311,9 @@ export function createApp(env = process.env, opts = {}) {
     const { typ, ...rest } = v;
     setCookie(res, 'sid', sign('sid', { ...rest, seen: now }), Math.max(1, Math.round((v.exp - now) / 1000)));
   };
-  const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
+  // A path of this portal ('/', '/auth/login') gets the base path in front; the provider's address goes as it is.
+  const here = to => (typeof to === 'string' && to.startsWith('/') ? base + to : String(to));
+  const redirect = (res, to) => { res.writeHead(302, { Location: here(to) }); res.end(); };
   const rand = () => crypto.randomBytes(32).toString('base64url');
 
   // Sends the browser to the provider. One cookie per sign-in, so two tabs signing in at once do not undo each
@@ -483,7 +498,14 @@ export function createApp(env = process.env, opts = {}) {
     // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it answers only this machine, whatever address it listens on.
     if (cfg.devEmail && !LOOPBACK_PEERS.has(req.socket?.remoteAddress)) return json(res, 403, { error: 'Dev sign-in answers only this machine', code: 'NOT_LOCAL' });
     const url = new URL(req.url, cfg.publicUrl);
-    const p = url.pathname;
+    let p = url.pathname;
+    // Behind a proxy that serves the portal under a path, every request carries it. /healthz answers without
+    // it too, for container health checks and probes that call the portal directly.
+    if (base && p !== '/healthz') {
+      if (p === base) { res.writeHead(301, { Location: `${base}/${url.search}` }); return res.end(); }
+      if (!p.startsWith(`${base}/`)) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+      p = p.slice(base.length);
+    }
 
     if (req.method === 'GET' && p === '/') return page(req, res);
     if (req.method === 'GET' && serveVendor(req, res, p)) return;
@@ -517,7 +539,7 @@ export function createApp(env = process.env, opts = {}) {
       if (req.method !== 'POST') return redirect(res, '/');
       if (req.headers.origin !== new URL(cfg.publicUrl).origin) return json(res, 403, { error: 'Sign out from the portal', code: 'CROSS_SITE' });
       setCookie(res, 'sid', '', 0);
-      res.writeHead(303, { Location: '/?auth=signed_out' });
+      res.writeHead(303, { Location: here('/?auth=signed_out') });
       return res.end();
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });

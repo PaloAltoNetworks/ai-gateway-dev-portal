@@ -66,10 +66,10 @@ test('both servers inline app.css at the marker, and no marker is left in a serv
     // No script from another site. React and ReactDOM come from the app itself, pinned with Subresource
     // Integrity, and the hash matches the file it serves.
     assert.deepEqual(html.match(/<script src="https?:[^"]+"[^>]*>/g) || [], [], `${name} loads a script from another site`);
-    const own = [...html.matchAll(/<script src="(\/vendor\/[^"]+)" integrity="(sha384-[A-Za-z0-9+/]{64})"><\/script>/g)];
-    assert.deepEqual(own.map(m => m[1]), ['/vendor/react@18.3.1.js', '/vendor/react-dom@18.3.1.js'], name);
+    const own = [...html.matchAll(/<script src="(vendor\/[^"]+)" integrity="(sha384-[A-Za-z0-9+/]{64})"><\/script>/g)];
+    assert.deepEqual(own.map(m => m[1]), ['vendor/react@18.3.1.js', 'vendor/react-dom@18.3.1.js'], name);
     for (const [, src, sri] of own) {
-      const r = await fetch(base + src);
+      const r = await fetch(`${base}/${src}`);
       assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
       const body = Buffer.from(await r.arrayBuffer());
       assert.equal(`sha384-${crypto.createHash('sha384').update(body).digest('base64')}`, sri, `${src} does not match its integrity hash`);

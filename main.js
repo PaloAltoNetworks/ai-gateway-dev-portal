@@ -14,12 +14,21 @@ import { defaultConfigPath, moveOldConfig } from './config.js';
 const HELP = `AI User Portal ${pkg.version}
 
 Usage:
-  ai-user-portal admin [--port N] [--no-open] [--config PATH]
+  ai-user-portal admin [--port N] [--no-open] [--config PATH] [--base-path PATH] [--public-origin URL]
       Start the admin console on this machine, to set up and deploy the user portal.
         --port N        Port to use. Default: the first free port from 4100.
         --no-open       Do not open the browser. AIUP_NO_OPEN=1 does the same.
         --config PATH   Where to save the setup. Default: $AIUP_CONFIG, else
                         ~/.ai-user-portal/config.json
+        --base-path PATH
+                        Serve the console under PATH, such as /portal/admin, for a
+                        proxy that forwards that path to it. Default: the root.
+        --public-origin URL
+                        Run behind a proxy that signs people in, such as a website that
+                        hosts the console at URL. Needs AIUP_PROXY_SECRET (32 characters
+                        or more), which the proxy sends in X-AIUP-Proxy-Secret, with
+                        X-AIUP-Role editor or viewer. Viewers change nothing and see no
+                        secrets. No link is printed.
 
   ai-user-portal up --creds FILE --gateway URL [--yes] [options]
       Set up without a browser: the admin console's steps, from this terminal.
@@ -69,6 +78,8 @@ function parseAdminArgs(args) {
       if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) die('--port must be a number from 1 to 65535.', 2);
     } else if (flag === '--no-open') o.open = false;
     else if (flag === '--config') o.config = value();
+    else if (flag === '--base-path') o.basePath = value();
+    else if (flag === '--public-origin') o.publicOrigin = value();
     else die(`Unknown option: ${a}\n\n${HELP}`, 2);
   }
   return o;
@@ -112,15 +123,29 @@ async function admin(args) {
   const configPath = setupPath(o.config);
   const token = crypto.randomBytes(32).toString('base64url');
   const startCommand = adminCommand(o.config);
+  // Behind a proxy: the secret comes from the environment, never the command line, which others on the host can read.
+  const proxySecret = process.env.AIUP_PROXY_SECRET || '';
+  if (!o.publicOrigin !== !proxySecret) die('Running behind a proxy needs both --public-origin and AIUP_PROXY_SECRET.', 2);
+  const proxy = o.publicOrigin ? { secret: proxySecret, origin: o.publicOrigin } : null;
+  delete process.env.AIUP_PROXY_SECRET;
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
-    try { server = createAdminConsole({ configPath, port: p, token, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
+    try { server = createAdminConsole({ configPath, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
     const err = await listen(server, p, '127.0.0.1');
     if (!err) { port = p; break; }
     if (err.code !== 'EADDRINUSE' || o.port) die(err.code === 'EADDRINUSE' ? `Port ${p} is in use. Choose another with --port.` : `Could not start the admin console: ${err.message}`);
   }
   if (!port) die('Ports 4100 to 4199 are all in use. Choose a free port with --port.');
-  const link = code => `http://127.0.0.1:${port}/?k=${code}`;
+  // The console holds the Keycloak admin password now; nothing it starts later inherits it.
+  delete process.env.AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD;
+  // A Keycloak at a URL (AIUP_DEMO_KEYCLOAK_URL) may have started again without its demo realm.
+  server.demoHeal();
+  if (proxy) {
+    console.log(`AI User Portal ${pkg.version}: admin console on 127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/ behind the proxy at ${proxy.origin}`);
+    onStop(() => { server.stopLocal(); server.close(); });
+    return;
+  }
+  const link = code => `http://127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/?k=${code}`;
   // The link works once, so a copy left in browser history is useless after use. It never goes on a command line.
   // With a terminal to read from, Enter prints a fresh one (for another browser, or after a cleared session).
   const interactive = !!process.stdin.isTTY;
