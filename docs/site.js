@@ -37,7 +37,7 @@
     }
 
     // Mark the section being read in the sidebar.
-    const links = [...document.querySelectorAll('.side a[aria-current] + ul a')];
+    const links = [...(document.querySelector('.side a[aria-current]')?.closest('li').querySelectorAll('ul a') || [])];
     const sections = links.map(a => document.getElementById(a.hash.slice(1))).filter(Boolean);
     if (!sections.length) return;
     const mark = () => {

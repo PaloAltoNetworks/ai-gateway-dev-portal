@@ -50,13 +50,14 @@
 <nav class="side" aria-label="Docs">
   <div class="side-title">Docs</div>
   <ul>
-    <li><a class="page" href="install.html">Install and set up</a>
+    <li><details><summary><a class="page" href="install.html">Install and set up</a></summary>
       <ul>
         <li><a href="install.html#install">Install</a></li>
         <li><a href="install.html#service-account">Service account</a></li>
         <li><a href="install.html#tenant">Your tenant</a></li>
         <li><a href="install.html#gateway">Gateway</a></li>
         <li><a href="install.html#sso">Sign-in</a></li>
+        <li><a href="install.html#keycloak">Keycloak</a></li>
         <li><a href="install.html#people">People</a></li>
         <li><a href="install.html#key-admin">Key admin</a></li>
         <li><a href="install.html#service-keys">Service keys</a></li>
@@ -65,8 +66,8 @@
         <li><a href="install.html#update">Update</a></li>
         <li><a href="install.html#troubleshooting">Troubleshooting</a></li>
       </ul>
-    </li>
-    <li><a class="page" href="deploy.html" aria-current="page">Deploy and scale</a>
+    </details></li>
+    <li><details open><summary><a class="page" href="deploy.html" aria-current="page">Deploy and scale</a></summary>
       <ul>
         <li><a href="#docker">Docker</a></li>
         <li><a href="#kubernetes">Kubernetes</a></li>
@@ -75,7 +76,14 @@
         <li><a href="#scale">Scale</a></li>
         <li><a href="#reference">Reference</a></li>
       </ul>
-    </li>
+    </details></li>
+    <li><details><summary><a class="page" href="architecture.html">Architecture</a></summary>
+      <ul>
+        <li><a href="architecture.html#topology">Topology</a></li>
+        <li><a href="architecture.html#data-flow">Data flow</a></li>
+        <li><a href="architecture.html#portals">Admin console and user portal</a></li>
+      </ul>
+    </details></li>
   </ul>
 </nav>
 <main class="prose">
@@ -237,6 +245,7 @@ sudo rm /etc/systemd/system/ai-developer-portal.service
 sudo rm /usr/local/bin/ai-developer-portal
 sudo rm -r /etc/ai-developer-portal
 sudo systemctl daemon-reload</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p class="next"><a href="architecture.html">Architecture <span aria-hidden="true">&rarr;</span></a></p>
 </main>
 </div>
 <footer class="foot">

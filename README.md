@@ -21,6 +21,7 @@ The admin console runs Setup, saves it in `~/.ai-user-portal/config.json`, and g
 
 - [Install and set up](https://paloaltonetworks.github.io/ai-user-portal/install.html)
 - [Deploy and scale](https://paloaltonetworks.github.io/ai-user-portal/deploy.html)
+- [Architecture](https://paloaltonetworks.github.io/ai-user-portal/architecture.html)
 
 The site's source is in [docs/](docs/). `node .github/scripts/check-pages.mjs` checks it.
 
