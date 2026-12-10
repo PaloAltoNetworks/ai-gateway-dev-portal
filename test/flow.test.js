@@ -176,7 +176,7 @@ test('deploy files for every target carry the saved setup', async () => {
   const l = (await get('/api/deploy?target=linux')).body;
   assert.deepEqual(l.files.map(f => [f.name, f.secret]), [['portal.env', true], ['ai-user-portal.service', false]]);
   assert.ok(l.files[0].content.includes(`SESSION_SECRET='${secret}'\n`));
-  assert.ok(l.commands.some(c => c.command.includes('releases/latest/download/ai-user-portal-linux-arm64')));
+  assert.ok(l.commands.some(c => c.command.includes(`releases/download/v${pkg.version}/ai-user-portal-linux-arm64`)));
   assert.ok(l.commands.some(c => c.command.includes('systemctl enable --now ai-user-portal')));
 
   const s = (await get('/api/deploy?target=scale&min=3&max=9&cpu=60')).body;

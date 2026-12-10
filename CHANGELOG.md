@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.19.0 · 10 December 2026
+
+Sign-in time limits that admins set, a real sign-out, keys that open only for the key they were made for, and signed releases.
+
+- **Admins set how long a sign-in lasts.** Settings > Sign-in sets how many hours a sign-in lasts (8 by default, at most 168), and after how many idle minutes it ends (60 by default, 0 for never). The user portal and the admin console both keep to them. They go into the deploy files as `SESSION_HOURS` and `SESSION_IDLE_MINUTES` when they differ from the defaults. Everyone signs in again once after this upgrade.
+- **A sign-in belongs to its provider.** When the user portal moves to another sign-in provider, as when you leave the demo for your own, sign-ins from the old one end.
+- **Sign out signs you out.** Sign out sends a POST from the portal itself. A link on another site can no longer sign anyone out.
+- **The preview shows no keys.** The console's preview of the user portal runs without the key delivery key, so it never shows a key, and its sign-ins last an hour. You can run the console on a shared computer.
+- **A sealed key opens only for its key.** The value the console seals into a key's description now names the key's ID, so it cannot be copied to another key and opened there. Values sealed before this release still open. A description with more than one sealed value is refused.
+- **React comes from the portal.** The user portal and the admin console serve React themselves, and their content security policies allow scripts from no other site.
+- **JWT changes are all or nothing.** Turning JWT on or off reads every organisation before it writes any. If a write fails, each organisation gets back what it had. Changes run one at a time, and a key someone else added stays theirs.
+- **The demo keeps to its own workspace.** Setup refuses to build the demo in a workspace with the demo's name that it did not make. `down` also takes back keys left from a JWT change that stopped part way.
+- `up --yes` prints what setup will do before it does it.
+- **Signed releases.** Each release's binaries, `SHA256SUMS` and image carry a build attestation, which `gh attestation verify` checks (Install > Check the download). Releases before this one have none. Deploy files run the image and binaries of the console's own version, not the latest. Actions and base images are pinned, and each release job gets only the permissions it needs.
+- Doc links point to the new docs address.
+
 ## 1.18.1 · 10 December 2026
 
 Show key shows each key once, even when it is rotated while someone opens a key.

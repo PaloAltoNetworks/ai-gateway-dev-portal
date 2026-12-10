@@ -8,10 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import pkg from './package.json' with { type: 'json' };
 
-// The image of the console's own version (release.yml tags each release v1.2.3 as well as latest), so a
-// deploy file keeps running the version it was made with.
+// The image and binaries of the console's own version (release.yml tags each release v1.2.3 as well as
+// latest), so a deploy file keeps running the version it was made with.
 export const IMAGE = `ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`;
-export const RELEASES = 'https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download';
+export const RELEASES = `https://github.com/PaloAltoNetworks/ai-user-portal/releases/download/v${pkg.version}`;
 const NS = 'ai-user-portal';
 export const DEFAULT_NAME = 'AI User Portal';
 // The scope a token needs for AI Gateway's AI routes (chat completions, embeddings and the like).

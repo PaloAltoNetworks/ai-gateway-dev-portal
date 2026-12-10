@@ -230,7 +230,8 @@ kubectl -n ai-user-portal get hpa</pre><button class="copy-icon" type="button" a
   <tr><td><code>JWT_SCOPES</code></td><td class="w">What the token request asks for, on top of <code>OIDC_SCOPES</code>. Default <code>completions.write</code>.</td></tr>
   <tr><td><code>STATE_DIR</code></td><td>A folder the portal can write, kept across restarts, where it records which keys it has shown. Set by the Docker command and the systemd unit (as <code>StateDirectory</code>). One portal per folder.</td></tr>
   <tr><td><code>REVEAL_STORE</code></td><td>Where the portal records which keys it has shown: <code>file</code> (in <code>STATE_DIR</code>), <code>kubernetes</code> (the ConfigMap <code>ai-user-portal-reveals</code>, set by <code>portal.yaml</code>) or <code>memory</code> (forgotten on restart, for trying it out). Without one, a production portal shows no keys.</td></tr>
-  <tr><td><code>SESSION_HOURS</code></td><td>Session length. Default 8.</td></tr>
+  <tr><td><code>SESSION_HOURS</code></td><td>How many hours a sign-in lasts. Default 8, at most 168. Set in the console under Settings &gt; Sign-in.</td></tr>
+  <tr><td><code>SESSION_IDLE_MINUTES</code></td><td>Minutes without use after which a sign-in ends. Default 60, at most 1440, 0 for never.</td></tr>
   <tr><td><code>DOCS_URL</code></td><td>A link to your internal developer docs, shown in the portal.</td></tr>
   <tr><td><code>PORT</code></td><td>Listen port. Default 3000.</td></tr>
   <tr><td><code>NODE_ENV</code></td><td><code>production</code>. Turns off the development sign-in.</td></tr>

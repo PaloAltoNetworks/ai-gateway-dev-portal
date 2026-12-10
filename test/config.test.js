@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import pkg from '../package.json' with { type: 'json' };
 import {
   defaultConfigPath, moveOldConfig, emptyConfig, loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE,
   ConfigError, text, httpsUrl, origin, isEmail, envSafe,
@@ -148,8 +149,8 @@ test('linux: portal.env single-quotes every value, plus a hardened systemd unit 
     assert.ok(unit.content.includes(s), s);
   }
   const all = commands.map(c => c.command).join('\n');
-  for (const s of ['releases/latest/download/ai-user-portal-linux-x64', 'releases/latest/download/ai-user-portal-linux-arm64',
-    'releases/latest/download/SHA256SUMS', "grep ' ai-user-portal-linux-x64$' SHA256SUMS | sha256sum -c - &&",
+  for (const s of [`releases/download/v${pkg.version}/ai-user-portal-linux-x64`, `releases/download/v${pkg.version}/ai-user-portal-linux-arm64`,
+    `releases/download/v${pkg.version}/SHA256SUMS`, "grep ' ai-user-portal-linux-x64$' SHA256SUMS | sha256sum -c - &&",
     'sudo install -m 755 ai-user-portal-linux-x64 /usr/local/bin/ai-user-portal',
     'sudo install -d -m 700 /etc/ai-user-portal && sudo install -m 600 portal.env /etc/ai-user-portal/portal.env',
     'systemctl enable --now ai-user-portal']) {
