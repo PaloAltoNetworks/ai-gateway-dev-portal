@@ -21,6 +21,7 @@ on:
       - 'plan.js'
       - 'onboard.js'
       - 'headless.js'
+      - 'decisions.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

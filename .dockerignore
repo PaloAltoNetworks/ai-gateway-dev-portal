@@ -15,6 +15,7 @@
 !plan.js
 !onboard.js
 !headless.js
+!decisions.js
 !public/*.html
 !public/*.jsx
 !public/*.css

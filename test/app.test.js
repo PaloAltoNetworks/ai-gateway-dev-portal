@@ -76,7 +76,7 @@ test('/api/me lists only the workspaces the person is a member of, and nothing a
   const { status, body } = await diane.call('GET', '/api/me');
   assert.equal(status, 200);
   assert.deepEqual(body.workspaces, [{ id: 'ws-data', name: 'Data Platform', slug: 'ws-data-3c4d' }]);
-  assert.deepEqual(Object.keys(body.config).sort(), ['docsUrl', 'gatewayUrl', 'jwt', 'jwtFirst', 'portalName', 'serviceKeys']);
+  assert.deepEqual(Object.keys(body.config).sort(), ['decisions', 'docsUrl', 'gatewayUrl', 'jwt', 'jwtFirst', 'portalName', 'serviceKeys']);
   assert.ok(!JSON.stringify(body).includes('mock-secret'));
   assert.ok(![...mock.state.tokens].some(t => JSON.stringify(body).includes(t)));
   // Nothing admin-related in the answer, for anyone.
