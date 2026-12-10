@@ -14,6 +14,10 @@ To set up from the terminal instead, without a browser:
 curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh -s -- up --creds sa.txt --gateway https://gateway.example.com/v1
 ```
 
+## Disclaimer
+
+AI User Portal is an open-source project maintained by its community. It is updated from time to time and is not an actively supported product. Review the code fully before you run it. You are responsible for any security or other risks that come from running it.
+
 ## Two apps, one binary
 
 | App | Runs on | Start it with |
