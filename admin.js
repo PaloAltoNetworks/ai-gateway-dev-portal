@@ -999,6 +999,12 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   const demoIssuer = () => (demoAt || cfg.demo.port || demo.baseUrl ? `${demoPublic()}/realms/${demoIdp.DEMO_REALM}` : null);
   const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
+  // A setup that ran the demo in Docker, opened by a console set to a Keycloak at a URL. Taking it over would drop
+  // the container's admin password and leave sign-in and AI Gateway on the Docker issuer, so every demo action
+  // refuses until the Docker demo is removed by a console without the URL.
+  const demoDockerLeft = () => !!demoAt && !!(cfg.demo.port || cfg.demo.adminPassword);
+  const demoDockerLeftText = () => `This setup has a demo provider in Docker${cfg.demo.port ? ` on port ${cfg.demo.port}` : ''}. Open the admin console without ${demoIdp.DEMO_ENV.url}, remove it on Demo, then come back.`;
+  const demoNotDocker = () => { if (demoDockerLeft()) fail(demoDockerLeftText()); };
   const demoKc = () => (demoAt ? demoIdp.keycloakAdmin(demoAt.url, demoAt.adminPassword, fetch, demoAt.adminUser) : demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword));
   const demoRedirects = () => [...new Set([...Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`),
     ...(cfg.portal.publicUrl ? [`${cfg.portal.publicUrl}/auth/callback`] : [])])];
@@ -1024,11 +1030,14 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     } catch { return 'down'; }
   }
   const demoLive = async () => (demoAt ? (await demoRealm()) === 'ok' : (await demoContainer()).container === 'running');
-  async function demoState() {
+  // heal: only when the Demo page asks (GET /api/demo). Actions that answer with the state (Remove among them) must
+  // not start a set-up halfway through what they do.
+  async function demoState({ heal = false } = {}) {
     let where;
     if (demoAt) {
       const realm = demoJob.phase ? null : await demoRealm();
-      if (realm === 'no-realm') demoHeal();
+      // A viewer only looks: the realm comes back when an editor opens Demo, or when the console starts.
+      if (heal && realm === 'no-realm' && asker.getStore()?.role !== 'viewer') demoHeal();
       const busy = !!demoJob.phase;
       where = { mode: 'url', docker: null, container: null, keycloak: busy ? 'starting' : realm, running: !busy && realm === 'ok' && !!cfg.demo.at };
     } else {
@@ -1038,7 +1047,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     }
     const issuer = demoIssuer(), base = issuer ? demoPublic() : null;
     return {
-      phase: demoJob.phase, error: demoJob.error, ...where, provisionedAt: cfg.demo.at || null,
+      phase: demoJob.phase, error: demoJob.error || (demoDockerLeft() ? demoDockerLeftText() : null), ...where, provisionedAt: cfg.demo.at || null,
       issuer, url: base, adminUrl: base && `${base}/admin/master/console/#/${demoIdp.DEMO_REALM}`,
       admin: !demoAt && cfg.demo.adminPassword ? { username: 'admin', password: cfg.demo.adminPassword } : null,
       clientId: demoIdp.DEMO_CLIENT, tokenMinutes: demoIdp.DEMO_TOKEN_MINUTES,
@@ -1076,6 +1085,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   // secret and the people's passwords, so a realm lost when Keycloak started again comes back as it was. Keycloak
   // makes new signing keys for a new realm: with JWT on for it, AI Gateway gets them too.
   async function demoRunAt() {
+    demoNotDocker();
     const next = draft();
     next.demo = { ...next.demo, port: null, adminPassword: '', clientSecret: next.demo.clientSecret || demoIdp.demoSecret(32),
       people: next.demo.people.length ? next.demo.people : [{ email: demoIdp.OUTSIDER, password: demoIdp.demoPassword() }] };
@@ -1140,7 +1150,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   // A Keycloak at a URL may keep no database, so its realm is gone each time it starts again. A console that set it
   // up before sets it up again when it starts, and whenever it finds the realm missing.
   function demoHeal() {
-    if (!demoAt || demoJob.phase || !cfg.demo.at || !cfg.steps.scm) return;
+    if (!demoAt || demoJob.phase || !cfg.demo.at || !cfg.steps.scm || demoDockerLeft()) return;
     demoKick(true);
   }
   const demoIdle = () => { if (demoJob.phase) fail('Wait for the demo provider to finish starting.'); };
@@ -1155,11 +1165,16 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   const demoUp = async () => {
     demoIdle();
     if (demoAt && cfg.demo.at) {
+      demoNotDocker();
       const realm = await demoRealm();
       if (realm === 'down') fail(`Keycloak at ${demoAt.url} does not answer. Check that it runs, then try again.`);
-      // Keycloak started again without its database: set the realm up again before going on.
+      // Keycloak started again without its database: set the realm up again before going on. The job is marked
+      // busy first, so a request that comes in meanwhile waits instead of setting it up a second time.
       if (realm === 'no-realm') {
+        demoIdle();
+        demoJob = { phase: 'configuring', error: null };
         try { await demoProvision(); if (demoJwt()) await jwtOn({ issuer: demoIssuer(), scope: cfg.jwt.scope }); } catch (err) { fail(demoFail(err, 'set up its realm again')); }
+        finally { demoJob = { phase: null, error: null }; }
         audit('demo.start', { outcome: 'ok', again: true });
       }
       return;
@@ -1277,6 +1292,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   // the container no one can sign with its key, but AI Gateway should not keep a key that is gone.
   async function demoRemove() {
     demoIdle();
+    demoNotDocker();
     const notes = [];
     if (demoJwt()) {
       try { await jwtOff(); } catch (err) { notes.push(`The demo provider's signing keys are still in AI Gateway: ${err.message} Turn JWT off on Keys.`); }
@@ -1721,10 +1737,11 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   }
 
   /* ── Deploy ── */
-  function deployInfo(q) {
+  // c: the setup to build from; for a viewer, hiddenCfg().
+  function deployInfo(q, c = cfg) {
     const target = q.get('target') || 'docker';
-    const out = deployFiles(cfg, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
-    return { env: configToEnv(cfg), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
+    const out = deployFiles(c, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
+    return { env: configToEnv(c), publicUrl: c.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
   }
 
   async function checkUp(base) {
@@ -1889,13 +1906,28 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
 
   // Every secret the console holds. A viewer's answers carry none of them: each value is replaced wherever it
   // appears, so a field added later cannot leak one. Demo people's passwords stay: they are for signing in to the demo.
-  const secretValues = () => [cfg.scm.clientSecret, cfg.portal.sessionSecret, cfg.portal.deliveryKey, cfg.sso.clientSecret,
-    cfg.keyAdmin.clientSecret, cfg.decisions?.apiKey, cfg.demo?.adminPassword, cfg.demo?.clientSecret, cfg.demo?.ssoBefore?.sso?.clientSecret,
-    process.env.AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD, proxy?.secret].filter(v => typeof v === 'string' && v.length >= 6);
+  // Where the setup file keeps a secret. Add a path here when the setup file gets a new one.
+  const SECRET_PATHS = [['scm', 'clientSecret'], ['portal', 'sessionSecret'], ['portal', 'deliveryKey'], ['sso', 'clientSecret'],
+    ['keyAdmin', 'clientSecret'], ['decisions', 'apiKey'], ['demo', 'adminPassword'], ['demo', 'clientSecret'], ['demo', 'ssoBefore', 'sso', 'clientSecret']];
+  const secretValues = () => [...SECRET_PATHS.map(p => p.reduce((o, k) => o?.[k], cfg)), demoAt?.adminPassword, proxy?.secret]
+    .filter(v => typeof v === 'string' && v.length >= 6);
+  // The setup with each secret replaced, for answers built from it (deploy files), so no quoting or encoding of a
+  // secret can slip past the search in forViewer.
+  const hiddenCfg = () => {
+    const c = structuredClone(cfg);
+    for (const p of SECRET_PATHS) {
+      const o = p.slice(0, -1).reduce((x, k) => x?.[k], c), k = p.at(-1);
+      if (o && typeof o[k] === 'string' && o[k]) o[k] = HIDDEN;
+    }
+    return c;
+  };
   const forViewer = (who, body) => {
     if (who.role !== 'viewer') return body;
     let t = JSON.stringify(body);
-    for (const v of secretValues()) t = t.split(JSON.stringify(v).slice(1, -1)).join(HIDDEN);
+    // Each secret as it appears in a JSON string, and inside a JSON or YAML string within one (a deploy file).
+    const once = v => JSON.stringify(v).slice(1, -1);
+    const needles = [...new Set(secretValues().flatMap(v => [once(once(v)), once(v)]))].sort((a, b) => b.length - a.length);
+    for (const n of needles) t = t.split(n).join(HIDDEN);
     return JSON.parse(t);
   };
 
@@ -1987,7 +2019,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     if (setup) return json(res, 200, forViewer(who, await setup()));
 
     const afterSetup = {
-      'GET /api/deploy': () => deployInfo(url.searchParams),
+      'GET /api/deploy': () => deployInfo(url.searchParams, who.role === 'viewer' ? hiddenCfg() : cfg),
       'POST /api/deploy/check': () => deployCheck(body),
       'GET /api/deploy/local': () => localState(),
       'POST /api/deploy/local': () => {
@@ -2005,7 +2037,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
       'POST /api/keys/revoke': () => keysApi.revoke(body),
       'POST /api/keys/hand-off': () => keysApi.handOff(body),
       'POST /api/keys/service': () => keysApi.createService(body),
-      'GET /api/demo': () => demoState(),
+      'GET /api/demo': () => demoState({ heal: true }),
       'GET /api/demo/suggestions': () => demoSuggestions(),
       'GET /api/demo/events': () => demoEvents(),
       'POST /api/demo/start': () => demoStart(),

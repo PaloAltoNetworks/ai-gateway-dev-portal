@@ -17,7 +17,8 @@ const ORIGIN = 'https://tools.example.com';
 // Distinct values, so a test can look for each one in what a viewer gets.
 const HELD = {
   session: 'test-session-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  sso: 'test-sso-secret-bbbbbbbbbbbb',
+  // A quote and a backslash: escaped once in a JSON answer, twice in a deploy file inside one.
+  sso: 'test-sso-secret-"bbbb\\bbbbbb',
   decisions: 'test-decisions-key-dddddddd',
   demoAdmin: 'test-kc-admin-password-eeee',
   demoClient: 'test-kc-client-secret-ffff',
@@ -121,8 +122,11 @@ test('the preview of the user portal does not run behind a proxy', async () => {
   assert.match(r.json.error, /on your computer/);
 });
 
-test('a viewer sees every page and answer, with no secret in any of them; an editor sees them', async () => {
-  const held = [...Object.values(HELD), mock.env.SCM_CLIENT_SECRET, deliveryKey, SECRET];
+test('a viewer sees every page and answer, with no secret in any of them, and reading changes nothing; an editor sees them', async () => {
+  const once = v => JSON.stringify(v).slice(1, -1);
+  const held = [...Object.values(HELD), mock.env.SCM_CLIENT_SECRET, deliveryKey, SECRET].flatMap(v => [v, once(v), once(once(v))]);
+  const setupBefore = fs.readFileSync(configPath, 'utf8'), log = path.join(dir, 'audit.log');
+  const auditBefore = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
   const reads = ['/', '/setup', '/api/setup', '/api/admin/me', '/api/demo', '/api/keys/jwt', '/api/deploy/local',
     ...['docker', 'kubernetes', 'linux', 'scale'].map(t => `/api/deploy?target=${t}`)];
   for (const p of reads) {
@@ -130,12 +134,14 @@ test('a viewer sees every page and answer, with no secret in any of them; an edi
     assert.equal(r.status, 200, `${p}: ${r.text.slice(0, 200)}`);
     for (const v of held) assert.ok(!r.text.includes(v), `${p} shows a secret to a viewer`);
   }
+  assert.equal(fs.readFileSync(configPath, 'utf8'), setupBefore, 'a viewer\'s reads leave the setup file as it was');
+  assert.equal(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', auditBefore, 'and write nothing to the audit log');
   const viewerDeploy = (await call('GET', '/api/deploy?target=kubernetes', { headers: as('viewer') })).text;
   assert.match(viewerDeploy, /\[hidden\]/);
   // Demo people's passwords are for signing in to the demo, so viewers keep them.
   assert.match((await call('GET', '/api/demo', { headers: as('viewer') })).text, /abcd-efgh-jkmn/);
   const editorDeploy = (await call('GET', '/api/deploy?target=kubernetes', { headers: as('editor') })).text;
-  assert.ok(editorDeploy.includes(HELD.session) && !/\[hidden\]/.test(editorDeploy));
+  assert.ok(editorDeploy.includes(HELD.session) && editorDeploy.includes(once(once(HELD.sso))) && !/\[hidden\]/.test(editorDeploy));
 });
 
 test('the audit log names the editor the proxy signed in', async () => {

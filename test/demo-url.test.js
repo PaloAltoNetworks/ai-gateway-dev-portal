@@ -191,6 +191,42 @@ test('a demo action that finds the realm missing sets it up again first', async 
   assert.equal(r.body.gateway.ok, true);
 });
 
+const realmMade = () => kc.state.calls.filter(c => c.method === 'POST' && c.path === '/admin/realms').length;
+
+test('requests that find the realm missing at the same time set it up once', async () => {
+  kc.restart();
+  const made = realmMade();
+  const rs = await Promise.all([post('/api/demo/token', { email: 'sarah.chen@example.com' }), get('/api/demo'), get('/api/demo'),
+    post('/api/demo/token', { email: 'sarah.chen@example.com' })]);
+  for (const r of rs) assert.ok(r.status === 200 || /Wait for the demo provider/.test(r.body?.error), JSON.stringify(r.body));
+  const s = await settled();
+  assert.deepEqual([s.error, s.running], [null, true]);
+  assert.equal(realmMade() - made, 1, 'one set-up, not one per request');
+  assert.equal((await post('/api/demo/token', { email: 'sarah.chen@example.com' })).status, 200);
+});
+
+test('behind a proxy, a viewer who opens Demo leaves a missing realm missing; an editor sets it up again', async () => {
+  const PROXY = 'test-proxy-secret-0123456789abcdef0123456789';
+  const s = createAdminConsole({ configPath, token: TOKEN, docsBase: 'https://docs.example.com/', proxy: { secret: PROXY, origin: 'https://tools.example.com' },
+    demo: { docker, keycloak: { url: kc.url, publicUrl, adminUser: 'kcadmin', adminPassword: KC_PASSWORD }, readySeconds: 1 } });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const as = role => async () => (await fetch(`http://127.0.0.1:${s.address().port}/api/demo`, { headers: { 'x-aiup-proxy-secret': PROXY, 'x-aiup-role': role, 'x-aiup-user': `${role}@example.com` } })).json();
+  kc.restart();
+  const setup = fs.readFileSync(configPath, 'utf8'), log = auditText();
+  for (let i = 0; i < 3; i++) assert.deepEqual([(await as('viewer')()).keycloak, (await as('viewer')()).phase], ['no-realm', null]);
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(realm(), undefined, 'a viewer set nothing up');
+  assert.equal(fs.readFileSync(configPath, 'utf8'), setup);
+  assert.equal(auditText(), log);
+  await as('editor')();
+  let st;
+  for (let i = 0; i < 100 && (st = await as('editor')()).phase; i++) await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual([st.error, st.running], [null, true]);
+  assert.ok(realm());
+  assert.match(auditText().slice(log.length), /"audit":"demo.start".*"by":"editor@example.com"/);
+  await shut(s);
+});
+
 test('a console that starts again sets the realm up again on its own', async () => {
   await shut(server);
   kc.restart();
@@ -223,7 +259,37 @@ test('a Keycloak that does not answer says so, and start explains what to check'
   fs.rmSync(d, { recursive: true, force: true });
 });
 
+test('a setup that ran the demo in Docker is left alone by a console set to a Keycloak at a URL', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-demo-was-docker-'));
+  const p = path.join(d, 'config.json');
+  const was = loadConfig(configPath);
+  was.demo = { ...was.demo, port: 8180, adminPassword: 'test-old-docker-admin', at: '2026-12-01T00:00:00Z' };
+  was.sso = { ...was.sso, issuer: `http://127.0.0.1:8180/realms/${DEMO_REALM}` };
+  saveConfig(p, was);
+  const before = fs.readFileSync(p, 'utf8'), calls = kc.state.calls.length;
+  const s = createAdminConsole({ configPath: p, token: TOKEN, docsBase: 'https://docs.example.com/', demo: { docker, readySeconds: 1, keycloak: { url: kc.url, publicUrl, adminPassword: KC_PASSWORD, adminUser: 'kcadmin' } } });
+  const o = await open(s);
+  kc.restart();
+  s.demoHeal();
+  let r = await o.call('GET', '/api/demo');
+  assert.equal(r.body.phase, null, 'no set-up started on its own');
+  assert.match(r.body.error, /demo provider in Docker on port 8180\. Open the admin console without AIUP_DEMO_KEYCLOAK_URL, remove it on Demo/);
+  for (const [m, q, b] of [['POST', '/api/demo/token', { email: 'sarah.chen@example.com' }], ['POST', '/api/demo/remove', {}]]) {
+    r = await o.call(m, q, b);
+    assert.equal(r.status, 400, q);
+    assert.match(r.body.error, /demo provider in Docker/, q);
+  }
+  await o.call('POST', '/api/demo/start', {});
+  assert.match((await settled(o.call)).error, /demo provider in Docker/);
+  assert.equal(fs.readFileSync(p, 'utf8'), before, 'the Docker demo\'s port, admin password and issuer are kept');
+  assert.ok(!kc.state.calls.slice(calls).some(c => c.method !== 'GET'), 'nothing was written to Keycloak');
+  await shut(s);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 test('remove takes the keys out of AI Gateway, puts sign-in back and deletes the realm, not Keycloak', async () => {
+  // With the realm already gone (Keycloak started again), Remove must not set it up again halfway through.
+  kc.restart();
   const r = await post('/api/demo/remove');
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.notes, []);

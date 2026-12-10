@@ -220,8 +220,16 @@ export function createApp(env = process.env, opts = {}) {
     return obj.exp > Date.now() ? { state: 'active', value: obj } : { state: 'expired' };
   };
   const unsign = (typ, v) => { const r = readSigned(typ, v); return r.state === 'active' ? r.value : null; };
-  const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean)
-    .map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
+  // The first value of a name wins. Browsers send the cookie with the longest Path first, so under a base path
+  // the portal's own sid (Path=/portal) beats another app's sid at Path=/ on the same host.
+  const cookies = req => {
+    const out = Object.create(null);
+    for (const c of (req.headers.cookie || '').split(/;\s*/)) {
+      const i = c.indexOf('=');
+      if (i > 0 && !Object.hasOwn(out, c.slice(0, i))) out[c.slice(0, i)] = c.slice(i + 1);
+    }
+    return out;
+  };
   const setCookie = (res, name, value, maxAgeSec, at = '/') => res.appendHeader('Set-Cookie',
     // at is a route path; the cookie's Path puts the base path in front, so another app on the host never gets it.
     `${name}=${value}; Path=${base + at === '/' ? '/' : (base + at).replace(/\/$/, '')}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureCookie ? '; Secure' : ''}`);

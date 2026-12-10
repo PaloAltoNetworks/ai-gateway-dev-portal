@@ -80,6 +80,9 @@ test('user portal under /portal: routes, redirects and cookies stay under the pa
   r = await fetch(`${at}/api/me`, { headers: { cookie } });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).user.email, 'sarah.chen@example.com');
+  // Another app on the host with a sid of its own at Path=/: the browser sends the portal's (longer path) first.
+  r = await fetch(`${at}/api/me`, { headers: { cookie: `${cookie}; sid=another-apps-session` } });
+  assert.equal(r.status, 200, 'the portal\'s own sid wins over a sid at the root of the host');
 
   // Sign-out lands on the page under the path and clears the cookie there.
   r = await fetch(`${at}/auth/logout`, { method: 'POST', headers: { cookie, origin }, redirect: 'manual' });

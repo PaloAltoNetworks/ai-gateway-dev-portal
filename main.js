@@ -136,6 +136,8 @@ async function admin(args) {
     if (err.code !== 'EADDRINUSE' || o.port) die(err.code === 'EADDRINUSE' ? `Port ${p} is in use. Choose another with --port.` : `Could not start the admin console: ${err.message}`);
   }
   if (!port) die('Ports 4100 to 4199 are all in use. Choose a free port with --port.');
+  // The console holds the Keycloak admin password now; nothing it starts later inherits it.
+  delete process.env.AIUP_DEMO_KEYCLOAK_ADMIN_PASSWORD;
   // A Keycloak at a URL (AIUP_DEMO_KEYCLOAK_URL) may have started again without its demo realm.
   server.demoHeal();
   if (proxy) {
