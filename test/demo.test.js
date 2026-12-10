@@ -203,6 +203,7 @@ test('use for sign-in: the user portal signs in with the demo provider, and the 
   assert.equal(envObject(c).OIDC_ISSUER, issuer);
   assert.equal((await get('/api/setup')).body.values.sso.demo, true);
   assert.equal((await get('/api/admin/me')).body.demoSignIn, true);
+  assert.equal((await get('/api/admin/me')).body.demoAtUrl, false);   // Docker: Deploy warns it runs on this computer only
   // Twice in a row keeps the admin's provider, not the demo one, to go back to.
   await post('/api/demo/sign-in', { use: true });
   assert.equal(cfg().demo.ssoBefore.sso.issuer, idp.issuer);

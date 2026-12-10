@@ -348,7 +348,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
   return (
     <>
       <PageHeader title="Deploy" description="Run the user portal on your infrastructure." />
-      {me.demoSignIn && (
+      {me.demoSignIn && !me.demoAtUrl && (
         <Alert tone="warning" className="gap-below" action={<Button size="sm" href="#demo">Go to Demo</Button>}>
           <div>Sign-in uses the demo provider, which runs on this computer only.</div>
           <div className="alert-sub">A deployed user portal cannot reach it. Switch back to your own provider on Demo before you deploy.</div>
@@ -799,6 +799,7 @@ const DEMO_PHASES = {
   checking: 'Checking Docker',
   downloading: 'Downloading Keycloak, about 250 MB. This happens once.',
   starting: 'Starting Keycloak. This takes about 20 seconds.',
+  waiting: 'Waiting for Keycloak to answer',
   configuring: 'Setting up the realm, the client, the claims and the people',
 };
 const fmtWhen = t => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(t));
@@ -836,37 +837,39 @@ const DemoPage = ({ doc, go }) => {
 
   return (
     <>
-      <PageHeader title="Demo" description="Try sign-in and JWT end to end with a Keycloak on this computer, before you connect your own identity provider." />
+      <PageHeader title="Demo" description={`Try sign-in and JWT end to end with ${st.data?.mode === 'url' ? 'a demo Keycloak' : 'a Keycloak on this computer'}, before you connect your own identity provider.`} />
       {notice && <Alert tone={notice.tone} className="gap-below">{notice.text}</Alert>}
       <Loaded state={st} what="the demo" skeleton={<SkeletonLines rows={6} />}>{d => {
-        const up = d.running;
+        const up = d.running, atUrl = d.mode === 'url', made = atUrl ? !!d.provisionedAt : !!d.admin;
         const members = (sugg.data?.emails || []).map(x => x.email);
         const people = d.people.filter(p => !p.outsider).map(p => p.email);
         const chosen = who && d.people.some(p => p.email === who) ? who : d.people.find(p => !p.outsider)?.email || d.people[0]?.email;
         const steps = [
           { key: 'start', state: up ? 'done' : 'current', title: 'Start the demo provider',
-            text: !up && !d.phase && 'Keycloak runs in Docker on this computer, open to this computer only. The console sets it up for the user portal and AI Gateway.',
+            text: !up && !d.phase && (atUrl ? `Keycloak runs on its own at ${d.url}. The console sets up a demo realm in it for the user portal and AI Gateway.`
+              : 'Keycloak runs in Docker on this computer, open to this computer only. The console sets it up for the user portal and AI Gateway.'),
             body: d.phase ? <div className="demo-phase" role="status"><Spinner /> {DEMO_PHASES[d.phase]}</div>
               : d.docker === 'missing' ? <Alert tone="warning" action={<Button size="sm" href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener noreferrer">Get Docker</Button>}>Demo mode needs Docker. Install Docker Desktop, start it, then come back.</Alert>
+              : atUrl && d.keycloak === 'down' ? <Alert tone="warning" action={<Button size="sm" onClick={st.reload}>Check again</Button>}>Keycloak at {d.url} does not answer. Check that it runs, then check again.</Alert>
               : d.docker === 'stopped' ? <Alert tone="warning" action={<Button size="sm" onClick={st.reload}>Check again</Button>}>Docker is installed but not running. Start it, then check again.</Alert>
               : <div className="demo-stack">
                   {!up && d.error && <Alert tone="danger">{d.error}</Alert>}
                   {up && <KeyValue rows={[
                     ['Issuer', <CopyField value={d.issuer} aria-label="Issuer" />],
                     ['Client ID', <Code>{d.clientId}</Code>],
-                    ['Keycloak', <div className="demo-row"><ArrowLink href={d.adminUrl} external>Open Keycloak</ArrowLink><span className="muted">as</span><Code>admin</Code>
-                      <span className="muted">with the password</span><CopyButton text={d.admin.password} label="Copy the Keycloak admin password" /></div>],
+                    ['Keycloak', <div className="demo-row"><ArrowLink href={d.adminUrl} external>Open Keycloak</ArrowLink>{d.admin && <><span className="muted">as</span><Code>admin</Code>
+                      <span className="muted">with the password</span><CopyButton text={d.admin.password} label="Copy the Keycloak admin password" /></>}</div>],
                   ]} />}
                   {confirm
                     ? <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(false)}>Cancel</Button>
                         <Button size="sm" variant="danger" loading={busy === 'remove'} onClick={() => act('remove', 'api/demo/remove', {}, r => (r.notes?.length ? { tone: 'warning', text: r.notes.join(' ') } : { tone: 'success', text: 'Removed the demo provider.' })).then(() => setConfirm(false))}>Remove</Button></>}>
                         <div>Remove the demo provider?</div>
-                        <div className="alert-sub">{[d.jwt.on && 'JWT is turned off, so AI Gateway drops its keys.', d.signIn && (d.before ? `Sign-in goes back to ${d.before}.` : 'The user portal has no sign-in until you set one up.'), 'The container and its people are deleted.'].filter(Boolean).join(' ')}</div>
+                        <div className="alert-sub">{[d.jwt.on && 'JWT is turned off, so AI Gateway drops its keys.', d.signIn && (d.before ? `Sign-in goes back to ${d.before}.` : 'The user portal has no sign-in until you set one up.'), atUrl ? 'The demo realm and its people are deleted from Keycloak.' : 'The container and its people are deleted.'].filter(Boolean).join(' ')}</div>
                       </Alert>
                     : <div className="demo-row">
-                        {up ? <Button size="sm" loading={busy === 'stop'} onClick={() => act('stop', 'api/demo/stop')}>Stop</Button>
-                          : <Button variant="primary" loading={busy === 'start'} onClick={() => act('start', 'api/demo/start')}>{d.admin ? 'Start again' : 'Start'}</Button>}
-                        {d.admin && <Button size={up ? 'sm' : 'md'} variant="ghost" onClick={() => setConfirm(true)}>Remove</Button>}
+                        {up ? !atUrl && <Button size="sm" loading={busy === 'stop'} onClick={() => act('stop', 'api/demo/stop')}>Stop</Button>
+                          : <Button variant="primary" loading={busy === 'start'} onClick={() => act('start', 'api/demo/start')}>{made ? 'Start again' : 'Start'}</Button>}
+                        {made && <Button size={up ? 'sm' : 'md'} variant="ghost" onClick={() => setConfirm(true)}>Remove</Button>}
                       </div>}
                 </div> },
           { key: 'people', state: up && people.length ? 'done' : up ? 'current' : 'todo', title: 'People',
@@ -949,7 +952,7 @@ const DemoPage = ({ doc, go }) => {
             </div> },
         ];
         return <>
-          {d.signIn && <Alert tone="info" className="gap-below">The demo provider runs on this computer, so only a user portal on this computer can use it. Go back to your provider before you deploy.</Alert>}
+          {d.signIn && !atUrl && <Alert tone="info" className="gap-below">The demo provider runs on this computer, so only a user portal on this computer can use it. Go back to your provider before you deploy.</Alert>}
           <Steps items={steps} />
           <div className="guide"><ArrowLink external href={doc('install.html#demo')}>Read the guide</ArrowLink></div>
         </>;

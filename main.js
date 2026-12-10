@@ -136,6 +136,8 @@ async function admin(args) {
     if (err.code !== 'EADDRINUSE' || o.port) die(err.code === 'EADDRINUSE' ? `Port ${p} is in use. Choose another with --port.` : `Could not start the admin console: ${err.message}`);
   }
   if (!port) die('Ports 4100 to 4199 are all in use. Choose a free port with --port.');
+  // A Keycloak at a URL (AIUP_DEMO_KEYCLOAK_URL) may have started again without its demo realm.
+  server.demoHeal();
   if (proxy) {
     console.log(`AI User Portal ${pkg.version}: admin console on 127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/ behind the proxy at ${proxy.origin}`);
     onStop(() => { server.stopLocal(); server.close(); });
