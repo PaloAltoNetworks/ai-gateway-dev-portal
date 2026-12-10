@@ -3,8 +3,9 @@ name: Dependencies
 # Takes Dependabot's pull requests (.github/dependabot.yml) to main without a person.
 # 1. prepare: a change to the Dockerfile changes the image, so, as CI asks of every app change, it raises the
 #    patch version and adds a CHANGELOG.md section. A push made with GITHUB_TOKEN starts no workflow, so it
-#    then starts CI on the branch itself, and those are the checks on the new commit.
-# 2. merge: waits for CI on the pull request's latest commit and merges it. A merge made with GITHUB_TOKEN
+#    then starts CI on the branch itself, and those are the checks on the new commit. That run first merges
+#    main as prepare saw it, so it checks what merging gives, not only the branch.
+# 2. merge: waits for CI on the pull request's latest commit and merges it, if main has not moved since. A merge made with GITHUB_TOKEN
 #    starts no workflow either, so for an image change it then starts Release, GitHub Pages and CI on main.
 # Major updates wait for a person, and so does a pull request that touches files Dependabot does not manage.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
@@ -29,6 +30,7 @@ jobs:
       actions: write # start CI on the branch
       pull-requests: read # read what Dependabot updated
     outputs:
+      base: ${{ steps.files.outputs.base }}
       image: ${{ steps.files.outputs.image }}
       update-type: ${{ steps.meta.outputs.update-type }}
     steps:
@@ -48,6 +50,7 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
         run: |
+          echo "base=$(git rev-parse "$BASE")" >> "$GITHUB_OUTPUT"
           files=$(git diff --name-only "$BASE...HEAD")
           echo "$files"
           other=$(echo "$files" | grep -vxE 'Dockerfile|\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|package\.json|CHANGELOG\.md|docs/changelog\.html' || true)
@@ -57,6 +60,7 @@ jobs:
         if: steps.files.outputs.image == 'true'
         env:
           BASE: origin/${{ github.base_ref }}
+          BASE_SHA: ${{ steps.files.outputs.base }}
           BRANCH: ${{ github.head_ref }}
           DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
           GH_TOKEN: ${{ github.token }}
@@ -68,7 +72,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -qam "$(node -p 'require("./package.json").version'): newer base images"
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:${BRANCH}"
-          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"
+          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH" -f merge="$BASE_SHA"
 
   merge:
     needs: prepare
@@ -105,6 +109,16 @@ jobs:
           if [ -z "$id" ]; then echo "::error::CI did not start on $sha"; exit 1; fi
           echo "CI run $id on $sha"
           gh run watch "$id" --repo "$REPO" --exit-status --compact --interval 20
+      # CI checked the branch merged with main as prepare saw it. If main moved since, that is not what
+      # merging now would give.
+      - id: fresh
+        name: Check that main has not moved
+        if: env.MAJOR != 'true'
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+        run: |
+          now=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          if [ "$now" != "$BASE" ]; then echo "::error::main moved from $BASE to $now since CI ran"; exit 1; fi
       - id: merge
         name: Merge
         if: env.MAJOR != 'true'
@@ -121,8 +135,9 @@ jobs:
         if: failure()
         env:
           CI: ${{ steps.ci.outcome }}
+          FRESH: ${{ steps.fresh.outcome }}
           MERGE: ${{ steps.merge.outcome }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$CI" = failure ]; then why="CI did not pass on the latest commit"; elif [ "$MERGE" = failure ]; then why="GitHub refused the merge (a workflow cannot merge changes to workflow files, or main moved on)"; else why="a step failed"; fi
+          if [ "$CI" = failure ]; then why="CI did not pass on the latest commit"; elif [ "$FRESH" = failure ]; then why="main moved on after CI ran"; elif [ "$MERGE" = failure ]; then why="GitHub refused the merge (a workflow cannot merge changes to workflow files, or main moved on)"; else why="a step failed"; fi
           gh pr comment "$PR" --repo "$REPO" --body "Not merged automatically: $why. Details: $RUN. Merge it by hand, or comment \`@dependabot recreate\`."
