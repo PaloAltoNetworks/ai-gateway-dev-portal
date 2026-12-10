@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0 · 10 December 2026
+
+Set up from the terminal, in one command.
+
+- **`up`.** `ai-user-portal up --creds FILE --gateway URL` takes the console's steps without a browser. It makes the user portal's account, scans your tenant and does what the tenant needs: nothing when it is ready, directory sync when a directory has people, a demo tenant when none has. Then it writes the deployment files and prints the command that starts the user portal. Add `--portal-url`, `--sso-issuer` and `--sso-creds` to set up sign-in too.
+- **From the install command.** Put `up` and its options after `sh -s --`, and the install command sets up instead of opening the console.
+- **Asks before the whole organisation.** Changes to directory sync wait for `--yes`. Without it, `up` lists them and stops. When a step needs you in Strata Cloud Manager, such as a demo directory's full sync, it says what to do and carries on when it is done.
+- **Safe to run again.** It picks up where it stopped, and a step that is done changes nothing. It exits 0 when set up, 3 when it waits on you and 1 on an error, so scripts can tell them apart.
+- **`down`.** `ai-user-portal down --yes` takes back what setup made: the demo tenant, the JWT keys the console gave AI Gateway, and the user portal's account, which the console deletes. Directory sync to your own directory stays.
+
 ## 1.15.0 · 10 December 2026
 
 One account to start with: a Superuser.

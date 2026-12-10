@@ -1,12 +1,14 @@
 // One binary, two apps:
 //   ai-user-portal [serve]   the user portal, configured by environment variables (Docker CMD, systemd)
 //   ai-user-portal admin     the admin console on this machine: setup and deployment files
+//   ai-user-portal up | down setup without a browser, and taking back what it made (headless.js)
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import pkg from './package.json' with { type: 'json' };
 import { createApp } from './server.js';
 import { createAdminConsole, DOCS_BASE } from './admin.js';
+import { up, down, parseHeadlessArgs, Usage } from './headless.js';
 import { defaultConfigPath, moveOldConfig } from './config.js';
 
 const HELP = `AI User Portal ${pkg.version}
@@ -18,6 +20,31 @@ Usage:
         --no-open       Do not open the browser. AIUP_NO_OPEN=1 does the same.
         --config PATH   Where to save the setup. Default: $AIUP_CONFIG, else
                         ~/.ai-user-portal/config.json
+
+  ai-user-portal up --creds FILE --gateway URL [--yes] [options]
+      Set up without a browser: the admin console's steps, from this terminal.
+        --creds FILE        A Strata Cloud Manager service account, as "Client ID: ..." and
+                            "Client Secret: ..." lines. With a Superuser, setup can change the
+                            tenant, and makes the user portal its own View Only account.
+        --gateway URL       Your AI Gateway's address.
+        --yes               Make the changes to directory sync, which reach the whole
+                            organisation. Without it, setup stops before them and lists them.
+        --directory NAME    The directory to sync people from, when there are several.
+        --groups A,B        The groups to map, each to the workspace with its name (made if
+                            missing). Default: the groups that have one.
+        --portal-url URL    Where people open the user portal. With --sso-issuer and
+        --sso-issuer URL    --sso-creds, people sign in with your identity provider.
+        --sso-creds FILE    Its client ID and secret, in the same format as --creds.
+        --target T          The files to write: docker (default), kubernetes or linux.
+        --out DIR           Where to write them. Default: the setup's folder.
+        --wait MINUTES      How long to wait for a step in Strata Cloud Manager. Default: 30.
+        --config PATH       As for admin.
+      Exits 0 when set up, 3 when it waits on you (it says what to do), 1 on an error.
+      Run it again any time: it picks up where it stopped.
+
+  ai-user-portal down [--yes] [--config PATH]
+      Take back what setup made: the demo tenant, JWT keys and the user portal's account.
+      Directory sync to your own directory stays. Without --yes, it lists what it would do.
 
   ai-user-portal [serve]
       Start the user portal. It reads the environment variables the admin console generates.
@@ -68,17 +95,23 @@ function onStop(stop) {
   });
 }
 
-async function admin(args) {
-  const o = parseAdminArgs(args);
-  if (!o.config && !process.env.AIUP_CONFIG) {
+// The setup file: --config, else $AIUP_CONFIG, else ~/.ai-user-portal (moved there from where older versions kept it).
+function setupPath(config) {
+  if (!config && !process.env.AIUP_CONFIG) {
     try {
       const moved = moveOldConfig();
       if (moved) console.log(`Moved your setup from ${tilde(path.dirname(moved.from))} to ${tilde(path.dirname(moved.to))}.`);
     } catch (err) { die(`Could not move your setup to ~/.ai-user-portal: ${err.message}`); }
   }
-  const configPath = o.config || defaultConfigPath();
+  return config || defaultConfigPath();
+}
+const adminCommand = config => `${SELF} admin${config ? ` --config ${/^[\w./~-]+$/.test(config) ? config : `'${config.replace(/'/g, `'\\''`)}'`}` : ''}`;
+
+async function admin(args) {
+  const o = parseAdminArgs(args);
+  const configPath = setupPath(o.config);
   const token = crypto.randomBytes(32).toString('base64url');
-  const startCommand = `${SELF} admin${o.config ? ` --config ${/^[\w./~-]+$/.test(o.config) ? o.config : `'${o.config.replace(/'/g, `'\\''`)}'`}` : ''}`;
+  const startCommand = adminCommand(o.config);
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
     try { server = createAdminConsole({ configPath, port: p, token, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
@@ -104,6 +137,19 @@ async function admin(args) {
   }
   if (o.open) openBrowser(link(token));
   onStop(() => { console.log(''); server.stopLocal(); server.close(); });
+}
+
+async function headless(cmd, args) {
+  let o;
+  try { o = parseHeadlessArgs(cmd, args); } catch (err) { if (err instanceof Usage) die(`${err.message}\n\n${HELP}`, 2); throw err; }
+  const configPath = setupPath(o.config);
+  console.log(`AI User Portal ${pkg.version}\n`);
+  try {
+    process.exit(await (cmd === 'up' ? up : down)({ ...o, configPath }, { startCommand: adminCommand(o.config) }));
+  } catch (err) {
+    if (err instanceof Usage) die(`${err.message}\n\n${HELP}`, 2);
+    die(`Setup stopped: ${err.message}`);
+  }
 }
 
 async function serve() {
@@ -136,5 +182,6 @@ const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === '--version' || cmd === '-v' || cmd === 'version') console.log(pkg.version);
 else if (cmd === 'help' || cmd === '--help' || cmd === '-h') console.log(HELP);
 else if (cmd === 'admin') await admin(rest);
+else if (cmd === 'up' || cmd === 'down') await headless(cmd, rest);
 else if (cmd === undefined || cmd === 'serve') await serve();
 else die(`Unknown command: ${cmd}\n\n${HELP}`, 2);

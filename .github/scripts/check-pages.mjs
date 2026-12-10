@@ -170,7 +170,7 @@ if (sh) {
   if (!/^set -eu$/m.test(sh)) fail('install.sh', 'does not run with set -eu');
   if (!sh.includes(REPO)) fail('install.sh', 'does not download from the GitHub releases');
   if (!sh.includes('SHA256SUMS')) fail('install.sh', 'does not verify SHA256SUMS');
-  if (!/exec "\$bin" admin "\$@"/.test(sh)) fail('install.sh', 'does not exec the admin console with the arguments');
+  if (!/^cmd=admin$/m.test(sh) || !/exec "\$bin" "\$cmd" "\$@"/.test(sh)) fail('install.sh', 'does not exec the admin console, or up, with the arguments');
   if (/[^\x00-\x7F]/.test(sh.replace(/^#.*$/gm, ''))) fail('install.sh', 'prints non-ASCII characters');
 }
 
