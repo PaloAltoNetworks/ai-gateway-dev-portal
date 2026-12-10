@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.21.1 · 10 December 2026
+
+Fixes to the backchannel address for the sign-in provider.
+
+- **The demo Keycloak's address follows your setting.** If you change `AIUP_DEMO_KEYCLOAK_URL`, the console uses the new address for sign-in and the deploy files when it next starts. If you set it to the same address as `AIUP_DEMO_KEYCLOAK_PUBLIC_URL`, the console stops using a separate address.
+- **Setup says when it needs the client secret again.** If you change the issuer, client ID or backchannel address, the sign-in step asks for the secret and says why, instead of offering to keep the saved one.
+- **Setup and the user portal agree on the token endpoint.** Setup refuses a token endpoint that is the backchannel address itself, as the user portal already did.
+
 ## 1.21.0 · 10 December 2026
 
 The user portal and the admin console can reach your sign-in provider at a second address, for a provider whose public address sits behind a gate that signs people in.

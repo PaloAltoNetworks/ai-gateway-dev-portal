@@ -253,8 +253,8 @@ const ScmStep = ({ setup, reload, go, doc }) => {
       <Field label="Client ID">
         <Input mono value={f.clientId} onChange={onClientId} placeholder="name@1234567890.iam.panserviceaccount.com" />
       </Field>
-      <Field label="Client secret" help={v.hasSecret ? 'Leave empty to keep the saved secret.' : null}>
-        <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={v.hasSecret ? 'Saved' : ''} />
+      <Field label="Client secret" help={secretKept ? 'Leave empty to keep the saved secret.' : v.hasSecret ? 'Enter it again. The saved secret is kept only for the same issuer, client ID and address.' : null}>
+        <PasswordInput mono value={f.clientSecret} onChange={set('clientSecret')} placeholder={secretKept ? 'Saved' : ''} />
       </Field>
       <Field label="TSG ID" help="Filled in from the client ID.">
         <Input mono value={f.tsgId} onChange={set('tsgId')} inputMode="numeric" width={200} placeholder="1234567890" />
@@ -655,6 +655,10 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     emailClaim: v.emailClaim || 'email', backchannelUrl: v.backchannelUrl || '' };
   const [f, setF] = useState(init);
   const [showBack, setShowBack] = useState(!!v.backchannelUrl);
+  // The console reuses the saved secret only for the same issuer, client ID and backchannel address (admin.js setupSso).
+  const bare = x => x.trim().replace(/\/+$/, '');
+  const secretKept = !!v.hasSecret && bare(f.issuer) === (v.issuer || '') && f.clientId.trim() === (v.clientId || '')
+    && bare(f.backchannelUrl) === (v.backchannelUrl || '');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const dirty = Object.keys(init).some(k => f[k] !== init[k]);
@@ -665,7 +669,7 @@ const SsoStep = ({ setup, reload, go, doc }) => {
   const check = async () => {
     const missing = !f.publicUrl.trim() ? 'Enter the user portal address.' : origin?.error ? origin.error
       : !f.issuer.trim() ? 'Enter the issuer URL.' : !f.clientId.trim() ? 'Enter the client ID.'
-      : !f.clientSecret && !v.hasSecret ? 'Enter the client secret.' : null;
+      : !f.clientSecret && !secretKept ? (v.hasSecret ? 'Enter the client secret again: the saved one is kept only for the same issuer, client ID and address.' : 'Enter the client secret.') : null;
     if (missing) return setResult({ ok: false, error: missing });
     setBusy(true);
     const r = await post('api/setup/sso', { publicUrl: origin.address, issuer: f.issuer.trim(), clientId: f.clientId.trim(),

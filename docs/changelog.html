@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-21-1">
+<div class="when"><a href="#v1-21-1">1.21.1</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Fixes to the backchannel address for the sign-in provider.</p>
+<ul><li><strong>The demo Keycloak's address follows your setting.</strong> If you change <code>AIUP_DEMO_KEYCLOAK_URL</code>, the console uses the new address for sign-in and the deploy files when it next starts. If you set it to the same address as <code>AIUP_DEMO_KEYCLOAK_PUBLIC_URL</code>, the console stops using a separate address.</li><li><strong>Setup says when it needs the client secret again.</strong> If you change the issuer, client ID or backchannel address, the sign-in step asks for the secret and says why, instead of offering to keep the saved one.</li><li><strong>Setup and the user portal agree on the token endpoint.</strong> Setup refuses a token endpoint that is the backchannel address itself, as the user portal already did.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-21-0">
 <div class="when"><a href="#v1-21-0">1.21.0</a><span>10 December 2026</span></div>
 <div class="notes">

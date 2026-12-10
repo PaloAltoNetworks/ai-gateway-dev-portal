@@ -408,7 +408,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     const te = (() => { try { return new URL(d.token_endpoint); } catch { return null; } })();
     // A provider that names its backchannel address for server calls already (Keycloak with a dynamic backchannel
     // hostname) is fine: that address is the admin's own.
-    const teOnBackchannel = !!te && !!backchannel && underBase(d.token_endpoint, backchannel);
+    const teOnBackchannel = !!te && !!backchannel && underBase(d.token_endpoint, backchannel) && d.token_endpoint !== backchannel;
     // The user portal sends the secret only to a token endpoint on the issuer's own address, and so does setup.
     if (te && !teOnBackchannel && te.origin !== new URL(issuer).origin) {
       fail(`Your SSO provider's token endpoint, ${te.origin}, is not on the issuer's address, ${new URL(issuer).origin}. The user portal signs in only with a provider whose endpoints are on its issuer's address.`);
@@ -1026,6 +1026,13 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   // realm at the address they share with it (AIUP_DEMO_KEYCLOAK_URL), not the public one.
   const demoBackchannel = () => (demoAt && demoAt.url !== demoAt.publicUrl ? `${demoAt.url}/realms/${demoIdp.DEMO_REALM}` : '');
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
+  // The demo's backchannel address follows AIUP_DEMO_KEYCLOAK_URL: "Use for sign-in" saved the one it had then, and a
+  // console started with another (or with the same internal and public URL) would keep calling, and deploying, the old.
+  if (demoAt && !(cfg.demo.port || cfg.demo.adminPassword) && demoSignsIn() && (cfg.sso.backchannelUrl || '') !== demoBackchannel()) {
+    const next = draft();
+    next.sso = { ...next.sso, backchannelUrl: demoBackchannel() };
+    save(next);
+  }
   // A setup that ran the demo in Docker, opened by a console set to a Keycloak at a URL. Taking it over would drop
   // the container's admin password and leave sign-in and AI Gateway on the Docker issuer, so every demo action
   // refuses until the Docker demo is removed by a console without the URL.
