@@ -6,7 +6,7 @@ COPY package.json main.js server.js gateway.js config.js admin.js seal.js reveal
 COPY public ./public
 RUN bun build main.js --compile --minify --outfile /portal
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # The compiled Bun runtime links against these on musl. apk upgrade takes the base image's security
 # fixes that are out but not yet in a new base image (CI's container scan fails without them).
 RUN apk upgrade --no-cache \
