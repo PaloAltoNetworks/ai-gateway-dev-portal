@@ -70,6 +70,8 @@ test('Dependabot pull requests can reach main on their own', () => {
   // CI checks the version on the run dependencies.yml starts on the branch, against main.
   assert.ok(deps.includes('gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"'));
   assert.ok(ci.includes("github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'") && ci.includes("github.base_ref || 'main'"));
+  // It waits for a CI run that runs, not one GitHub holds for approval.
+  assert.ok(deps.includes('select(.conclusion != "action_required"'));
   // Merges made with GITHUB_TOKEN start nothing, so an image change starts its release.
   assert.ok(deps.includes('gh workflow run release.yml --repo "$REPO" --ref main'));
   assert.ok(read('.github/workflows/release.yml').includes('workflow_dispatch:'));
