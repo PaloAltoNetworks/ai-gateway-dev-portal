@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-16-0">
+<div class="when"><a href="#v1-16-0">1.16.0</a><span>10 December 2026</span></div>
+<div class="notes">
+<p>Set up from the terminal, in one command.</p>
+<ul><li><strong><code>up</code>.</strong> <code>ai-user-portal up --creds FILE --gateway URL</code> takes the console's steps without a browser. It makes the user portal's account, scans your tenant and does what the tenant needs: nothing when it is ready, directory sync when a directory has people, a demo tenant when none has. Then it writes the deployment files and prints the command that starts the user portal. Add <code>--portal-url</code>, <code>--sso-issuer</code> and <code>--sso-creds</code> to set up sign-in too.</li><li><strong>From the install command.</strong> Put <code>up</code> and its options after <code>sh -s --</code>, and the install command sets up instead of opening the console.</li><li><strong>Asks before the whole organisation.</strong> Changes to directory sync wait for <code>--yes</code>. Without it, <code>up</code> lists them and stops. When a step needs you in Strata Cloud Manager, such as a demo directory's full sync, it says what to do and carries on when it is done.</li><li><strong>Safe to run again.</strong> It picks up where it stopped, and a step that is done changes nothing. It exits 0 when set up, 3 when it waits on you and 1 on an error, so scripts can tell them apart.</li><li><strong><code>down</code>.</strong> <code>ai-user-portal down --yes</code> takes back what setup made: the demo tenant, the JWT keys the console gave AI Gateway, and the user portal's account, which the console deletes. Directory sync to your own directory stays.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-15-0">
 <div class="when"><a href="#v1-15-0">1.15.0</a><span>10 December 2026</span></div>
 <div class="notes">

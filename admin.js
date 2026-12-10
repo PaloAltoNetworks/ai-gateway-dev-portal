@@ -208,6 +208,26 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     }
     return portal;
   }
+  // Deletes the account makePortalAccount made, with the key admin. The user portal stops signing in to Strata Cloud
+  // Manager, so setup starts again at its first step. An account the admin gave is never deleted.
+  async function removePortalAccount() {
+    const m = cfg.scm.made;
+    if (!m) fail('The console made no account for the user portal, so there is none to delete.');
+    if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
+    try { await within(onboarder().onboard.iam.removeAccount(m.id), 20); } catch (err) {
+      if (err.status !== 404) {
+        audit('account.remove', { outcome: 'error', name: m.name, id: m.id, reason: err.detail || err.message });
+        fail(onboardText(err, 'delete the service account'));
+      }
+    }
+    audit('account.remove', { outcome: 'ok', name: m.name, id: m.id });
+    const next = draft();
+    next.scm = { clientId: '', clientSecret: '', tsgId: next.scm.tsgId };
+    delete next.steps.scm;
+    next.setupDone = false;
+    save(next);
+    return { ok: true, name: m.name };
+  }
 
   /* ── Gateway ── */
   async function setupGateway(b) {
@@ -1608,6 +1628,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const setup = {
       'GET /api/setup': () => setupState(),
       'POST /api/setup/scm': () => setupScm(body),
+      'POST /api/setup/account/remove': () => removePortalAccount(),
       'GET /api/setup/scan': () => scan(),
       'POST /api/setup/connect': () => onboardConnect(body),
       'POST /api/setup/map': () => onboardMap(body),

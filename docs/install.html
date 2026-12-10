@@ -56,6 +56,7 @@
       <div class="pg-body" id="side-install"><div class="pg-inner"><ul class="grps">
         <li><span class="grp-t" id="sg-install-setup">Set up</span><ul aria-labelledby="sg-install-setup">
           <li><a href="#install">Run the installer</a></li>
+          <li><a href="#headless">From the terminal</a></li>
           <li><a href="#service-account">Service account</a></li>
           <li><a href="#tenant">Your tenant</a></li>
           <li><a href="#gateway">Gateway</a></li>
@@ -118,7 +119,7 @@
     <span>Copy</span>
   </button>
 </div>
-<p class="lead">Run it on macOS or Linux. It opens the admin console in your browser, where you set up the user portal.</p>
+<p class="lead">Run it on macOS or Linux. It opens the admin console in your browser, where you set up the user portal. Or set it up <a href="#headless">from the terminal</a>.</p>
 
 <h2 id="install">Run the installer</h2>
 <ul>
@@ -142,13 +143,37 @@
   <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
 </table></div>
 
+<h3 id="headless">Without a browser</h3>
+<p><code>up</code> takes the console's steps from the terminal, with the same checks. Save the service account in a file, as Strata Cloud Manager shows it:</p>
+<div class="code"><pre>Client ID: portal-setup@1234567890.iam.panserviceaccount.com
+Client Secret: ...</pre></div>
+<p>Then install and set up with one command:</p>
+<div class="code"><pre>curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh \
+  | sh -s -- up --creds sa.txt --gateway https://gateway.example.com/v1</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>It makes the user portal's account, scans <a href="#tenant">your tenant</a> and does what the tenant needs. It then writes the deployment files next to your setup and prints the command that starts the user portal. Changes to directory sync reach the whole organisation, so it lists them and stops. Run the same command with <code>--yes</code> to make them. When a step needs you in Strata Cloud Manager, such as the full sync of a demo directory, it says what to do and carries on when it is done.</p>
+<div class="table"><table>
+  <tr><th>Option</th><th>Effect</th></tr>
+  <tr><td><code>--creds FILE</code></td><td>The <a href="#service-account">service account</a>. Superuser, or View Only, with which setup cannot change the tenant. Needed the first time.</td></tr>
+  <tr><td><code>--gateway URL</code></td><td>The gateway URL your applications call. Needed the first time.</td></tr>
+  <tr><td><code>--yes</code></td><td>Make the changes to directory sync.</td></tr>
+  <tr><td><code>--directory NAME</code></td><td>The directory to sync people from, when there are several. Default: the one with the most people.</td></tr>
+  <tr><td><code>--groups A,B</code></td><td>The groups to map, each to the workspace with its name, made if missing. Default: the groups that have one.</td></tr>
+  <tr><td><code>--portal-url URL</code><br><code>--sso-issuer URL</code><br><code>--sso-creds FILE</code></td><td><a href="#sso">Sign-in</a> with your identity provider. The file holds its client ID and secret, in the same format. Without these, add sign-in later in the console.</td></tr>
+  <tr><td><code>--target T</code></td><td>The deployment files: <code>docker</code> (default), <code>kubernetes</code> or <code>linux</code>.</td></tr>
+  <tr><td><code>--out DIR</code></td><td>Where to write them. Default: <code>~/.ai-user-portal</code>.</td></tr>
+  <tr><td><code>--wait MINUTES</code></td><td>How long to wait for a step in Strata Cloud Manager. Default: 30.</td></tr>
+</table></div>
+<p>It exits 0 when set up, 3 when it waits on you, and 1 on an error. Run it again any time: it picks up where it stopped, and a step that is done changes nothing.</p>
+<p><code>down --yes</code> takes back what setup made: the demo tenant, the JWT keys the console gave AI Gateway, and the user portal's account. Directory sync to your own directory stays, and so do workspaces, which Strata Cloud Manager cannot delete. Without <code>--yes</code>, it lists what it would take back.</p>
+<div class="code"><pre>~/.ai-user-portal/bin/ai-user-portal down --yes</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
 <h3>Where your setup is saved</h3>
 <p>In <code>~/.ai-user-portal/config.json</code>, readable only by you. It holds secrets, so keep it out of source control.</p>
 
 <h3>Before you start</h3>
 <div class="table"><table>
   <tr><th>You need</th><th>For</th></tr>
-  <tr><td>A Strata Cloud Manager service account with Superuser and no scopes, or View Only Administrator to change nothing in your tenant</td><td><a href="#service-account">Service account</a></td></tr>
+  <tr><td>A Strata Cloud Manager service account with the Superuser role and no scopes</td><td><a href="#service-account">Service account</a></td></tr>
   <tr><td>The gateway URL your applications call</td><td><a href="#gateway">Gateway</a></td></tr>
   <tr><td>The HTTPS address the user portal will have, for example <code>https://ai-portal.example.com</code></td><td><a href="#sso">Sign-in</a></td></tr>
   <tr><td>Permission to create an OpenID Connect app in your identity provider</td><td><a href="#sso">Sign-in</a></td></tr>
@@ -474,7 +499,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <p>Stop the console, then run the install command again. It replaces the binary and keeps your setup.</p>
 <p>Updating the console does not update a deployed user portal. See <a href="deploy.html#reference">Update a deployment</a>.</p>
 <h3>Uninstall</h3>
-<p>Stop the console and delete <code>~/.ai-user-portal</code>, which also removes your saved secrets. A deployed user portal keeps running.</p>
+<p>To take back what setup made in Strata Cloud Manager, run <a href="#headless"><code>down --yes</code></a> first. Then stop the console and delete <code>~/.ai-user-portal</code>, which also removes your saved secrets. A deployed user portal keeps running.</p>
 <div class="code"><pre>rm -rf ~/.ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 
 <h2 id="troubleshooting">Troubleshooting</h2>

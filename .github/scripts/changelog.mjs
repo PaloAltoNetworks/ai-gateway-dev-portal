@@ -18,7 +18,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SITE = 'https://paloaltonetworks.github.io/ai-user-portal';
 const OUT = join(root, 'docs/changelog.html');
 // What a release ships: a change to any of these needs a new version and a changelog section.
-export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'public/', 'Dockerfile'];
+export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'headless.js', 'public/', 'Dockerfile'];
 
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const inline = s => esc(s)

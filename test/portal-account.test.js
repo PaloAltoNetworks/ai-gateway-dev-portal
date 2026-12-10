@@ -125,6 +125,26 @@ test('an account that does not sign in yet is kept, and the next check uses it',
   assert.equal(mock.state.accounts.length, 1);
 });
 
+test('delete: the console deletes the account it made, one already gone included, and setup starts again', async () => {
+  const id = cfg().scm.made.id;
+  const r = await post('/api/setup/account/remove', {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.body.name, /^ai-user-portal-[0-9a-f]{6}$/);
+  assert.ok(!mock.state.accounts.some(a => a.id === id));
+  assert.equal(cfg().scm.made, undefined);
+  assert.equal(cfg().scm.clientId, '');
+  assert.equal(cfg().steps.scm, undefined);
+  assert.equal(cfg().setupDone, false);
+  assert.equal(cfg().keyAdmin.clientId, mock.keyAdmin.clientId, 'the Superuser stays the key admin');
+  const none = await post('/api/setup/account/remove', {});
+  assert.equal(none.status, 400);
+  assert.match(none.body.error, /^The console made no account for the user portal/);
+  assert.equal((await post('/api/setup/scm', su())).status, 200);
+  mock.state.accounts = [];
+  assert.equal((await post('/api/setup/account/remove', {})).status, 200, 'an account someone removed already');
+  assert.equal(auditLines().filter(l => l.audit === 'account.remove' && l.outcome === 'ok').length, 2);
+});
+
 test('a View Only account is the user portal\'s own, as before, and no account is made', async () => {
   const made = mock.state.accounts.length;
   const r = await post('/api/setup/scm', viewOnly());
