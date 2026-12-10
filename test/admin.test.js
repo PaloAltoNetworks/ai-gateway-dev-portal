@@ -11,6 +11,7 @@ import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
 import { createApp } from '../server.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const sharedJsx = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8');
 const consoleJsx = fs.readFileSync(new URL('../public/console.jsx', import.meta.url), 'utf8');
@@ -100,7 +101,7 @@ test('the API needs a session token in the Authorization header; a cookie or a w
   assert.equal((await fetch(`${base}/api/setup`, { headers: { authorization: auth } })).status, 200);
 });
 
-test('the pages hold no data: served to anyone on this host, with a CSP, pinned CDN files and no cookie', async () => {
+test('the pages hold no data: served to anyone on this host, with a CSP, React from the console itself and no cookie', async () => {
   const nonces = new Set();
   for (const p of ['/', '/setup', `/?k=${TOKEN}`]) {
     const r = await fetch(base + p, { redirect: 'manual' });
@@ -110,11 +111,11 @@ test('the pages hold no data: served to anyone on this host, with a CSP, pinned 
     const nonce = csp.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
     assert.ok(nonce, csp);
     nonces.add(nonce);
-    for (const d of ["connect-src 'self'", "frame-ancestors 'none'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net;`]) assert.ok(csp.includes(d), d);
+    for (const d of ["connect-src 'self'", "frame-ancestors 'none'", `script-src 'self' 'nonce-${nonce}';`]) assert.ok(csp.includes(d), d);
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
     const html = await r.text();
-    const tags = html.match(/<script src="[^"]+"[^>]*>|<link rel="stylesheet" href="https:\/\/cdn[^"]+"[^>]*>/g);
-    assert.ok(tags.length >= 2 && tags.every(t => /integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous"/.test(t)), tags.join('\n'));
+    const tags = html.match(/<script src="[^"]+"[^>]*>/g);
+    assert.ok(tags.length === 2 && tags.every(t => /^<script src="\/vendor\/react(-dom)?@18\.3\.1\.js" integrity="sha384-[A-Za-z0-9+/]{64}">$/.test(t)), tags.join('\n'));
     // Compiled on the server: no Babel download, no text/babel, and only scripts carrying this response's nonce.
     assert.ok(!/text\/babel/i.test(html) && !/@babel\/standalone|babel(\.min)?\.js/i.test(html), p);
     const scripts = inlineScripts(html);
@@ -430,6 +431,20 @@ test('finishing setup switches / to Deploy and Settings; /setup stays reachable'
 
 /* ── What Deploy and Settings read ── */
 
+test('sign-in length: the admin sets it, the deploy files carry it, and wrong values are refused', async () => {
+  const bad = await api('POST', '/api/settings/sessions', { hours: 200, idleMinutes: 30 });
+  assert.equal(bad.status, 400);
+  assert.equal((await api('POST', '/api/settings/sessions', { hours: 8, idleMinutes: -1 })).status, 400);
+  const r = await api('POST', '/api/settings/sessions', { hours: 12, idleMinutes: 15 });
+  assert.deepEqual(r.body, { ok: true, sessions: { hours: 12, idleMinutes: 15 } });
+  assert.deepEqual((await api('GET', '/api/setup')).body.values.sessions, { hours: 12, idleMinutes: 15 });
+  const env = envObject(loadConfig(configPath));
+  assert.deepEqual([env.SESSION_HOURS, env.SESSION_IDLE_MINUTES], ['12', '15']);
+  await api('POST', '/api/settings/sessions', { hours: 8, idleMinutes: 60 });
+  const plain = envObject(loadConfig(configPath));
+  assert.ok(!('SESSION_HOURS' in plain) && !('SESSION_IDLE_MINUTES' in plain), 'the defaults need no setting');
+});
+
 test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace, key or member data from SCM', async () => {
   const me = (await api('GET', '/api/admin/me')).body;
   assert.deepEqual(me.workspaces, [{ id: 'ws-quant', name: 'Quant Research' }, { id: 'ws-data', name: 'Data Platform' }]);
@@ -453,7 +468,7 @@ test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace,
 
 test('deploy: each target returns the env, real values in the files, and the commands', async () => {
   const d = (await api('GET', '/api/deploy?target=docker')).body;
-  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-user-portal:latest');
+  assert.equal(d.image, `ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`);
   assert.equal(d.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(d.redirectUri, `http://localhost:${portalPort}/auth/callback`);
   assert.ok(d.env.find(e => e.name === 'SCM_CLIENT_SECRET').secret);
@@ -516,7 +531,9 @@ test('try it locally: start runs the user portal on this machine with SSO, stop 
   assert.match(r.body.url, /^http:\/\/localhost:30(0\d|10)$/);
   assert.equal(r.body.redirectUri, `${r.body.url}/auth/callback`);
   const at = r.body.url.replace('localhost', '127.0.0.1');
-  assert.equal((await (await fetch(`${at}/healthz`)).json()).app, 'user-portal');
+  const health = await (await fetch(`${at}/healthz`)).json();
+  assert.equal(health.app, 'user-portal');
+  assert.equal(health.delivery, null, 'the preview never opens values sealed for the deployed portal');
   const login = await fetch(`${at}/auth/login`, { redirect: 'manual' });
   const to = new URL(login.headers.get('location'));
   assert.equal(to.origin + to.pathname, `${idp.issuer}/authorize`);
@@ -587,5 +604,23 @@ test('the launch page holds the link, only this user can read it, and it goes aw
   assert.ok(!fs.existsSync(l.file));
   fs.chmodSync(d, 0o777);
   assert.equal(writeLaunchPage(d, link), null, 'a folder other users can write to gets no page');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('a console session ends after the idle minutes the admin set', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-idle-'));
+  const file = path.join(d, 'config.json');
+  saveConfig(file, { ...emptyConfig(), sessions: { hours: 8, idleMinutes: 0.002 } });   // 120 ms, for the test
+  const server = createAdminConsole({ configPath: file, token: TOKEN, docsBase: 'https://docs.example.com/' });
+  const at = `http://127.0.0.1:${await listen(server, 0, '127.0.0.1')}`;
+  authFor.set(at, await sessionFor(at, TOKEN));
+  assert.equal((await api('GET', '/api/setup', undefined, {}, at)).status, 200);
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal((await api('GET', '/api/setup', undefined, {}, at)).status, 200, 'use keeps it alive');
+  await new Promise(r => setTimeout(r, 200));
+  const gone = await api('GET', '/api/setup', undefined, {}, at);
+  assert.deepEqual([gone.status, gone.body.code], [401, 'NO_SESSION']);
+  server.closeAllConnections?.();
+  await new Promise(r => server.close(r));
   fs.rmSync(d, { recursive: true, force: true });
 });

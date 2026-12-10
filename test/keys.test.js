@@ -11,7 +11,7 @@ import { createAdminConsole } from '../admin.js';
 import { saveConfig, loadConfig, emptyConfig, envObject } from '../config.js';
 import { createApp } from '../server.js';
 import { PORTAL_ROUTES, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, allowedCall } from '../gateway.js';
-import { newDeliveryKey, checkDeliveryKey, deliveryFingerprint, sealForDescription, openSealed, isSealed, DESCRIPTION_MAX } from '../seal.js';
+import { newDeliveryKey, checkDeliveryKey, deliveryFingerprint, sealForDescription, openSealed, isSealed, sealId, DESCRIPTION_MAX } from '../seal.js';
 
 const TOKEN = 'keys-test-token-0123456789abcdef0123456789ab';
 const SECRET = 'test-secret-test-secret-test-secret';
@@ -87,6 +87,33 @@ test('a sealed value opens with the delivery key for the same workspace and pers
   assert.equal(openSealed(d.replace(blob, flip), key, who), null, 'tampered');
   assert.equal(openSealed('Made in AI User Portal', key, who), null, 'not sealed');
   assert.notEqual(sealForDescription(secret, key, who), d, 'each seal is fresh');
+});
+
+test('a seal bound to its key does not open on another of the same person\'s keys; values sealed before still open', () => {
+  const key = newDeliveryKey();
+  const who = { workspaceId: 'ws-data', userId: 'gu-ana', keyId: 'k-one' };
+  const secret = 'sk-' + 'z'.repeat(25);
+  const d = sealForDescription(secret, key, who);
+  assert.match(d, /aiup2\./);
+  assert.ok(d.length <= DESCRIPTION_MAX, `description is ${d.length} characters`);
+  assert.equal(openSealed(d, key, who), secret);
+  assert.equal(openSealed(d, key, { ...who, keyId: 'k-two' }), null, 'copied onto another key');
+  assert.equal(openSealed(d, key, { workspaceId: who.workspaceId, userId: who.userId }), null, 'no key ID to check');
+  const old = sealForDescription(secret, key, { workspaceId: who.workspaceId, userId: who.userId });
+  assert.match(old, /aiup1\./);
+  assert.equal(openSealed(old, key, who), secret, 'an aiup1 value from before');
+});
+
+test('a description with two sealed values is refused, so a decoy cannot rename what the show-once log keeps', () => {
+  const key = newDeliveryKey();
+  const who = { workspaceId: 'ws-data', userId: 'gu-ana', keyId: 'k-one' };
+  const d = sealForDescription('sk-' + 'q'.repeat(25), key, who);
+  for (const twice of [`aiup1.decoy ${d}`, `${d} aiup2.${'A'.repeat(90)}`]) {
+    assert.equal(isSealed(twice), false);
+    assert.equal(sealId(twice), null);
+    assert.equal(openSealed(twice, key, who), null);
+  }
+  assert.ok(sealId(d));
 });
 
 test('a delivery key is 32 bytes in base64url, and its fingerprint names it without giving it away', () => {

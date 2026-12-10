@@ -163,10 +163,11 @@ export async function up(o, { print = console.log, tty = !!process.stdout.isTTY,
       if (!state.values.keyAdmin.hasSecret) throw new Stop('Setup makes these changes with a Superuser account. Run again with --creds for a Superuser: it stays on this computer, and the user portal gets its own View Only account.');
     };
     // Changes to directory sync reach the whole organisation, so they wait for --yes.
+    // With --yes the changes are listed too, so the log says what setup did to directory sync.
     const confirm = steps => {
-      if (o.yes) return;
-      out.note('', 'Setup would:');
+      out.note('', o.yes ? 'Setup will:' : 'Setup would:');
       for (const s of steps) out.note('', `  ${s}`);
+      if (o.yes) return;
       throw new Stop('These change directory sync for the whole organisation. Run the same command with --yes to make them.', EXIT.waiting);
     };
     if (p.track === 'B') {
@@ -259,6 +260,7 @@ function takeBack(cfg) {
   if (demo) gone.push(`The demo tenant: Keycloak on this computer and its JWT keys${cfg.onboard.connected === DEMO_DIRECTORY ? `, directory sync to ${DEMO_DIRECTORY}` : ''}, and the people and groups in that directory`);
   const demoJwt = demo && cfg.jwt?.enabled && String(cfg.jwt.issuer).endsWith(`/realms/${DEMO_REALM}`);
   if (cfg.jwt?.enabled && !demoJwt) gone.push(`The signing keys the console gave AI Gateway for ${cfg.jwt.issuer}`);
+  else if (!cfg.jwt?.enabled && cfg.jwt?.kids?.length) gone.push('Signing keys the console gave AI Gateway in a JWT change that stopped part way');
   if (cfg.scm?.made) gone.push(`The user portal's service account, ${cfg.scm.made.name}`);
   for (const r of cfg.retired || []) gone.push(`${r.name}, a service account the console made for the user portal before`);
   if (cfg.onboard?.connected && cfg.onboard.connected !== DEMO_DIRECTORY) kept.push(`Directory sync to ${cfg.onboard.connected}, and its mappings: your people keep their workspaces`);
@@ -288,7 +290,7 @@ export async function down(o, { print = console.log, tty = !!process.stdout.isTT
     }
     // Removing the demo turned its own JWT off; what is still on, the console gave AI Gateway for another provider.
     const cfg = loadConfig(configPath);
-    if (cfg.jwt.enabled) {
+    if (cfg.jwt.enabled || cfg.jwt.kids?.length) {
       if (!cfg.setupDone) out.warn('JWT', 'Still on. Turn it off under Settings in the admin console.');
       else { await c.call('POST', '/api/keys/jwt', { enabled: false }); out.ok('JWT', 'Off. AI Gateway no longer takes the console\'s signing keys.'); }
     }

@@ -30,7 +30,7 @@ const fake = (t = {}) => {
     freshWorkspaces: async () => t.workspaces ?? [],
     onboard: {
       connect: w('connect', (d, a) => { t.sync = { domains: t.keep === false ? [] : [d], user_identity_attr: a }; return t.sync; }),
-      addMapping: w('addMapping', () => ({ id: 'map-new' })),
+      addMapping: w('addMapping', () => (t.noMappingId ? {} : { id: 'map-new' })),
       forceSync: w('forceSync', () => { t.forced = true; return { message: 'Full sync enqueued' }; }),
       scopes: async () => (t.scopes ?? []).map(name => ({ name })),
       createScope: w('createScope', {}),
@@ -78,6 +78,15 @@ test('ensureWorkspace: reuses one by name, ignoring case; otherwise makes a scop
   assert.equal(none.writes[1][3], 'aiup_research_2');
 });
 
+test('ensureWorkspace: a workspace found by name that reuse refuses stops setup, and nothing is made', async () => {
+  const prod = fake({ workspaces: [{ id: 'ws-prod', name: 'Demo Research', scope_name: 'ws_research' }] });
+  const ours = x => String(x.scope_name || '').startsWith('aiup_');
+  await rejects(ensureWorkspace(prod, 'Demo Research', 'x', { reuse: ours }), /exists, and setup did not make it/);
+  assert.equal(prod.writes.length, 0);
+  const demo = fake({ workspaces: [{ id: 'ws-demo', name: 'Demo Research', scope_name: 'aiup_demo_research' }] });
+  assert.deepEqual(await ensureWorkspace(demo, 'demo research', 'x', { reuse: ours }), { id: 'ws-demo', name: 'Demo Research', created: false });
+});
+
 test('mapGroup: checks the group, does nothing twice, and never moves a mapped group', async () => {
   const groups = [{ unique_identifier: 'g1', name: 'Data' }];
   await rejects(mapGroup(fake(), { groupId: 'g9', workspaceId: 'w1' }, { groups, mappings: [] }), /not in the directory/);
@@ -90,6 +99,7 @@ test('mapGroup: checks the group, does nothing twice, and never moves a mapped g
   const fresh = fake();
   assert.deepEqual(await mapGroup(fresh, { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [] }), { changed: true, id: 'map-new', group: 'Data' });
   assert.deepEqual(fresh.writes, [['addMapping', 'g1', 'w1']]);
+  await rejects(mapGroup(fake({ noMappingId: true }), { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [] }), /did not say which mapping/);
 });
 
 // A status that reports `before` until the sync was forced, then each of `after` in turn.

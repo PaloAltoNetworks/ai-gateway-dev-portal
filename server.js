@@ -12,11 +12,14 @@ import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
 import { createRevealLog, LATE_MS } from './reveals.js';
+import { SESSION_DEFAULTS } from './config.js';
 import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from './decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
 import userHtml from './public/index.html' with { type: 'text' };
 import appCss from './public/app.css' with { type: 'text' };
+import reactJs from './public/vendor/react.production.min.js' with { type: 'text' };
+import reactDomJs from './public/vendor/react-dom.production.min.js' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 
 /* ── Pages: JSX compiled once at startup, a fresh CSP nonce per response ── */
@@ -86,14 +89,29 @@ export function compilePage(html, name = 'page') {
 }
 export const newNonce = () => crypto.randomBytes(18).toString('base64');
 
+// React and ReactDOM, served by each app itself (the same bytes as the npm release, checked by the pages'
+// Subresource Integrity), so no page loads code from another site. The version is in the path, so browsers
+// keep them for a year.
+const VENDOR = new Map([['/vendor/react@18.3.1.js', reactJs], ['/vendor/react-dom@18.3.1.js', reactDomJs]]
+  .map(([p, text]) => [p, { plain: Buffer.from(text), gzip: zlib.gzipSync(text) }]));
+export function serveVendor(req, res, p) {
+  const f = VENDOR.get(p);
+  if (!f) return false;
+  const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff', vary: 'accept-encoding', ...(gz && { 'content-encoding': 'gzip' }) });
+  res.end(gz ? f.gzip : f.plain);
+  return true;
+}
+
 const USER_HTML = userHtml.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx);
 const USER_PAGE = compilePage(USER_HTML, 'public/index.html');
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // The portal name goes in the served <title>, so the sign-in screen and the first tab title carry it.
 const userPageNamed = name => (name === 'AI User Portal' ? USER_PAGE
   : compilePage(USER_HTML.replace('<title>AI User Portal</title>', () => `<title>${escapeHtml(name)}</title>`), 'public/index.html'));
-const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
-  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
+const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}'`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
 
 /** How a sign-in ends. Every outcome but ok redirects to /?auth=<outcome>; the page shows SIGN_IN_NOTICES[outcome]. */
@@ -130,8 +148,10 @@ export function createApp(env = process.env, opts = {}) {
   const cfg = {
     publicUrl: trim(env.PUBLIC_URL || `http://localhost:${port}`),
     sessionSecret: env.SESSION_SECRET || '',
-    // A sid cannot be revoked before it ends, so it lasts a week at most.
-    sessionHours: Math.min(Number(env.SESSION_HOURS) || 8, 168),
+    // SESSION_HOURS: how long a sign-in lasts, a week at most. SESSION_IDLE_MINUTES: it ends sooner after that many
+    // minutes without a request (0: never). Both set by the admin in the console.
+    sessionHours: env.SESSION_HOURS ? Number(env.SESSION_HOURS) : SESSION_DEFAULTS.hours,
+    idleMinutes: env.SESSION_IDLE_MINUTES != null && env.SESSION_IDLE_MINUTES !== '' ? Number(env.SESSION_IDLE_MINUTES) : SESSION_DEFAULTS.idleMinutes,
     oidc: {
       issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, clientSecret: env.OIDC_CLIENT_SECRET,
       emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
@@ -159,6 +179,8 @@ export function createApp(env = process.env, opts = {}) {
   const userPage = userPageNamed(cfg.userUi.portalName);
   for (const v of ['SCM_CLIENT_ID', 'SCM_CLIENT_SECRET', 'SCM_TSG_ID', 'GATEWAY_URL']) if (!env[v]) throw new Error(`${v} is required`);
   if (cfg.sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
+  if (!(cfg.sessionHours > 0 && cfg.sessionHours <= SESSION_DEFAULTS.maxHours)) throw new Error(`SESSION_HOURS must be a number of hours above 0 and at most ${SESSION_DEFAULTS.maxHours}`);
+  if (!(Number.isInteger(cfg.idleMinutes) && cfg.idleMinutes >= 0 && cfg.idleMinutes <= SESSION_DEFAULTS.maxIdleMinutes)) throw new Error(`SESSION_IDLE_MINUTES must be a whole number of minutes from 0 to ${SESSION_DEFAULTS.maxIdleMinutes}`);
   if (cfg.devEmail && env.NODE_ENV === 'production') throw new Error('DEV_LOGIN_EMAIL is not allowed in production');
   // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it works only for a portal on this machine.
   if (cfg.devEmail && !isLoopback(cfg.publicUrl)) throw new Error('DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address');
@@ -264,7 +286,18 @@ export function createApp(env = process.env, opts = {}) {
   });
   const txCookie = state => `oidc_${state.slice(0, 12)}`;
   const isUrl = v => { try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; } };
-  const startSession = (res, s) => setCookie(res, 'sid', sign('sid', { ...s, exp: Date.now() + cfg.sessionHours * 3_600_000 }), cfg.sessionHours * 3600);
+  // seen: the last request, so a sign-in nobody uses ends after SESSION_IDLE_MINUTES. Renewed at most once a minute.
+  // iss: the provider that signed the person in. When the portal moves to another (back from the demo provider,
+  // say), sign-ins from the old one end, even with the same SESSION_SECRET.
+  const sessionIssuer = cfg.devEmail ? 'dev' : String(cfg.oidc.issuer || '').replace(/\/+$/, '');
+  const startSession = (res, s) => { const now = Date.now(); setCookie(res, 'sid', sign('sid', { ...s, iss: sessionIssuer, seen: now, exp: now + cfg.sessionHours * 3_600_000 }), Math.round(cfg.sessionHours * 3600)); };
+  const idleMs = cfg.idleMinutes * 60_000;
+  const touchSession = (res, v) => {
+    const now = Date.now();
+    if (!idleMs || now - (v.seen ?? 0) < 60_000) return;
+    const { typ, ...rest } = v;
+    setCookie(res, 'sid', sign('sid', { ...rest, seen: now }), Math.max(1, Math.round((v.exp - now) / 1000)));
+  };
   const redirect = (res, to) => { res.writeHead(302, { Location: String(to) }); res.end(); };
   const rand = () => crypto.randomBytes(32).toString('base64url');
 
@@ -436,6 +469,9 @@ export function createApp(env = process.env, opts = {}) {
   const sessionStatus = req => {
     const r = readSigned('sid', cookies(req).sid);
     if (r.state === 'active' && !(typeof r.value.email === 'string' && r.value.email.includes('@'))) return { state: 'invalid' };
+    if (r.state === 'active' && r.value.iss !== sessionIssuer) return { state: 'expired' };
+    // A cookie from before idle sign-out has no seen; its next request starts the clock.
+    if (r.state === 'active' && idleMs && Date.now() - (r.value.seen ?? Date.now()) > idleMs) return { state: 'expired' };
     return r;
   };
   const match = (p, re) => { const x = p.match(re); try { return x && x.slice(1).map(decodeURIComponent); } catch { return null; } };
@@ -450,6 +486,7 @@ export function createApp(env = process.env, opts = {}) {
     const p = url.pathname;
 
     if (req.method === 'GET' && p === '/') return page(req, res);
+    if (req.method === 'GET' && serveVendor(req, res, p)) return;
     // The admin console's deploy check reads app to tell this portal apart from anything else at the address.
     // delivery: which key it opens sealed key values with, so the console can tell the latest settings are deployed.
     // phase: warming | ready | misconfigured, so the deploy check can tell a portal still starting, or one
@@ -475,11 +512,12 @@ export function createApp(env = process.env, opts = {}) {
         return redirect(res, `/?auth=${outcome}`);
       }
     }
-    // POST from the page (same origin only). GET stays for pages loaded before this version.
+    // A POST from the page, same origin only. A GET, which any site can send, signs no one out: it goes home.
     if (p === '/auth/logout') {
-      if (req.method === 'POST' && req.headers.origin !== new URL(cfg.publicUrl).origin) return json(res, 403, { error: 'Sign out from the portal', code: 'CROSS_SITE' });
+      if (req.method !== 'POST') return redirect(res, '/');
+      if (req.headers.origin !== new URL(cfg.publicUrl).origin) return json(res, 403, { error: 'Sign out from the portal', code: 'CROSS_SITE' });
       setCookie(res, 'sid', '', 0);
-      res.writeHead(req.method === 'POST' ? 303 : 302, { Location: '/?auth=signed_out' });
+      res.writeHead(303, { Location: '/?auth=signed_out' });
       return res.end();
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
@@ -495,6 +533,7 @@ export function createApp(env = process.env, opts = {}) {
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
     const session = status.value;
+    touchSession(res, session);
     // A key value, token, or stateless decision request is accepted only from this portal's origin.
     if (reveal || pickUp || guide || assist) {
       const site = req.headers['sec-fetch-site'];
@@ -632,7 +671,7 @@ export function createApp(env = process.env, opts = {}) {
     if (!k || !ownsKey(k.labels, user.email.toLowerCase())) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
       log('delivery_off');
-      return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
+      return json(res, 409, { error: opts.preview ? 'The preview does not show key values. Show them in the deployed user portal.' : 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
     }
     const secret = openSealed(k.description, deliveryKey, serviceSeal(ws.id, keyId));
     if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to hand it off from the admin console.', code: 'NOT_SEALED' }); }
@@ -657,13 +696,13 @@ export function createApp(env = process.env, opts = {}) {
     if (!own) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
       log('delivery_off');
-      return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
+      return json(res, 409, { error: opts.preview ? 'The preview does not show key values. Show them in the deployed user portal.' : 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'DELIVERY_OFF' });
     }
     if (!reveals) {
       log('reveals_off');
       return json(res, 409, { error: 'This portal cannot show keys yet. Ask your admin to deploy its latest files.', code: 'REVEALS_OFF' });
     }
-    const secret = openSealed(own.description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
+    const secret = openSealed(own.description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId, keyId });
     if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'NOT_SEALED' }); }
     // Recorded before the value leaves, so two tabs, devices or replicas cannot both show it. Entries for
     // sealed values no longer on any key in this workspace are retired at the same time (reveals.js prune).

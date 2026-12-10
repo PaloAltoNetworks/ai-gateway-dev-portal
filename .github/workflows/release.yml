@@ -2,9 +2,13 @@ name: Release
 
 # A push to main that raises the version in package.json publishes that version:
 # - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
-# - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version.
+# - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version (v1.2.3),
+#   the tag the admin console's generated deploy files use.
+# Each binary, SHA256SUMS and the image get a signed build provenance attestation, which
+# `gh attestation verify` checks (see docs/install.html).
 # The release notes are that version's section of CHANGELOG.md. CI makes every pull request that changes
 # the app raise the version and add the section, so a version already released means nothing to publish.
+# Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
 on:
   push:
     branches: [main]
@@ -31,9 +35,9 @@ on:
   # jobs run only for main, since they become releases/latest and :latest for every new install.
   workflow_dispatch:
 
+# Read-only by default. Each job that writes asks for only what it needs.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 # Releases go out one at a time, in order.
 concurrency:
@@ -51,8 +55,10 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Test
@@ -90,8 +96,10 @@ jobs:
       VERSION: ${{ needs.test.outputs.version }}
       OUT: dist/ai-user-portal-${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       # main.js imports package.json, so the version compiled into the binary is the release version.
@@ -109,7 +117,7 @@ jobs:
           out=$("$OUT" --version)
           echo "$out"
           case "$out" in *"${VERSION#v}"*) ;; *) echo "::error::--version printed '$out', expected ${VERSION#v}"; exit 1 ;; esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-${{ matrix.target }}
           path: ${{ env.OUT }}
@@ -119,11 +127,17 @@ jobs:
     needs: [test, binaries]
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
     env:
       VERSION: ${{ needs.test.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bin-*
           merge-multiple: true
@@ -133,6 +147,16 @@ jobs:
         run: |
           sha256sum ai-user-portal-* > SHA256SUMS
           cat SHA256SUMS
+      # One attestation that names every file of the release.
+      - name: Attest the binaries and SHA256SUMS
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+            dist/SHA256SUMS
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -148,24 +172,33 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image and its attestation
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
     env:
       VERSION: ${{ needs.test.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       # The image compiles main.js too, so it reports the same version as the binaries.
       - name: Write the version into package.json
         run: bun -e 'const p = await Bun.file("package.json").json(); p.version = process.env.VERSION.slice(1); await Bun.write("package.json", JSON.stringify(p, null, 2) + "\n")'
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      # The version tag is the one the admin console's deploy files pull (config.js IMAGE), so keep it.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -177,6 +210,15 @@ jobs:
             org.opencontainers.image.source=https://github.com/PaloAltoNetworks/ai-user-portal
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
+      # Stored next to the image in GHCR, under its digest (both tags point to it). No storage record:
+      # that needs the extra artifact-metadata permission and verifying does not use it.
+      - name: Attest the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
       # The generated deploy files pull the image without credentials. A new GHCR package is private, so
       # fail here, with the fix, until an org admin makes it public (one time, see README > Releases).
       - name: Check that the image can be pulled anonymously

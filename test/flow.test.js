@@ -11,6 +11,7 @@ import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
 import { createApp } from '../server.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const TOKEN = 'flow-test-token-0123456789abcdef0123456789ab';
 const PUBLIC_URL = 'https://portal.example.com';   // where the portal will be deployed; the local preview differs
@@ -154,7 +155,7 @@ test('deploy files for every target carry the saved setup', async () => {
   const d = (await get('/api/deploy?target=docker')).body;
   assert.equal(d.publicUrl, PUBLIC_URL);
   assert.equal(d.redirectUri, `${PUBLIC_URL}/auth/callback`);
-  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-user-portal:latest');
+  assert.equal(d.image, `ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`);
   const env = Object.fromEntries(d.env.map(e => [e.name, e.value]));
   assert.equal(env.PUBLIC_URL, PUBLIC_URL);
   assert.equal(env.PORTAL_NAME, 'Example AI Portal');
@@ -163,7 +164,7 @@ test('deploy files for every target carry the saved setup', async () => {
   assert.deepEqual(d.env.filter(e => e.secret).map(e => e.name), ['SCM_CLIENT_SECRET', 'SESSION_SECRET', 'OIDC_CLIENT_SECRET']);
   assert.equal(d.files[0].name, 'portal.env');
   assert.ok(d.files[0].content.includes(`SESSION_SECRET=${secret}\n`));
-  assert.match(d.commands[0].command, /--env-file portal\.env -v ai-user-portal:\/var\/lib\/ai-user-portal -e STATE_DIR=\/var\/lib\/ai-user-portal ghcr\.io\/paloaltonetworks\/ai-user-portal:latest$/);
+  assert.ok(d.commands[0].command.endsWith(`--env-file portal.env -v ai-user-portal:/var/lib/ai-user-portal -e STATE_DIR=/var/lib/ai-user-portal ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`), d.commands[0].command);
 
   const k = (await get('/api/deploy?target=kubernetes&replicas=3')).body;
   assert.equal(k.files[0].name, 'portal.yaml');
@@ -175,7 +176,7 @@ test('deploy files for every target carry the saved setup', async () => {
   const l = (await get('/api/deploy?target=linux')).body;
   assert.deepEqual(l.files.map(f => [f.name, f.secret]), [['portal.env', true], ['ai-user-portal.service', false]]);
   assert.ok(l.files[0].content.includes(`SESSION_SECRET='${secret}'\n`));
-  assert.ok(l.commands.some(c => c.command.includes('releases/latest/download/ai-user-portal-linux-arm64')));
+  assert.ok(l.commands.some(c => c.command.includes(`releases/download/v${pkg.version}/ai-user-portal-linux-arm64`)));
   assert.ok(l.commands.some(c => c.command.includes('systemctl enable --now ai-user-portal')));
 
   const s = (await get('/api/deploy?target=scale&min=3&max=9&cpu=60')).body;

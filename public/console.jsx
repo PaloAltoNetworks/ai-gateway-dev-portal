@@ -53,7 +53,7 @@ const NoAccess = () => (
 );
 
 /* ── Building blocks ────────────────────────────────────────────────────── */
-const DOCS_FALLBACK = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal/';
+const DOCS_FALLBACK = 'https://paloaltonetworks.github.io/ai-user-portal/';
 const docUrl = (base, path) => (base || DOCS_FALLBACK).replace(/\/?$/, '/') + path;
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 

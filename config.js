@@ -6,15 +6,20 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import pkg from './package.json' with { type: 'json' };
 
-export const IMAGE = 'ghcr.io/paloaltonetworks/ai-user-portal:latest';
-export const RELEASES = 'https://github.com/PaloAltoNetworks/ai-gateway-dev-portal/releases/latest/download';
+// The image and binaries of the console's own version (release.yml tags each release v1.2.3 as well as
+// latest), so a deploy file keeps running the version it was made with.
+export const IMAGE = `ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`;
+export const RELEASES = `https://github.com/PaloAltoNetworks/ai-user-portal/releases/download/v${pkg.version}`;
 const NS = 'ai-user-portal';
 export const DEFAULT_NAME = 'AI User Portal';
 // The scope a token needs for AI Gateway's AI routes (chat completions, embeddings and the like).
 export const JWT_SCOPE = 'completions.write';
 
 export class ConfigError extends Error {}
+// The user portal's sign-in lengths when SESSION_HOURS and SESSION_IDLE_MINUTES are not set.
+export const SESSION_DEFAULTS = Object.freeze({ hours: 8, idleMinutes: 60, maxHours: 168, maxIdleMinutes: 1440 });
 const fail = msg => { throw new ConfigError(msg); };
 
 export const defaultConfigPath = (env = process.env) => env.AIUP_CONFIG || path.join(os.homedir(), '.ai-user-portal', 'config.json');
@@ -38,6 +43,9 @@ export const emptyConfig = () => ({
   gateway: { url: '', portalName: DEFAULT_NAME },
   // deliveryKey: the private half the user portal opens sealed key values with (seal.js). Made with the key admin.
   portal: { publicUrl: '', sessionSecret: '', deliveryKey: '' },
+  // How long a sign-in to the user portal lasts (hours, at most a week), and after how many idle minutes it ends
+  // (0: never). The user portal's own defaults; other values go to the deploy files.
+  sessions: { hours: SESSION_DEFAULTS.hours, idleMinutes: SESSION_DEFAULTS.idleMinutes },
   sso: { issuer: '', clientId: '', clientSecret: '', emailClaim: 'email' },
   directory: {},
   // An optional second service account, a Superuser, that only the admin console holds: it makes, rotates and
@@ -185,6 +193,9 @@ export function configToEnv(cfg) {
   add('PORTAL_NAME', cfg.gateway.portalName || DEFAULT_NAME);
   add('PUBLIC_URL', cfg.portal.publicUrl);
   add('SESSION_SECRET', cfg.portal.sessionSecret, true);
+  const ses = cfg.sessions || {};
+  if (ses.hours != null && ses.hours !== SESSION_DEFAULTS.hours) add('SESSION_HOURS', ses.hours);
+  if (ses.idleMinutes != null && ses.idleMinutes !== SESSION_DEFAULTS.idleMinutes) add('SESSION_IDLE_MINUTES', ses.idleMinutes);
   add('OIDC_ISSUER', cfg.sso.issuer);
   add('OIDC_CLIENT_ID', cfg.sso.clientId);
   add('OIDC_CLIENT_SECRET', cfg.sso.clientSecret, true);
