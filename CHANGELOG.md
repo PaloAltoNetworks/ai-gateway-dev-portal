@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.1 · 10 December 2026
+
+Show key shows each key once, even when it is rotated while someone opens a key.
+
+- **Once, even across a rotation.** If a key was rotated while someone in the same workspace was opening a key, the portal could forget that the key's new value had been shown, and show it again. It now forgets a value only after the value has been off its key for a few minutes. A model check of every order of these steps found the problem and checks the fix (`spec/`).
+- A request that takes more than a minute shows a key only if the key still holds that value. If the key was rotated meanwhile, it says so, and reloading shows the new one.
+
 ## 1.18.0 · 10 December 2026
 
 Security fixes for the admin console, `up` and `down`, and the user portal.

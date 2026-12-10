@@ -316,11 +316,12 @@ test('rotate seals a new value, which can be shown once more; a second rotate wa
   assert.match(s, /^sk-mock-/);
   assert.notEqual(s, firstSecret);
   assert.equal((await ana.reveal(anaKey)).status, 410);
-  // The old sealed value is no longer on any key, so the log keeps only the new one.
+  // The old sealed value is no longer on any key, but it was recorded moments ago: the log keeps it until a later
+  // claim can retire it, then drop it (reveals.js prune), and adds the new one.
   const after = Object.keys(log());
-  assert.equal(after.length, 1);
-  assert.notEqual(after[0], before[0]);
-  assert.ok(after[0].startsWith(`ws-data/${anaKey}/`));
+  assert.equal(after.length, 2);
+  assert.ok(after.includes(before[0]));
+  assert.ok(after.every(e => e.startsWith(`ws-data/${anaKey}/`)));
   r = await post('/api/keys/rotate', { workspaceId: 'ws-data', keyId: anaKey });
   assert.equal(r.status, 400);
   assert.match(r.body.error, /less than 30 minutes ago/);

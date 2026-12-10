@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import pkg from './package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
 import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
-import { createRevealLog } from './reveals.js';
+import { createRevealLog, LATE_MS } from './reveals.js';
 import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from './decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
@@ -118,7 +118,8 @@ const signInFail = (outcome, reason) => {
   throw new SignInFailed(outcome, reason);
 };
 
-// opts.kube: a stand-in for the Kubernetes API, for tests of REVEAL_STORE=kubernetes.
+// opts.kube: a stand-in for the Kubernetes API, for tests of REVEAL_STORE=kubernetes. opts.lateMs: when Show key
+// counts as late (reveals.js LATE_MS), for tests.
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export function createApp(env = process.env, opts = {}) {
@@ -651,6 +652,7 @@ export function createApp(env = process.env, opts = {}) {
   async function revealKey(res, user, ws, keyId) {
     const log = (outcome, extra) => audit('key.reveal', { outcome, actor: user.email, ws: ws.id, key_id: keyId, ...extra });
     if (tooManyReveals(user.email)) { log('rate_limited'); return json(res, 429, { error: 'Too many tries. Wait a minute, then try again.', code: 'RATE_LIMITED' }); }
+    const since = Date.now();
     const own = await gw.ownSealedKey(ws, keyId);
     if (!own) { log('not_found'); return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' }); }
     if (!deliveryKey) {
@@ -664,11 +666,12 @@ export function createApp(env = process.env, opts = {}) {
     const secret = openSealed(own.description, deliveryKey, { workspaceId: ws.id, userId: ws.gatewayUserId });
     if (!secret) { log('not_sealed'); return json(res, 409, { error: 'This key cannot be shown here. Ask your admin to rotate it.', code: 'NOT_SEALED' }); }
     // Recorded before the value leaves, so two tabs, devices or replicas cannot both show it. Entries for
-    // sealed values no longer on any key in this workspace go at the same time.
-    const id = `${ws.id}/${keyId}/${sealId(own.description)}`;
-    const keep = e => !e.startsWith(`${ws.id}/`) || own.sealed.has(e.slice(ws.id.length + 1));
+    // sealed values no longer on any key in this workspace are retired at the same time (reveals.js prune).
+    const seal = sealId(own.description);
+    const id = `${ws.id}/${keyId}/${seal}`;
+    const gone = e => e.startsWith(`${ws.id}/`) && !own.sealed.has(e.slice(ws.id.length + 1));
     let first;
-    try { first = await reveals.claim(id, keep); } catch (err) {
+    try { first = await reveals.claim(id, { gone, since }); } catch (err) {
       revealsOk = false;
       log('unrecorded', { reason: err.message });
       console.error(`Show key: could not record that a key was shown, so it was not shown: ${err.message}`);
@@ -676,6 +679,20 @@ export function createApp(env = process.env, opts = {}) {
     }
     revealsOk = true;
     if (!first) { log('already_shown'); return json(res, 410, { error: 'This key was already shown. If you did not keep it, ask your admin to rotate it.', code: 'ALREADY_SHOWN' }); }
+    // A slow request may have read a value that was rotated away since, and whose entry has been dropped: it is
+    // shown only if the key still carries it. A sealed value never comes back, so if it is still there it was
+    // never retired, and this claim is its first.
+    if (Date.now() - since > (opts.lateMs ?? LATE_MS)) {
+      let now;
+      try { now = await gw.ownSealedKey(ws, keyId); } catch (err) {
+        log('late_unchecked', { reason: err.message });
+        return json(res, 503, { error: 'Could not show the key right now. Ask your admin to rotate it.', code: 'REVEALS_UNAVAILABLE' });
+      }
+      if (sealId(now?.description) !== seal) {
+        log('rotated');
+        return json(res, 409, { error: 'This key changed while it was being opened. Reload the page to see it now.', code: 'ROTATED' });
+      }
+    }
     log('ok');
     noStore(res, secret);
   }
