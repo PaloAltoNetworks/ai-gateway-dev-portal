@@ -28,6 +28,15 @@ test('every module the app imports is in the image, the release trigger and the 
   }
 });
 
+test('every file the app imports from public/ gets past .dockerignore', () => {
+  const ignore = read('.dockerignore').split('\n').filter(l => l.startsWith('!public/')).map(l => l.slice(1));
+  const glob = p => new RegExp('^' + p.replace(/[.]/g, '\\.').replace(/\*/g, '[^/]*') + '$');
+  const imported = new Set();
+  for (const f of modules()) for (const [, dep] of read(f).matchAll(/from\s*'\.\/(public\/[^']+)'/g)) imported.add(dep);
+  assert.ok(imported.has('public/vendor/react.production.min.js'), [...imported].join(' '));
+  for (const f of imported) assert.ok(ignore.some(p => glob(p).test(f)), `.dockerignore leaves out ${f}`);
+});
+
 test('deploy files pull the image of the console version, and release.yml publishes that tag', async () => {
   const { IMAGE, RELEASES } = await import('../config.js');
   const { version } = JSON.parse(read('package.json'));

@@ -19,6 +19,7 @@
 !public/*.html
 !public/*.jsx
 !public/*.css
+!public/vendor/*.min.js
 
 # Never send local secrets or OS clutter, even if they land inside public/.
 **/.env*
