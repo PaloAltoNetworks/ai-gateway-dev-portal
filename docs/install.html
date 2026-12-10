@@ -143,6 +143,14 @@
   <tr><td><code>AIUP_HOME</code></td><td>Install somewhere other than <code>~/.ai-user-portal</code>.</td></tr>
 </table></div>
 
+<h3 id="verify">Check the download</h3>
+<p>The installer checks the binary against the release's <code>SHA256SUMS</code>. GitHub also signs each release's binaries, <code>SHA256SUMS</code> and image with a build attestation, which proves the release workflow of this repository built them. To check it, use the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a>:</p>
+<div class="code"><pre>gh attestation verify ~/.ai-user-portal/bin/ai-user-portal \
+  --repo PaloAltoNetworks/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>For the image, name the tag you run:</p>
+<div class="code"><pre>gh attestation verify oci://ghcr.io/paloaltonetworks/ai-user-portal:latest \
+  --repo PaloAltoNetworks/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+
 <h3 id="headless">Without a browser</h3>
 <p><code>up</code> takes the console's steps from the terminal, with the same checks. Save the service account in a file, as Strata Cloud Manager shows it:</p>
 <div class="code"><pre>Client ID: portal-setup@1234567890.iam.panserviceaccount.com

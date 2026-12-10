@@ -11,6 +11,7 @@ import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { createAdminConsole } from '../admin.js';
 import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
 import { createApp } from '../server.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const sharedJsx = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8');
 const consoleJsx = fs.readFileSync(new URL('../public/console.jsx', import.meta.url), 'utf8');
@@ -453,7 +454,7 @@ test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace,
 
 test('deploy: each target returns the env, real values in the files, and the commands', async () => {
   const d = (await api('GET', '/api/deploy?target=docker')).body;
-  assert.equal(d.image, 'ghcr.io/paloaltonetworks/ai-user-portal:latest');
+  assert.equal(d.image, `ghcr.io/paloaltonetworks/ai-user-portal:v${pkg.version}`);
   assert.equal(d.publicUrl, `http://localhost:${portalPort}`);
   assert.equal(d.redirectUri, `http://localhost:${portalPort}/auth/callback`);
   assert.ok(d.env.find(e => e.name === 'SCM_CLIENT_SECRET').secret);
