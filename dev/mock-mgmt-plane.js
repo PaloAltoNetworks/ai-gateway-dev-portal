@@ -478,7 +478,8 @@ export function startMockMgmtPlane({ port = 0, clientId = 'mock-client', clientS
       return [201, { id: `${b.name}:${tsgId}`, name: b.name, description: b.description, resources: [] }];
     }],
     // IAM: every access policy in the tenant, as View Only reads them.
-    ['iam', 'GET', /^\/access_policies$/, () => ({ count: s.policies.length, items: s.policies })],
+    // s.policiesAnswer stands in for an IAM that refuses, fails or answers in another shape (a status or [status, body]).
+    ['iam', 'GET', /^\/access_policies$/, () => s.policiesAnswer ?? ({ count: s.policies.length, items: s.policies })],
     ['iam', 'POST', /^\/service_accounts$/, (q, p, b = {}) => {
       if (s.accountsDenied) return 403;
       if (!b.name) return [400, { _errors: [{ message: 'name is required' }] }];

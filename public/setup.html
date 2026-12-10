@@ -740,7 +740,7 @@ const TokensFound = ({ jwt, reload }) => {
 // Developers synced from the directory are found by email on their own; this step shows them, says which
 // workspaces have none, and keeps a hand-made map for anyone else.
 let rowSeq = 0;
-const FOUND = { directory: ['success', 'Directory'], added: ['neutral', 'Added here'], unknown: ['warning', 'Needs an email'] };
+const FOUND = { directory: ['success', 'Directory'], added: ['neutral', 'Added here'], unknown: ['warning', 'Needs an email'], conflict: ['danger', 'Conflicts'] };
 const listNames = names => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 const PeopleStep = ({ setup, reload, go, doc }) => {
@@ -752,7 +752,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   useEffect(() => {
     if (!people.data || rows) return;
     setRows(people.data.people.map(p => ({ rid: ++rowSeq, userId: p.userId, email: p.email || '', name: p.name, keys: p.keys,
-      workspaces: p.workspaces || [], source: p.source, known: true })));
+      workspaces: p.workspaces || [], source: p.source, directoryEmail: p.directoryEmail, known: true })));
   }, [people.data]);
 
   const edit = (rid, k, val) => { setRows(rs => rs.map(r => (r.rid === rid ? { ...r, [k]: val } : r))); setError(null); };
@@ -763,6 +763,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
     const directory = {};
     for (const r of rows) {
       if (r.source === 'directory') continue;   // found by email already
+      if (r.source === 'conflict') return setError(`Remove ${r.email}: the directory names ${r.userId} as ${r.directoryEmail}.`);
       const email = r.email.trim().toLowerCase(), id = r.userId.trim();
       if (!email) continue;   // a key holder without an email stays unmapped
       if (!id) return setError(`Enter the user ID for ${email}.`);
@@ -783,6 +784,8 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
   const columns = [
     { key: 'email', title: 'Email', className: 'email', render: r => (r.source === 'directory'
         ? <><div className="person">{r.email}</div>{r.name && <div className="person-sub">{r.name}</div>}</>
+        : r.source === 'conflict'
+        ? <><div className="person">{r.email}</div><div className="person-sub">The directory names this ID {r.directoryEmail}. The user portal ignores this row.</div></>
         : <Input type="email" value={r.email} onChange={val => edit(r.rid, 'email', val)} placeholder="name@example.com"
             aria-label={`Email for ${r.userId || 'the new person'}`} invalid={r.email && !EMAIL_RE.test(r.email.trim()) ? 'warning' : undefined} />) },
     { key: 'userId', title: 'User ID', render: r => (r.known
@@ -792,7 +795,7 @@ const PeopleStep = ({ setup, reload, go, doc }) => {
         ? <span>{fmtNum(r.keys)}{r.workspaces.length > 0 && <span className="keys-ws">{r.workspaces.join(', ')}</span>}</span>
         : <span className="muted">0</span>) },
     { key: 'found', title: 'Found by', render: r => (FOUND[r.source] ? <Tag tone={FOUND[r.source][0]}>{FOUND[r.source][1]}</Tag> : null) },
-    { key: 'actions', title: 'Actions', render: r => (r.known ? null
+    { key: 'actions', title: 'Actions', render: r => (r.known && r.source !== 'conflict' ? null
         : <IconButton label="Remove row" icon="trash" size="sm" tip="top-end" onClick={() => remove(r.rid)} />) },
   ];
 

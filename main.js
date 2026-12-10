@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pkg from './package.json' with { type: 'json' };
 import { createApp } from './server.js';
-import { createAdminConsole, DOCS_BASE } from './admin.js';
+import { createAdminConsole, DOCS_BASE, writeLaunchPage } from './admin.js';
 import { up, down, parseHeadlessArgs, Usage } from './headless.js';
 import { defaultConfigPath, moveOldConfig } from './config.js';
 
@@ -81,8 +81,8 @@ const listen = (server, port, host) => new Promise(resolve => {
 
 function openBrowser(url) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : null;
-  if (!cmd) return;
-  try { Bun.spawn([cmd, url], { stdio: ['ignore', 'ignore', 'ignore'] }).exited.catch(() => {}); } catch {}
+  if (!cmd) return false;
+  try { Bun.spawn([cmd, url], { stdio: ['ignore', 'ignore', 'ignore'] }).exited.catch(() => {}); return true; } catch { return false; }
 }
 
 function onStop(stop) {
@@ -121,7 +121,7 @@ async function admin(args) {
   }
   if (!port) die('Ports 4100 to 4199 are all in use. Choose a free port with --port.');
   const link = code => `http://127.0.0.1:${port}/?k=${code}`;
-  // The link works once, so a copy left in a process list or browser history is useless after use.
+  // The link works once, so a copy left in browser history is useless after use. It never goes on a command line.
   // With a terminal to read from, Enter prints a fresh one (for another browser, or after a cleared session).
   const interactive = !!process.stdin.isTTY;
   console.log(`AI User Portal ${pkg.version}\n\n  ${link(token)}\n\n${interactive ? 'Press Enter for a new link, Ctrl+C to stop.' : 'Press Ctrl+C to stop.'}`);
@@ -135,8 +135,11 @@ async function admin(args) {
       console.log('Enter cannot print a new link in this terminal. Restart the console for a new link.');
     });
   }
-  if (o.open) openBrowser(link(token));
-  onStop(() => { console.log(''); server.stopLocal(); server.close(); });
+  // The opener's command line is visible to other users on this computer, so it gets a page only this user can
+  // read, which sends the browser on to the link, never the link itself.
+  const launch = o.open ? writeLaunchPage(path.dirname(path.resolve(configPath)), link(token)) : null;
+  if (launch && !openBrowser(launch.file)) launch.remove();
+  onStop(() => { console.log(''); launch?.remove(); server.stopLocal(); server.close(); });
 }
 
 async function headless(cmd, args) {
@@ -156,9 +159,11 @@ async function serve() {
   let server;
   try { server = createApp(process.env); } catch (err) { die(`The user portal cannot start: ${err.message}`); }
   const port = Number(process.env.PORT) || 3000;
-  const err = await listen(server, port);
+  // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it listens on this machine only.
+  const host = process.env.DEV_LOGIN_EMAIL ? '127.0.0.1' : undefined;
+  const err = await listen(server, port, host);
   if (err) die(`The user portal cannot listen on port ${port}: ${err.message}`);
-  console.log(`AI User Portal ${pkg.version} listening on :${port}`);
+  console.log(`AI User Portal ${pkg.version} listening on ${host || ''}:${port}`);
   server.warm();
   drain(server);
 }

@@ -97,7 +97,7 @@ const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonc
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
 
 /** How a sign-in ends. Every outcome but ok redirects to /?auth=<outcome>; the page shows SIGN_IN_NOTICES[outcome]. */
-export const SIGN_IN_OUTCOMES = Object.freeze(['ok', 'denied', 'provider_error', 'tx_expired', 'provider_unavailable', 'failed', 'unverified_email', 'no_email']);
+export const SIGN_IN_OUTCOMES = Object.freeze(['ok', 'denied', 'provider_error', 'tx_expired', 'provider_unavailable', 'failed', 'unverified_email', 'no_email', 'bad_email']);
 /** The sentences the sign-in screen shows for each ?auth= value (public/index.html keeps the same list). */
 export const SIGN_IN_NOTICES = Object.freeze({
   signed_out: 'You signed out of {name}. Your company account may still be signed in on this browser.',
@@ -109,6 +109,7 @@ export const SIGN_IN_NOTICES = Object.freeze({
   failed: 'Sign-in could not finish. Try again. If it happens again, tell your admin.',
   unverified_email: 'Your sign-in provider says your email address is not verified. Ask your admin.',
   no_email: 'Your account has no email address, which the portal needs. Ask your admin.',
+  bad_email: 'The email address on your account has characters the portal does not take. Ask your admin.',
 });
 export const PORTAL_PHASES = Object.freeze(['warming', 'ready', 'misconfigured']);
 class SignInFailed extends Error { constructor(outcome, reason) { super(reason); this.outcome = outcome; } }
@@ -118,6 +119,8 @@ const signInFail = (outcome, reason) => {
 };
 
 // opts.kube: a stand-in for the Kubernetes API, for tests of REVEAL_STORE=kubernetes.
+const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
 export function createApp(env = process.env, opts = {}) {
   const port = Number(env.PORT) || 3000;
   const trim = u => (u || '').replace(/\/$/, '');
@@ -126,7 +129,8 @@ export function createApp(env = process.env, opts = {}) {
   const cfg = {
     publicUrl: trim(env.PUBLIC_URL || `http://localhost:${port}`),
     sessionSecret: env.SESSION_SECRET || '',
-    sessionHours: Number(env.SESSION_HOURS) || 8,
+    // A sid cannot be revoked before it ends, so it lasts a week at most.
+    sessionHours: Math.min(Number(env.SESSION_HOURS) || 8, 168),
     oidc: {
       issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, clientSecret: env.OIDC_CLIENT_SECRET,
       emailClaim: env.OIDC_EMAIL_CLAIM || 'email', scopes: env.OIDC_SCOPES || 'openid email profile',
@@ -375,8 +379,12 @@ export function createApp(env = process.env, opts = {}) {
     // (=== false: Entra and other workforce IdPs leave email_verified out.)
     // Only the claim the admin chose (email by default) names a person: a username someone may pick for
     // themselves must not stand in for it.
-    if (c.email_verified === false) signInFail('unverified_email', 'email_verified is false');
-    const email = String(c[cfg.oidc.emailClaim] || '').toLowerCase();
+    if (c.email_verified === false || c.email_verified === 'false') signInFail('unverified_email', 'email_verified is false');
+    // ASCII only: toLowerCase folds some other letters into ASCII ones (U+212A KELVIN SIGN to k), so a distinct
+    // address could become someone else's.
+    const raw = String(c[cfg.oidc.emailClaim] || '');
+    if (/[^\x21-\x7e]/.test(raw)) signInFail('bad_email', `the ${cfg.oidc.emailClaim} claim has characters other than ASCII`);
+    const email = raw.toLowerCase();
     if (!email.includes('@')) signInFail('no_email', `no email in the ${cfg.oidc.emailClaim} claim`);
     startSession(res, { email, name: c.name || null });
     redirect(res, '/');
@@ -435,6 +443,8 @@ export function createApp(env = process.env, opts = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
+    // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it answers only this machine, whatever address it listens on.
+    if (cfg.devEmail && !LOOPBACK_PEERS.has(req.socket?.remoteAddress)) return json(res, 403, { error: 'Dev sign-in answers only this machine', code: 'NOT_LOCAL' });
     const url = new URL(req.url, cfg.publicUrl);
     const p = url.pathname;
 

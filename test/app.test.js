@@ -298,6 +298,13 @@ test('USER_DIRECTORY maps an email to an SCM user ID, in the workspaces where th
   assert.deepEqual((await tom.call('GET', '/api/w/ws-quant/keys')).body.map(k => k.name), ['tom-console-key']);
 });
 
+// A hand-made entry never claims someone the directory names under another email.
+test('USER_DIRECTORY cannot claim a user ID the directory names under another email', async () => {
+  const other = await signIn('other.person@example.com', { USER_DIRECTORY: JSON.stringify({ 'other.person@example.com': 'u-marco' }) });
+  assert.deepEqual((await other.call('GET', '/api/me')).body.workspaces, []);
+  assert.equal((await other.call('GET', '/api/w/ws-quant/keys')).status, 404);
+});
+
 test('startup refuses USER_DIRECTORY that is not JSON', () => {
   assert.throws(() => createApp({ ...mock.env, GATEWAY_URL: 'https://g', SESSION_SECRET: SECRET, DEV_LOGIN_EMAIL: 'a@b.c', USER_DIRECTORY: 'nope' }), /USER_DIRECTORY must be JSON/);
 });
@@ -405,6 +412,23 @@ test('startup refuses DEV_LOGIN_EMAIL when NODE_ENV=production', () => {
   // Dev sign-in on a real address would let anyone sign in as anyone.
   assert.throws(() => createApp(validEnv({ NODE_ENV: 'development', DEV_LOGIN_EMAIL: 'a@example.com' })), /DEV_LOGIN_EMAIL works only when PUBLIC_URL is a localhost address/);
   assert.doesNotThrow(() => createApp(validEnv({ NODE_ENV: 'production' })));
+});
+
+// Dev sign-in answers only this machine, whatever address the portal listens on.
+test('dev sign-in refuses a client that is not on this machine', async () => {
+  const server = createApp(validEnv({ NODE_ENV: 'development', DEV_LOGIN_EMAIL: 'a@example.com', PUBLIC_URL: 'http://localhost:3000' }));
+  const handler = server.listeners('request')[0];
+  const ask = remoteAddress => new Promise(resolve => {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, appendHeader(k, v) { this.headers[k.toLowerCase()] = [this.headers[k.toLowerCase()], v].filter(Boolean).join(", "); }, getHeader(k) { return this.headers[k.toLowerCase()]; },
+      writeHead(status, h = {}) { this.status = status; Object.assign(this.headers, h); return this; }, end() { resolve(this); } };
+    handler({ method: 'GET', url: '/auth/login', headers: { host: 'localhost:3000' }, socket: { remoteAddress } }, res);
+  });
+  const far = await ask('203.0.113.5');
+  assert.equal(far.status, 403);
+  assert.ok(!String(far.headers['set-cookie'] || '').includes('sid='));
+  const near = await ask('127.0.0.1');
+  assert.equal(near.status, 302);
+  assert.match(String(near.headers['set-cookie']), /sid=/);
 });
 
 test('startup needs all three OIDC settings unless DEV_LOGIN_EMAIL is set', () => {

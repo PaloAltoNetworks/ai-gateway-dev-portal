@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createAdminConsole } from './admin.js';
 import { directoryToConnect } from './plan.js';
 import { DEMO_DIRECTORY } from './scan.js';
-import { loadConfig } from './config.js';
+import { loadConfig, checkPrivateDir, writeAtomic } from './config.js';
 import { DEMO_REALM } from './demo-idp.js';
 
 // 0 set up; 1 failed; 2 bad arguments; 3 waiting on the admin: the output says what to do, then run it again.
@@ -228,12 +228,12 @@ export async function up(o, { print = console.log, tty = !!process.stdout.isTTY,
     const target = o.target || 'docker';
     const d = await c.call('GET', `/api/deploy?target=${target}`);
     const dir = path.resolve(home(o.out || path.dirname(configPath)));
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // Secrets go only to a folder no other user can write to, as the setup file does.
+    if (d.files.some(f => f.secret)) checkPrivateDir(dir, { what: 'output folder', flag: '--out' });
     for (const f of d.files) {
-      const dest = path.join(dir, f.name), tmp = `${dest}.${process.pid}.tmp`, mode = f.secret ? 0o600 : 0o644;
-      fs.writeFileSync(tmp, f.content, { mode });
-      fs.chmodSync(tmp, mode);
-      fs.renameSync(tmp, dest);
+      const dest = path.join(dir, f.name);
+      writeAtomic(dest, f.content, f.secret ? 0o600 : 0o644);
       out.ok('Files', `${tilde(dest)}${f.secret ? ', readable only by you' : ''}`);
     }
     print('');
@@ -260,6 +260,7 @@ function takeBack(cfg) {
   const demoJwt = demo && cfg.jwt?.enabled && String(cfg.jwt.issuer).endsWith(`/realms/${DEMO_REALM}`);
   if (cfg.jwt?.enabled && !demoJwt) gone.push(`The signing keys the console gave AI Gateway for ${cfg.jwt.issuer}`);
   if (cfg.scm?.made) gone.push(`The user portal's service account, ${cfg.scm.made.name}`);
+  for (const r of cfg.retired || []) gone.push(`${r.name}, a service account the console made for the user portal before`);
   if (cfg.onboard?.connected && cfg.onboard.connected !== DEMO_DIRECTORY) kept.push(`Directory sync to ${cfg.onboard.connected}, and its mappings: your people keep their workspaces`);
   if (cfg.onboard?.created?.workspaces?.length) kept.push('The workspaces setup made: Strata Cloud Manager cannot delete a workspace');
   return { demo, demoJwt, gone, kept };
@@ -291,9 +292,9 @@ export async function down(o, { print = console.log, tty = !!process.stdout.isTT
       if (!cfg.setupDone) out.warn('JWT', 'Still on. Turn it off under Settings in the admin console.');
       else { await c.call('POST', '/api/keys/jwt', { enabled: false }); out.ok('JWT', 'Off. AI Gateway no longer takes the console\'s signing keys.'); }
     }
-    if (cfg.scm.made) {
+    if (cfg.scm.made || cfg.retired?.length) {
       const r = await c.call('POST', '/api/setup/account/remove', {});
-      out.ok('Account', `Deleted ${r.name}. A user portal still running with it can no longer read AI Gateway: stop it too.`);
+      out.ok('Account', `Deleted ${r.name}. A user portal still running with ${r.names?.length > 1 ? 'one of them' : 'it'} can no longer read AI Gateway: stop it too.`);
     }
     const left = loadConfig(configPath);
     if (left.keyAdmin?.clientSecret) out.note('', `The setup at ${tilde(configPath)} still holds the Superuser's secret. Delete it when you are done: rm ${tilde(configPath)}`);

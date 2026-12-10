@@ -301,3 +301,37 @@ test('a fresh start after remove uses the downloaded image and new secrets', asy
   assert.equal(realm().clients[0].secret, cfg().demo.clientSecret);
   await post('/api/demo/remove');
 });
+
+// The demo provider is addressed as 127.0.0.1, where Docker publishes it, never localhost, which
+// can reach another program on ::1 first. A saved localhost issuer moves over, and an old container is refused.
+test('a demo provider saved on localhost moves to 127.0.0.1, and its old container must start again', async () => {
+  const { runArgs } = await import('../demo-idp.js');
+  assert.ok(runArgs(8185).includes('KC_HOSTNAME=http://127.0.0.1:8185'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-demo-move-'));
+  const p = path.join(d, 'config.json');
+  const old = `http://localhost:8185/realms/${DEMO_REALM}`;
+  const c = emptyConfig();
+  c.setupDone = true;
+  c.demo = { ...c.demo, port: 8185, adminPassword: 'x'.repeat(24), at: new Date().toISOString() };
+  c.sso = { ...c.sso, issuer: old };
+  c.jwt = { ...c.jwt, enabled: true, issuer: old, jwksUri: `${old}/protocol/openid-connect/certs` };
+  saveConfig(p, c);
+  const docker = async args => (args[0] === 'inspect' && args[2].includes('Config.Env') ? { code: 0, out: 'KC_HOSTNAME=http://localhost:8185\n', err: '' }
+    : args[0] === 'inspect' ? { code: 0, out: 'running', err: '' } : { code: 0, out: '', err: '' });
+  const s = createAdminConsole({ configPath: p, token: TOKEN, docsBase: 'https://docs.example.com/', demo: { docker } });
+  const moved = loadConfig(p);
+  assert.equal(moved.sso.issuer, `http://127.0.0.1:8185/realms/${DEMO_REALM}`);
+  assert.equal(moved.jwt.issuer, moved.sso.issuer);
+  assert.equal(moved.jwt.jwksUri, `${moved.sso.issuer}/protocol/openid-connect/certs`);
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  const sess = await (await fetch(`${b}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json', origin: b }, body: JSON.stringify({ code: TOKEN }) })).json();
+  const r = await fetch(`${b}/api/demo/jwt`, { method: 'POST', headers: { authorization: `Bearer ${sess.session}`, 'content-type': 'application/json', origin: b }, body: JSON.stringify({ enabled: true }) });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /still runs at its old address\. Stop it and start it again/);
+  const st = (await (await fetch(`${b}/api/demo`, { headers: { authorization: `Bearer ${sess.session}` } })).json());
+  assert.equal(st.issuer, `http://127.0.0.1:8185/realms/${DEMO_REALM}`);
+  s.closeAllConnections?.();
+  await new Promise(r2 => s.close(r2));
+  fs.rmSync(d, { recursive: true, force: true });
+});

@@ -319,6 +319,23 @@ test('sign-in: credentials the provider will not confirm are a note, not a failu
   assert.equal(r.body.credentials, 'unconfirmed');
 });
 
+// Setup sends the client secret only where the user portal would, on the issuer's address.
+test('sign-in: a token endpoint off the issuer\'s address is refused, and nothing is sent to it', async () => {
+  let iss, hits = 0;
+  const elsewhere = http.createServer((req, res) => { hits++; res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); });
+  const te = `http://127.0.0.1:${await listen(elsewhere)}/token`;
+  const odd = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ issuer: iss, authorization_endpoint: `${iss}/a`, token_endpoint: te }));
+  });
+  iss = `http://localhost:${await listen(odd)}`;
+  const c = await startConsole({});
+  const r = await api('POST', '/api/setup/sso', SSO({ issuer: iss, clientId: 'x', clientSecret: 'y' }), {}, c.base);
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /is not on the issuer's address/);
+  assert.equal(hits, 0);
+});
+
 test('sign-in: a working setup is saved with a generated session secret, and the redirect URI to register', async () => {
   const r = await api('POST', '/api/setup/sso', SSO({ publicUrl: `http://localhost:${portalPort}/` }));
   assert.equal(r.status, 200);
@@ -380,6 +397,18 @@ test('people: emails are checked and lowercased, and the list is saved', async (
   assert.equal((await api('GET', '/api/setup')).body.steps.people, true);
 });
 
+// A hand-made email for someone the directory names under another email is shown, not hidden.
+test('people: a hand-made email for a synced user ID is listed as a conflict', async () => {
+  const kept = { 'tom@example.com': 'u-tom', 'new@example.com': 'u-new' };
+  await api('POST', '/api/setup/people', { directory: { ...kept, 'other.person@example.com': 'u-marco' } });
+  const { body } = await api('GET', '/api/setup/people');
+  assert.deepEqual(body.people.filter(p => p.userId === 'u-marco').map(p => [p.email, p.source]),
+    [['other.person@example.com', 'conflict'], ['marco.ruiz@example.com', 'directory']]);
+  assert.equal(body.people[0].source, 'conflict', 'conflicts come first');
+  assert.equal(body.people[0].directoryEmail, 'marco.ruiz@example.com');
+  await api('POST', '/api/setup/people', { directory: kept });
+});
+
 test('/api/setup never returns a saved secret', async () => {
   const text = JSON.stringify((await api('GET', '/api/setup')).body);
   const saved = loadConfig(configPath);
@@ -417,7 +446,9 @@ test('/api/admin/me: the saved setup Deploy and Settings need, and no workspace,
     assert.equal((await api('GET', p)).status, 404, p);
     assert.equal(mock.state.calls.length, before, `${p} reached the management API`);
   }
-  assert.deepEqual(mock.state.calls.filter(c => c.method !== 'GET'), [], 'nothing wrote to AI Gateway');
+  // The service account step's key check is a create the gateway cannot accept (no workspace in the body): it makes nothing.
+  const probe = c => c.method === 'POST' && c.path === '/api-keys/user' && JSON.stringify(c.body) === '{}';
+  assert.deepEqual(mock.state.calls.filter(c => c.method !== 'GET' && !probe(c)), [], 'nothing wrote to AI Gateway');
 });
 
 test('deploy: each target returns the env, real values in the files, and the commands', async () => {
@@ -541,4 +572,20 @@ test('the local user portal stops when the console closes', async () => {
   await new Promise(res => consoleServer.close(res));
   servers.splice(servers.indexOf(consoleServer), 1);
   await assert.rejects(fetch(`${at}/healthz`));
+});
+
+// The browser opener's command line never carries the launch code, which other users can read.
+test('the launch page holds the link, only this user can read it, and it goes away', async () => {
+  const { writeLaunchPage } = await import('../admin.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-launch-'));
+  const link = 'http://127.0.0.1:4100/?k=launch-code-0123456789';
+  const l = writeLaunchPage(d, link);
+  assert.ok(l && !l.file.includes('launch-code'), 'the path the opener gets has no code in it');
+  assert.equal(fs.statSync(l.file).mode & 0o777, 0o600);
+  assert.ok(fs.readFileSync(l.file, 'utf8').includes(`url=${link}`));
+  l.remove();
+  assert.ok(!fs.existsSync(l.file));
+  fs.chmodSync(d, 0o777);
+  assert.equal(writeLaunchPage(d, link), null, 'a folder other users can write to gets no page');
+  fs.rmSync(d, { recursive: true, force: true });
 });

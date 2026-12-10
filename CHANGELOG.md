@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.18.0 · 10 December 2026
+
+Security fixes for the admin console, `up` and `down`, and the user portal.
+
+- **The user portal never gets a Superuser.** When Strata Cloud Manager does not say what role the account in the Service account step has, setup checks whether it can change keys. If it can, setup refuses it. Before, a Superuser whose role could not be read went into the deploy files as the user portal's account.
+- **No account the console made is forgotten.** When the user portal moves to another account, the console keeps a record of the one it made before. Delete account and `down` delete those too.
+- **The launch link stays off the command line.** The browser opener gets a page that only you can read, and that page holds the link. Other users on the computer could read the link from the opener's command line.
+- **`up --out` writes secrets only to a private folder.** It refuses a folder that other users can write to, and it never writes into a file that someone put there first.
+- **The demo provider runs on 127.0.0.1.** The console, your browser and the user portal reach the demo Keycloak at 127.0.0.1, where Docker publishes it. Before, they used localhost, which another program could answer on ::1. Saved demo settings move to the new address. A demo provider that is already running asks you to stop and start it again.
+- **Dev sign-in only works on this computer.** With `DEV_LOGIN_EMAIL`, `serve` listens on 127.0.0.1 only and refuses requests from other computers.
+- **People shows conflicting entries.** An email you added by hand for a user ID that the directory gives a different email is listed as a conflict, so you can remove it. The user portal ignores that entry.
+- Sign-in refuses an email that is not plain ASCII, and `email_verified` set to `"false"`. Setup sends the sign-in client secret only to a token endpoint on the issuer's address, and never reuses the saved secret for another issuer or client. A service key owner named `__proto__` no longer breaks the page. Sessions last a week at most. Settings cannot hold control characters, and the Ingress host is quoted.
+
 ## 1.17.0 · 10 December 2026
 
 Guided model selection, workspace readiness checks, and question routing powered by `/v1/decisions`.

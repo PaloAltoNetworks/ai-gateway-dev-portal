@@ -132,6 +132,24 @@ test('up with sign-in, on a ready tenant: changes nothing else, and says which r
   assert.ok(!r.out.includes(idp.clientSecret));
 });
 
+// Secrets never go to a folder other users can write to, nor into a file someone planted there.
+test('up --out refuses a folder other users can write to, and leaves what is planted there alone', async () => {
+  const shared = path.join(dir, 'shared');
+  fs.mkdirSync(shared);
+  fs.chmodSync(shared, 0o777);
+  const planted = path.join(shared, `portal.env.${process.pid}.tmp`);
+  fs.writeFileSync(planted, '');
+  fs.chmodSync(planted, 0o666);
+  await assert.rejects(run(up, { configPath: configB, out: shared }), /Other users can write to the output folder .*--out/);
+  assert.equal(fs.readFileSync(planted, 'utf8'), '');
+  assert.ok(!fs.existsSync(path.join(shared, 'portal.env')));
+  const mine = path.join(dir, 'mine');
+  const r = await run(up, { configPath: configB, out: mine });
+  assert.equal(r.code, EXIT.done, r.out);
+  assert.equal(fs.statSync(path.join(mine, 'portal.env')).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(mine).filter(f => f.endsWith('.tmp')), [], 'no temp file left');
+});
+
 test('down without --yes lists what it takes back and what it keeps, and changes nothing', async () => {
   const accounts = mock.state.accounts.length;
   const r = await run(down, { configPath: configB });

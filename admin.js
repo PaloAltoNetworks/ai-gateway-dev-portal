@@ -22,7 +22,7 @@ import { plan, suggestMappings } from './plan.js';
 import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
-  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig,
+  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic,
   text, httpsUrl, origin, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
@@ -43,6 +43,24 @@ const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 
   "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data: blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"].join('; ');
 // Only the newest printed link works, and only once.
+// The browser opener's command line is visible to other users on this computer, so it never carries the launch
+// code. It gets this page instead, in the setup folder only this user can read (as Jupyter does), and the page
+// sends the browser on to the link. Deleted after a minute, or by remove() when the console stops. null when the
+// folder is not private, so the admin uses the link printed in the terminal.
+export function writeLaunchPage(dir, link, { keepMs = 60_000 } = {}) {
+  let file;
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    checkPrivateDir(dir);
+    file = path.join(dir, `launch-${crypto.randomBytes(6).toString('hex')}.html`);
+    const href = link.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    writeAtomic(file, `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${href}"><title>AI User Portal</title><p><a href="${href}">Open the admin console</a></p>\n`, 0o600);
+  } catch { return null; }
+  const remove = () => { try { fs.rmSync(file, { force: true }); } catch {} };
+  setTimeout(remove, keepMs).unref?.();
+  return { file, remove };
+}
+
 const LINK_USED = 'This link was already used, a newer link was printed, or it is from an earlier start of the console. Each link works once, and only the newest one. Use the newest link in the terminal, or press Enter there to print a new one.';
 
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin', servicekeys: 'Service keys' };
@@ -94,6 +112,18 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // Session tokens handed out for used codes, kept as digests. They last until the console stops.
   const sessions = new Set();
   let cfg = loadConfig(configPath);
+  // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
+  // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
+  if (!demo.baseUrl && cfg.demo?.port) {
+    const was = `http://localhost:${cfg.demo.port}/`, is = `http://127.0.0.1:${cfg.demo.port}/`;
+    const move = v => (typeof v === 'string' && v.startsWith(was) ? is + v.slice(was.length) : v);
+    const next = structuredClone(cfg);
+    next.sso.issuer = move(next.sso.issuer);
+    next.jwt.issuer = move(next.jwt.issuer);
+    next.jwt.jwksUri = move(next.jwt.jwksUri);
+    if (next.jwt.trusted) next.jwt.trusted.issuer = move(next.jwt.trusted.issuer);
+    if (JSON.stringify(next) !== JSON.stringify(cfg)) { saveConfig(configPath, next); cfg = next; }
+  }
   let server;
   const portOf = () => port || server.address()?.port;
 
@@ -143,8 +173,24 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // own. A Superuser stays on this computer as the key admin, and the console makes the user portal a View Only
   // account of its own with it (cfg.scm.made), so the portal never holds a Superuser.
   const SUPERUSER_ROLES = ['superuser', 'msp_superuser'];
+  // The account's roles, or null when IAM did not say (refused, down, slow, or an answer of another shape).
   const accountRoles = async (g, clientId) => {
-    try { return (await within(g.tenant.accessPolicies(), 20)).filter(p => p.principal === clientId).map(p => p.role); } catch { return []; }
+    try { return (await within(g.tenant.accessPolicies(), 20)).filter(p => p.principal === clientId).map(p => p.role); } catch { return null; }
+  };
+  // Whether the account may write keys. The user portal's account must not, whatever IAM said about its role.
+  const writesKeys = async (given, wsId) => {
+    const g = createGateway(gatewayConfigFromEnv({ ...consoleEnv(cfg), SCM_CLIENT_ID: given.clientId, SCM_CLIENT_SECRET: given.clientSecret, SCM_TSG_ID: given.tsgId }), { routes: KEY_ADMIN_ROUTES });
+    try { return await within(g.userKeys.canWrite(wsId), 20); } catch (err) {
+      fail(unreachable(err) ? unreachableText(err) : 'Strata Cloud Manager did not answer the key check. Try again in a few minutes.');
+    }
+  };
+  // An account the console made stays recorded until the console deletes it. When the user portal stops using one,
+  // it moves to cfg.retired, and Delete account and down delete it with the rest.
+  const retire = (next, keep = '') => {
+    const m = cfg.scm.made;
+    if (m && cfg.scm.clientId !== keep && !(cfg.retired || []).some(r => r.id === m.id)) {
+      next.retired = [...(cfg.retired || []), { id: m.id, name: m.name, clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, at: m.at }];
+    }
   };
   const signsIn = async scm => {
     try { return (await within(createGateway(gatewayConfigFromEnv(consoleEnv({ ...cfg, scm })), { routes: CONSOLE_ROUTES }).freshWorkspaces(), 20)).length > 0; } catch { return false; }
@@ -166,7 +212,24 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     if (!workspaces.length) {
       fail('The service account signed in, but it cannot see any AI Gateway workspace. Give it the View Only Administrator role on All Apps & Services, then check again.');
     }
-    if (!(await accountRoles(g, clientId)).some(r => SUPERUSER_ROLES.includes(r))) {
+    const roles = await accountRoles(g, clientId);
+    if (!roles?.some(r => SUPERUSER_ROLES.includes(r))) {
+      // Not a Superuser as far as IAM said, or IAM did not say: the user portal's own account only if it cannot
+      // write keys. A Superuser whose role IAM did not return never lands in the deploy files.
+      if (clientId === cfg.keyAdmin.clientId || await writesKeys(given, workspaces[0].id)) {
+        fail(roles ? 'This account can change keys, so the user portal cannot use it. Enter a View Only account, or a Superuser for the console to make one with.'
+          : 'This account can change keys, and Strata Cloud Manager did not say whether it is a Superuser. Check again in a few minutes, or enter a View Only account.');
+      }
+      // The account the console made, entered again by hand, stays the console's to delete.
+      const old = (cfg.retired || []).find(r => r.clientId === clientId);
+      if (cfg.scm.made && clientId === cfg.scm.clientId) next.scm = { ...given, made: cfg.scm.made };
+      else {
+        retire(next);
+        if (old) {
+          next.scm = { ...given, made: { id: old.id, name: old.name, at: old.at } };
+          next.retired = (next.retired || []).filter(r => r.id !== old.id);
+        }
+      }
       next.steps.scm = now();
       save(next);
       return { ok: true, workspaces, account: 'view-only' };
@@ -177,6 +240,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const redeploy = !next.portal.deliveryKey;
     if (redeploy) next.portal.deliveryKey = newDeliveryKey();
     const kept = cfg.scm.made && cfg.scm.tsgId === tsgId && await signsIn(cfg.scm) ? cfg.scm : null;
+    if (!kept) retire(next);   // before makePortalAccount saves the new account over it
     next.scm = kept || await makePortalAccount(next);
     next.steps.scm = now();
     save(next);
@@ -211,23 +275,40 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   }
   // Deletes the account makePortalAccount made, with the key admin. The user portal stops signing in to Strata Cloud
   // Manager, so setup starts again at its first step. An account the admin gave is never deleted.
+  // Accounts the console made that the user portal no longer uses (cfg.retired) go too, and the portal's own
+  // account then stays unless the console made it.
   async function removePortalAccount() {
     const m = cfg.scm.made;
-    if (!m) fail('The console made no account for the user portal, so there is none to delete.');
+    const retired = cfg.retired || [];
+    if (!m && !retired.length) fail('The console made no account for the user portal, so there is none to delete.');
     if (job?.running) fail('Setup is already making changes. Wait for it to finish.');
-    try { await within(onboarder().onboard.iam.removeAccount(m.id), 20); } catch (err) {
-      if (err.status !== 404) {
-        audit('account.remove', { outcome: 'error', name: m.name, id: m.id, reason: err.detail || err.message });
-        fail(onboardText(err, 'delete the service account'));
+    const removeOne = async a => {
+      try { await within(onboarder().onboard.iam.removeAccount(a.id), 20); } catch (err) {
+        if (err.status !== 404) {
+          audit('account.remove', { outcome: 'error', name: a.name, id: a.id, reason: err.detail || err.message });
+          fail(onboardText(err, `delete the service account ${a.name}`));
+        }
       }
+      audit('account.remove', { outcome: 'ok', name: a.name, id: a.id });
+    };
+    const names = [];
+    for (const r of retired) {
+      await removeOne(r);
+      names.push(r.name);
+      const next = draft();
+      next.retired = (next.retired || []).filter(x => x.id !== r.id);
+      save(next);
     }
-    audit('account.remove', { outcome: 'ok', name: m.name, id: m.id });
-    const next = draft();
-    next.scm = { clientId: '', clientSecret: '', tsgId: next.scm.tsgId };
-    delete next.steps.scm;
-    next.setupDone = false;
-    save(next);
-    return { ok: true, name: m.name };
+    if (m) {
+      await removeOne(m);
+      names.push(m.name);
+      const next = draft();
+      next.scm = { clientId: '', clientSecret: '', tsgId: next.scm.tsgId };
+      delete next.steps.scm;
+      next.setupDone = false;
+      save(next);
+    }
+    return { ok: true, name: names.join(', '), names };
   }
 
   /* ── Gateway ── */
@@ -264,7 +345,9 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const publicUrl = origin(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
-    const clientSecret = text(b.clientSecret, 'Client secret', { required: false }) || cfg.sso.clientSecret;
+    // The saved secret is reused only for the same provider and client: never sent to another issuer.
+    const clientSecret = text(b.clientSecret, 'Client secret', { required: false })
+      || (issuer === cfg.sso.issuer && clientId === cfg.sso.clientId ? cfg.sso.clientSecret : '');
     if (!clientSecret) fail('Client secret is required.');
     const emailClaim = text(b.emailClaim, 'Email claim', { required: false, max: 200 }) || 'email';
     if (/\s|"/.test(emailClaim)) fail('Email claim cannot contain spaces or quotes.');
@@ -277,11 +360,16 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     // but they check the client first, so invalid_client means the ID or secret is wrong.
     let credentials = 'unconfirmed';
     const te = (() => { try { return new URL(d.token_endpoint); } catch { return null; } })();
+    // The user portal sends the secret only to a token endpoint on the issuer's own address, and so does setup.
+    if (te && te.origin !== new URL(issuer).origin) {
+      fail(`Your SSO provider's token endpoint, ${te.origin}, is not on the issuer's address, ${new URL(issuer).origin}. The user portal signs in only with a provider whose endpoints are on its issuer's address.`);
+    }
     if (te && (te.protocol === 'https:' || (te.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(te.hostname)))) {
       let r, j = {};
       try {
         r = await timed(te, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'content-type': 'application/x-www-form-urlencoded',
             authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString('base64'),
@@ -339,16 +427,20 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         e.keys++; e.workspaces.add(w.name);
       }
     });
-    // A hand-made entry for someone the directory already names is redundant, so it is not shown twice.
+    // A hand-made entry the directory agrees with is redundant, so it is not shown twice. One that gives another
+    // email to someone the directory names is a conflict: shown, so the admin can remove it (the user portal
+    // ignores it).
+    const conflicts = [];
     for (const [email, id] of Object.entries(cfg.directory)) {
       const e = entry(id);
       if (!e.synced) e.email = email;
+      else if (e.email && e.email !== email) conflicts.push({ userId: id, email, name: null, keys: e.keys, workspaces: [...e.workspaces], source: 'conflict', directoryEmail: e.email });
     }
     const out = [...byUser.values()].map(e => ({
       userId: e.userId, email: e.email, name: e.name, keys: e.keys, workspaces: [...e.workspaces],
       source: e.synced ? 'directory' : cfg.directory[e.email] === e.userId ? 'added' : 'unknown',
-    }));
-    const order = { unknown: 0, added: 1, directory: 2 };
+    })).concat(conflicts);
+    const order = { conflict: 0, unknown: 1, added: 2, directory: 3 };
     out.sort((a, b) => order[a.source] - order[b.source] || String(a.email || '~').localeCompare(String(b.email || '~')));
     return {
       people: out,
@@ -422,7 +514,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     const src = b.owners ?? {};
     if (typeof src !== 'object' || Array.isArray(src)) fail('The list must map identifiers to email addresses.');
     if (Object.keys(src).length > 5000) fail('The list can hold up to 5000 identifiers.');
-    const owners = {};
+    const owners = Object.create(null);   // no prototype: an identifier such as __proto__ is just a name
     for (const [rawId, rawEmails] of Object.entries(src)) {
       const id = String(rawId).trim().toLowerCase();
       if (!IDENTIFIER.test(id)) fail(`${id.slice(0, 100) || 'An empty identifier'} cannot be used. Identifiers cannot contain spaces, commas, semicolons or quotes.`);
@@ -615,7 +707,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
         .map(x => String(x).trim().toLowerCase()).filter(Boolean))];
       if (!named.length) fail('Name at least one owner: an email address, or an identifier from your list.');
       if (named.length > 20) fail('Name up to 20 owners.');
-      const odd = named.filter(t => !isOwnerEmail(t) && !owners[t]);
+      const odd = named.filter(t => !isOwnerEmail(t) && !Object.hasOwn(owners, t));
       if (odd.length) fail(`${listed(odd)} ${odd.length === 1 ? 'is not an email address or an identifier' : 'are not email addresses or identifiers'} from your list.`);
       const value = named.join(', ');
       const people = [...new Set(serviceKeyLabels({ [label]: value }, cfg.serviceKeys).flatMap(l => l.emails))];
@@ -837,7 +929,14 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   // Demo page asks how far it got. demoJob.phase: checking | downloading | starting | configuring, or null.
   const demoDocker = demo.docker || demoIdp.dockerCli();
   let demoJob = { phase: null, error: null };
-  const demoBase = () => demo.baseUrl || `http://localhost:${cfg.demo.port}`;
+  // 127.0.0.1, the address Docker publishes Keycloak on: localhost could reach another program on ::1 first.
+  const demoBase = () => demo.baseUrl || `http://127.0.0.1:${cfg.demo.port}`;
+  // A container started before 1.17 knows itself as localhost. Only with real Docker (no demo.baseUrl).
+  const demoOldHost = async () => {
+    if (demo.baseUrl) return false;
+    const r = await demoDocker(['inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', demoIdp.DEMO_CONTAINER], { timeout: 15_000 }).catch(() => null);
+    return !!r && r.code === 0 && !String(r.out).split('\n').includes(`KC_HOSTNAME=${demoBase()}`);
+  };
   const demoIssuer = () => (cfg.demo.port || demo.baseUrl ? `${demoBase()}/realms/${demoIdp.DEMO_REALM}` : null);
   const demoSignsIn = () => !!demoIssuer() && cfg.sso.issuer === demoIssuer();
   const demoJwt = () => !!demoIssuer() && cfg.jwt.enabled && cfg.jwt.issuer === demoIssuer();
@@ -905,7 +1004,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
     save(next);
     let { container } = await demoContainer();
     // A container left from an earlier demo has another admin password; this one starts over.
-    if (fresh && container !== 'missing') { await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER]); container = 'missing'; }
+    if ((fresh && container !== 'missing') || (container !== 'missing' && await demoOldHost())) { await demoDocker(['rm', '-f', demoIdp.DEMO_CONTAINER]); container = 'missing'; }
     if (container === 'missing') {
       if ((await demoDocker(['image', 'inspect', '--format', '{{.Id}}', demoIdp.DEMO_IMAGE])).code !== 0) {
         demoJob.phase = 'downloading';
@@ -950,6 +1049,7 @@ export function createAdminConsole({ configPath, port, token, docsBase = DOCS_BA
   const demoUp = async () => {
     demoIdle();
     if (!cfg.demo.at || (await demoContainer()).container !== 'running') fail('Start the demo provider first.');
+    if (await demoOldHost()) fail('The demo provider still runs at its old address. Stop it and start it again.');
   };
   // Who is in the demo provider: the people the admin chose, and the outsider, each with a password of their own.
   async function demoPeople(b) {

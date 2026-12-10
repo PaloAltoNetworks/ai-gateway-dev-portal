@@ -79,6 +79,9 @@ test('each callback ends in exactly one declared outcome, and only ok sets a ses
     }
     idpDoes.claims = { email_verified: false }; await expect(await back(ok, tx(STATE)), 'unverified_email');
     idpDoes.claims = { email: 'not-an-email' }; await expect(await back(ok, tx(STATE)), 'no_email');
+    idpDoes.claims = { email_verified: 'false' }; await expect(await back(ok, tx(STATE)), 'unverified_email');
+    // U+212A KELVIN SIGN lowercases to k, so diane.\u212Aowalski@ would become diane.kowalski@.
+    idpDoes.claims = { email: 'diane.\u212Aowalski@example.com' }; await expect(await back(ok, tx(STATE)), 'bad_email');
   } finally { reset(); }
   assert.deepEqual([...seen].sort(), [...SIGN_IN_OUTCOMES].sort(), 'every declared outcome is reachable');
 });
