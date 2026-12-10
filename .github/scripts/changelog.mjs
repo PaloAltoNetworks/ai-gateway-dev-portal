@@ -15,7 +15,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SITE = 'https://paloaltonetworks.github.io/ai-gateway-dev-portal';
+const SITE = 'https://paloaltonetworks.github.io/ai-user-portal';
 const OUT = join(root, 'docs/changelog.html');
 // What a release ships: a change to any of these needs a new version and a changelog section.
 export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'public/', 'Dockerfile'];

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs AI User Portal and starts its admin console.
 #
-#   curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh
-#   curl -fsSL https://paloaltonetworks.github.io/ai-gateway-dev-portal/install.sh | sh -s -- --port 4200 --no-open
+#   curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh
+#   curl -fsSL https://paloaltonetworks.github.io/ai-user-portal/install.sh | sh -s -- --port 4200 --no-open
 #
 # Arguments after `sh -s --` go to `ai-user-portal admin`.
 # AIUP_VERSION=vX.Y.Z installs that release instead of the latest one (v1.1 or later).
@@ -10,7 +10,7 @@
 # It prints one line per step, with colour and marks on a terminal and plain ASCII in a pipe or a file.
 set -eu
 
-REPO="https://github.com/PaloAltoNetworks/ai-gateway-dev-portal"
+REPO="https://github.com/PaloAltoNetworks/ai-user-portal"
 
 # ── Output ──
 # A stream gets colour and marks only when it is a terminal, NO_COLOR is unset (no-color.org) and TERM is
