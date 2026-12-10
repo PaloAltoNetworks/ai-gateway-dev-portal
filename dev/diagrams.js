@@ -53,7 +53,7 @@ function topology() {
   b.push(box(280, 144, 208, 44, 'HTTPS proxy or ingress', ['TLS ends here, `:443` to `:3000`']));
   b.push(box(280, 216, 208, 60, 'User portal', ['`ai-user-portal`, port `3000`', 'one or more replicas'], { acc: true }));
   b.push(box(280, 308, 148, 44, 'Reveal store', ['volume or ConfigMap']));
-  b.push(box(280, 440, 208, 96, 'Admin console', ['`ai-user-portal admin`', '`127.0.0.1:4100`, `config.json`', 'View Only account', 'key admin: Superuser, optional'], { acc: true }));
+  b.push(box(280, 440, 208, 96, 'Admin console', ['`ai-user-portal admin`', '`127.0.0.1:4100`, `config.json`', 'Superuser, the key admin,', 'or a View Only account'], { acc: true }));
   b.push(box(280, 560, 208, 44, 'Demo Keycloak', ['Docker, `127.0.0.1:8180`']));
   b.push(box(568, 48, 216, 58, 'AI Gateway data plane', ['`GATEWAY_URL`', 'hosted, or self-hosted']));
   b.push(box(568, 168, 216, 184, 'Strata Cloud Manager', []));
@@ -142,13 +142,18 @@ const L = {
 };
 
 const members = () => sequence('members',
-  'People become members: your directory feeds the Cloud Identity Engine; setup connects AI Gateway to that directory and maps groups to workspaces; AI Gateway then syncs the people in mapped groups as workspace members.',
+  'Setup: with a Superuser, the admin console makes the user portal its own View Only account in IAM; then your directory feeds the Cloud Identity Engine; setup connects AI Gateway to that directory and maps groups to workspaces; AI Gateway then syncs the people in mapped groups as workspace members.',
   [L.directory, L.cie, L.scm, L.console], [
+    { phase: 'The portal\'s account (Superuser)' },
+    { from: 'console', to: 'scm', say: '`POST /iam/v1/service_accounts`: `ai-user-portal-…`', opt: true },
+    { from: 'console', to: 'scm', say: '`POST /iam/v1/access_policies`: `view_only_admin`, tenant', opt: true },
+    { note: 'waits until it signs in', at: 'console' },
+    { phase: 'Your directory' },
     { from: 'directory', to: 'cie', say: 'users and groups, by its connector' },
-    { phase: 'Setup reads the tenant (View Only)' },
+    { phase: 'Setup reads the tenant' },
     { from: 'console', to: 'scm', say: '`GET /directory-sync`, `/status`, `/group-workspace-mappings`' },
     { from: 'console', to: 'cie', say: '`GET /cie/directory-sync/v1/domains`' },
-    { phase: 'Setup connects it (key admin, Superuser)' },
+    { phase: 'Setup connects it (Superuser)' },
     { from: 'console', to: 'scm', say: '`PUT /directory-sync`: one directory, never switched', opt: true },
     { from: 'console', to: 'scm', say: '`POST /group-workspace-mappings`', opt: true },
     { from: 'console', to: 'scm', say: '`POST /force-sync`', opt: true },
@@ -243,15 +248,15 @@ function portals() {
   const id = 'ah-portals', b = [marker(id)];
   b.push(zone(16, 16, 248, 488, 'Your computer'));
   b.push(zone(736, 16, 248, 488, 'Your infrastructure'));
-  b.push(box(32, 48, 216, 440, 'Admin console', ['`ai-user-portal admin`', '`127.0.0.1:4100`, one-time link', '`config.json`: setup, secrets', 'View Only account', 'key admin: Superuser, optional', 'makes `KEY_DELIVERY_KEY`'], { acc: true }));
-  b.push(box(752, 48, 216, 440, 'User portal', ['`ai-user-portal`', 'port `3000`, behind your HTTPS', 'View Only account', 'opens with `KEY_DELIVERY_KEY`', 'reveal store, session cookies'], { acc: true }));
+  b.push(box(32, 48, 216, 440, 'Admin console', ['`ai-user-portal admin`', '`127.0.0.1:4100`, one-time link', '`config.json`: setup, secrets', 'Superuser, the key admin,', 'or a View Only account', 'makes `KEY_DELIVERY_KEY`'], { acc: true }));
+  b.push(box(752, 48, 216, 440, 'User portal', ['`ai-user-portal`', 'port `3000`, behind your HTTPS', 'its own View Only account', 'opens with `KEY_DELIVERY_KEY`', 'reveal store, session cookies'], { acc: true }));
   // 1. Deploy files: one way, carried by the admin.
-  b.push(box(392, 72, 216, 80, 'Deploy files', ['`portal.env`, `portal.yaml`, `.service`', 'View Only and OIDC secrets,', '`SESSION_SECRET`, `KEY_DELIVERY_KEY`']));
+  b.push(box(392, 72, 216, 80, 'Deploy files', ['`portal.env`, `portal.yaml`, `.service`', 'the portal account, OIDC secret,', '`SESSION_SECRET`, `KEY_DELIVERY_KEY`']));
   b.push(line([[248, 112], [392, 112]], id), label(320, 104, 'Deploy page writes'));
   b.push(line([[608, 112], [752, 112]], id), label(680, 104, 'you apply'), label(680, 128, 'Docker, k8s, systemd'));
   // 2. Strata Cloud Manager: written by one, read by the other.
-  b.push(box(392, 196, 216, 112, 'Strata Cloud Manager', ['keys: masked value, and a', 'description holding it, sealed', 'auth-settings: signing keys', 'workspaces, dp-members']));
-  b.push(line([[248, 236], [392, 236]], id), label(320, 228, 'reads; key admin'), label(320, 252, 'writes keys, JWT'));
+  b.push(box(392, 196, 216, 112, 'Strata Cloud Manager', ['IAM: the portal\'s account', 'keys: masked value, and a', 'description holding it, sealed', 'auth-settings: signing keys', 'workspaces, dp-members']));
+  b.push(line([[248, 236], [392, 236]], id), label(320, 228, 'Superuser makes:'), label(320, 252, 'account, keys, JWT'));
   b.push(line([[752, 236], [608, 236]], id), label(680, 228, 'reads, View Only'), label(680, 252, 'GET only'));
   // 3. Checks: the console asks the deployed portal, never the other way.
   b.push(line([[248, 368], [752, 368]], id), label(500, 360, 'Check your deployment, over HTTPS'));
@@ -260,7 +265,7 @@ function portals() {
   b.push(box(392, 436, 216, 48, 'Identity provider', ['your OIDC app, or demo Keycloak']));
   b.push(line([[248, 460], [392, 460]], id), label(320, 452, 'checks issuer, JWKS'));
   b.push(line([[752, 460], [608, 460]], id), label(680, 452, 'sign-in, tokens'));
-  return svg(1000, 520, 'The admin console and the user portal share no connection at run time except the console\'s checks: the console writes deploy files that you apply, writes keys and signing keys into Strata Cloud Manager that the portal reads, and both use your identity provider.', b.join(''));
+  return svg(1000, 520, 'The admin console and the user portal share no connection at run time except the console\'s checks: the console makes the portal\'s View Only account, writes deploy files that you apply, writes keys and signing keys into Strata Cloud Manager that the portal reads, and both use your identity provider.', b.join(''));
 }
 
 /* ── Write them into the page ── */
