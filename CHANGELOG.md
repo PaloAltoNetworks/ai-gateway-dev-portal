@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.0 · 11 December 2026
+
+The user portal can read its settings from a file and pick up changes without a restart.
+
+- **Settings from a file.** `ai-user-portal serve --config-file PATH` (or `AIUP_CONFIG_FILE`) reads the portal's settings from one JSON file, such as a Kubernetes Secret mounted as a volume. Only known settings are accepted, addresses must be https, and secrets must be long enough. Nothing in the file becomes an environment variable. Environment variables work as before.
+- **Changes without a restart.** The portal checks the file every few seconds. It uses a changed file once the file passes its checks. A file that fails leaves the last good settings in use, and `/healthz` says `config_rejected`.
+- **The settings revision on `/healthz`.** `configRevision` is a counter and a short hash, so you can tell which settings a portal runs. It never shows a value.
+
 ## 1.22.1 · 11 December 2026
 
 The documentation site publishes a machine-readable changelog feed.

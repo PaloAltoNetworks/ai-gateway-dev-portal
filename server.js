@@ -537,8 +537,11 @@ export function createApp(env = process.env, opts = {}) {
     // that store cannot be used, or null when there is none, so no value can be shown.
     // jwt: whether people get tokens here, and jwtFirst whether the token leads, so the deploy check can tell the
     // latest settings are deployed.
+    // configRevision: in file mode (--config-file), the revision of the settings this portal runs, and phase
+    // config_rejected while a newer file failed its checks (opts.health, from portal-runtime.js). Never a value.
     if (p === '/healthz') return json(res, 200, { ok: true, app: 'user-portal', version: pkg.version, phase: healthPhase(), delivery,
-      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null, jwt: !!cfg.jwt, jwtFirst: !!cfg.jwt?.first });
+      reveals: reveals ? (revealsOk ? reveals.kind : 'unavailable') : null, jwt: !!cfg.jwt, jwtFirst: !!cfg.jwt?.first,
+      ...(opts.health && { configRevision: null, ...opts.health() }) });
     if (p === '/auth/token') {
       try { return await tokenStart(req, res, url); } catch (err) {
         if (!(err instanceof SignInFailed)) console.error(err);
@@ -778,10 +781,13 @@ export function createApp(env = process.env, opts = {}) {
     noStore(res, secret);
   }
 
-  const server = http.createServer((req, res) => handle(req, res).catch(err => {
+  const onRequest = (req, res) => handle(req, res).catch(err => {
     if (!(err instanceof HttpError)) console.error(err);
     if (!res.headersSent) json(res, err.status || 500, err instanceof HttpError ? { error: err.message, code: err.code } : { error: 'Internal error', code: 'INTERNAL' });
-  }));
+  });
+  const server = http.createServer(onRequest);
+  // In file mode one listening server hands each request to the app built from the latest good settings.
+  server.onRequest = onRequest;
   // Call after listen: mints the SCM token and loads every workspace, so the first person to sign in
   // does not wait on cold management calls. Never throws; a failure is logged and the first request retries.
   // When warm() settles, the phase leaves warming whatever the result, so a network blip does not hold it.
