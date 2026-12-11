@@ -23,6 +23,7 @@
 !publish.js
 !kubeconfig.js
 !modeb.js
+!preflight.js
 !deploy/hosted.yaml
 !deploy/rbac.yaml
 !public/*.html

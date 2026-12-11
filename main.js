@@ -2,6 +2,7 @@
 //   ai-user-portal [serve]   the user portal, configured by environment variables (Docker CMD, systemd)
 //   ai-user-portal admin     the admin console on this machine: setup and deployment files
 //   ai-user-portal up | down setup without a browser, and taking back what it made (headless.js)
+//   ai-user-portal preflight which hosted install file this kubeconfig identity may apply (preflight.js)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +16,8 @@ import { createConfigRuntime } from './portal-runtime.js';
 import { CONFIG_KEYS } from './portal-config.js';
 import { openKubeState, STATE_SECRET } from './console-state.js';
 import { inClusterKube, portalSink, PORTAL_SECRET } from './kube.js';
+import { clusterClient, isName, loadKubeconfig } from './kubeconfig.js';
+import { preflight, report } from './preflight.js';
 
 const HELP = `AI User Portal ${pkg.version}
 
@@ -66,6 +69,16 @@ Usage:
   ai-user-portal down [--yes] [--config PATH]
       Take back what setup made: the demo tenant, JWT keys and the user portal's account.
       Directory sync to your own directory stays. Without --yes, it lists what it would do.
+
+  ai-user-portal preflight [--namespace NS] [--context NAME]
+      Before installing in your cluster: which of the two hosted install files your kubeconfig's
+      identity may apply, and the verb and kind of each permission it is missing. It only asks
+      Kubernetes (as kubectl auth can-i does), changes nothing and prints no value.
+        --namespace NS      Where you will install. Default: ai-user-portal.
+        --context NAME      The kubeconfig context. Default: the current one.
+      Exits 0 when it may apply both files, 3 for ai-user-portal-hosted.yaml only (hand
+      ai-user-portal-rbac.yaml to whoever owns RBAC), 1 when it may not apply that file either,
+      2 when the check cannot run.
 
   ai-user-portal [serve] [--config-file PATH] [--allow-localhost-http]
       Start the user portal. It reads the environment variables the admin console generates.
@@ -219,6 +232,26 @@ async function headless(cmd, args) {
   }
 }
 
+async function preflightCommand(args) {
+  const o = { namespace: 'ai-user-portal', context: null };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], [flag, inline] = a.startsWith('--') && a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a];
+    const value = () => inline ?? args[++i] ?? die(`${flag} needs a value.\n\n${HELP}`, 2);
+    if (flag === '--namespace' || flag === '-n') o.namespace = value();
+    else if (flag === '--context') o.context = value();
+    else die(`Unknown option: ${a}\n\n${HELP}`, 2);
+  }
+  if (!isName(o.namespace)) die('--namespace must be lowercase letters, digits and dashes.', 2);
+  try {
+    const kc = loadKubeconfig();
+    if (kc && !o.context && !kc.current) throw new Error('Your kubeconfig has no current context. Name one with --context.');
+    const client = clusterClient(kc, o.context || kc?.current);
+    const result = await preflight({ can: client.can, namespace: o.namespace });
+    console.log(report(result, { namespace: o.namespace, who: client }));
+    process.exit(result.code);
+  } catch (err) { die(`Preflight could not run: ${err.message}`, 2); }
+}
+
 function parseServeArgs(args) {
   const o = { configFile: process.env.AIUP_CONFIG_FILE || '', allowHttp: false };
   for (let i = 0; i < args.length; i++) {
@@ -274,6 +307,7 @@ if (cmd === '--version' || cmd === '-v' || cmd === 'version') console.log(pkg.ve
 else if (cmd === 'help' || cmd === '--help' || cmd === '-h') console.log(HELP);
 else if (cmd === 'admin') await admin(rest);
 else if (cmd === 'up' || cmd === 'down') await headless(cmd, rest);
+else if (cmd === 'preflight') await preflightCommand(rest);
 else if (cmd === undefined) await serve([]);
 else if (cmd === 'serve') await serve(rest);
 else die(`Unknown command: ${cmd}\n\n${HELP}`, 2);

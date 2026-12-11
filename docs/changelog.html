@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-29-0">
+<div class="when"><a href="#v1-29-0">1.29.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>Check which hosted install file you may apply before you apply anything.</p>
+<ul><li><strong><code>ai-user-portal preflight --namespace NS</code>.</strong> It asks Kubernetes, as <code>kubectl auth can-i</code> does, whether your kubeconfig's identity may apply each object in the two hosted install files, then says which file it can apply and lists each missing permission by verb and kind. It also checks what Kubernetes needs before it lets someone create a Role: they must hold what it grants, or may escalate and bind. It changes nothing and prints no value.</li><li><strong>Exit codes for CI.</strong> <code>0</code> both files, <code>3</code> the install file only (hand the permissions file to whoever owns RBAC), <code>1</code> not even the install file, <code>2</code> the check could not run. A half-applied install, with a console that stops at startup, now shows up before the first apply.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-28-2">
 <div class="when"><a href="#v1-28-2">1.28.2</a><span>11 December 2026</span></div>
 <div class="notes">
