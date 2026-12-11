@@ -8,6 +8,8 @@
 # DIR holds the release's files, each next to its Sigstore bundle <file>.sigstore.json. Every file must carry
 # build provenance from release.yml in this repository, for the ref and trigger below; SHA256SUMS must match;
 # the hosted install file must pin IMAGE by that digest; and the image's own attestation must verify.
+# The SBOMs (ai-user-portal-binaries.cdx.json, ai-user-portal-image.cdx.json) must be attested, by the same
+# workflow, against the binaries and the image, and be exactly what those attestations hold.
 # CERT_REF and CERT_TRIGGER default to what a consumer pins (docs/install.html#verify).
 set -euo pipefail
 dir=$1 image=$2
@@ -16,14 +18,17 @@ ref=${CERT_REF:-refs/heads/main}
 trigger=${CERT_TRIGGER:-push}
 case "$image" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) echo "::error::Name the image by digest, not '$image'"; exit 2 ;; esac
 
-flags=(
-  --type https://slsa.dev/provenance/v1
+id=(
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@$ref"
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-github-workflow-repository "$repo"
   --certificate-github-workflow-ref "$ref"
   --certificate-github-workflow-trigger "$trigger"
 )
+flags=(--type https://slsa.dev/provenance/v1 "${id[@]}")
+sbom=(--type https://cyclonedx.org/bom "${id[@]}")
+# The SBOM an attestation holds, sorted, to compare with the published file.
+predicate() { jq -r .dsseEnvelope.payload "$1" | base64 -d | jq -S .predicate; }
 
 cd "$dir"
 n=0
@@ -34,7 +39,7 @@ for f in ai-user-portal-* SHA256SUMS; do
   cosign verify-blob-attestation "${flags[@]}" --bundle "$f.sigstore.json" "$f"
   n=$((n + 1))
 done
-[ "$n" -ge 9 ] || { echo "::error::Only $n files to verify; a release has 9"; exit 1; }
+[ "$n" -ge 11 ] || { echo "::error::Only $n files to verify; a release has 11"; exit 1; }
 
 echo "== SHA256SUMS"
 sha256sum -c SHA256SUMS
@@ -49,4 +54,17 @@ done
 
 echo "== $image"
 cosign verify-attestation "${flags[@]}" "$image" > /dev/null
-echo "Verified $n files, SHA256SUMS and the image, as $ref ($trigger)."
+
+echo "== SBOM of the binaries"
+for b in ai-user-portal-linux-x64 ai-user-portal-linux-arm64 ai-user-portal-darwin-arm64 ai-user-portal-darwin-x64; do
+  cosign verify-blob-attestation "${sbom[@]}" --bundle ai-user-portal-binaries.sbom.sigstore.json "$b"
+done
+diff <(predicate ai-user-portal-binaries.sbom.sigstore.json) <(jq -S . ai-user-portal-binaries.cdx.json) > /dev/null \
+  || { echo "::error::ai-user-portal-binaries.cdx.json is not the SBOM that was attested"; exit 1; }
+
+echo "== SBOM of the image, from the release and from the registry"
+cosign verify-blob-attestation "${sbom[@]}" --bundle ai-user-portal-image.sbom.sigstore.json --digest "${want#sha256:}" --digestAlg sha256
+diff <(predicate ai-user-portal-image.sbom.sigstore.json) <(jq -S . ai-user-portal-image.cdx.json) > /dev/null \
+  || { echo "::error::ai-user-portal-image.cdx.json is not the SBOM that was attested"; exit 1; }
+cosign verify-attestation "${sbom[@]}" "$image" > /dev/null
+echo "Verified $n files, SHA256SUMS, the image and both SBOMs, as $ref ($trigger)."
