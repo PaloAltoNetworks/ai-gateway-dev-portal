@@ -59,3 +59,30 @@ export function kubeClient({ base, namespace, token, tls }) {
 
 export const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 export const unb64 = s => Buffer.from(String(s || ''), 'base64').toString('utf8');
+
+// The user portal's settings Secret, as the console publishes it: one entry, config.json, holding
+// { revision, settings } (portal-config.js). The portal mounts the Secret read-only as a volume.
+export const PORTAL_SECRET = 'aiup-portal-config';
+export const PORTAL_KEY = 'config.json';
+// serviceUrl: where the console reaches the portal inside the cluster, for its checks (http://aiup-portal).
+export function portalSink({ kube, name = PORTAL_SECRET, serviceUrl }) {
+  return {
+    name, serviceUrl, namespace: kube.namespace,
+    label: `Secret ${name} (namespace ${kube.namespace})`,
+    // { secret, doc }: doc is null while the Secret is empty, or holds something that is not a settings file.
+    async read() {
+      const secret = await kube.get(name);
+      let doc = null;
+      try { doc = secret.data?.[PORTAL_KEY] ? JSON.parse(unb64(secret.data[PORTAL_KEY])) : null; } catch { doc = null; }
+      return { secret, doc };
+    },
+    // Writes doc over what read() returned, failing with 409 if the Secret changed since.
+    write: (prev, doc) => kube.update({ ...prev.secret, data: { ...prev.secret.data, [PORTAL_KEY]: b64(JSON.stringify(doc)) } }),
+    // Server-side dry runs: the console may update and patch the Secret, without writing it.
+    async check() {
+      const s = await kube.get(name);
+      await kube.update(s, { dryRun: true });
+      await kube.patch(name, s.metadata.resourceVersion, {}, { dryRun: true });
+    },
+  };
+}

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.25.0 · 11 December 2026
+
+The hosted admin console publishes the user portal's settings itself. There are no files to copy.
+
+- **Publish.** In hosted mode, Deploy becomes Publish. It checks the settings, writes them to the Kubernetes Secret `aiup-portal-config` as a new revision, and waits until the portal says it runs them. Then it checks the portal at its address inside the cluster: it is up, sign-in works, keys reach people, and tokens work.
+- **Roll back in one click.** If a revision fails its checks, or the portal refuses it, you can publish the last revision that passed again. The portal keeps running its last good settings until then.
+- **A new sign-in provider needs a confirmation.** Changing the issuer changes who signs people in, so Publish shows the old and new provider and waits for you to confirm.
+- **Two publishes cannot collide.** A second publish while one runs is refused. A publish from another console in between is reported instead of overwritten.
+- **No secret in the browser.** In hosted mode no page shows a secret, to editors or viewers. Settings are listed by name, and secrets only as "In the Secret". Each publish goes to the audit log with who published it and the revision.
+
 ## 1.24.0 · 11 December 2026
 
 The admin console can run in Kubernetes and keep its setup in a sealed Secret.

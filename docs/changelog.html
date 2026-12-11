@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-25-0">
+<div class="when"><a href="#v1-25-0">1.25.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>The hosted admin console publishes the user portal's settings itself. There are no files to copy.</p>
+<ul><li><strong>Publish.</strong> In hosted mode, Deploy becomes Publish. It checks the settings, writes them to the Kubernetes Secret <code>aiup-portal-config</code> as a new revision, and waits until the portal says it runs them. Then it checks the portal at its address inside the cluster: it is up, sign-in works, keys reach people, and tokens work.</li><li><strong>Roll back in one click.</strong> If a revision fails its checks, or the portal refuses it, you can publish the last revision that passed again. The portal keeps running its last good settings until then.</li><li><strong>A new sign-in provider needs a confirmation.</strong> Changing the issuer changes who signs people in, so Publish shows the old and new provider and waits for you to confirm.</li><li><strong>Two publishes cannot collide.</strong> A second publish while one runs is refused. A publish from another console in between is reported instead of overwritten.</li><li><strong>No secret in the browser.</strong> In hosted mode no page shows a secret, to editors or viewers. Settings are listed by name, and secrets only as &quot;In the Secret&quot;. Each publish goes to the audit log with who published it and the revision.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-24-0">
 <div class="when"><a href="#v1-24-0">1.24.0</a><span>11 December 2026</span></div>
 <div class="notes">

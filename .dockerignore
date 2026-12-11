@@ -20,6 +20,7 @@
 !portal-runtime.js
 !console-state.js
 !kube.js
+!publish.js
 !public/*.html
 !public/*.jsx
 !public/*.css

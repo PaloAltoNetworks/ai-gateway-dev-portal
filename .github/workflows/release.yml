@@ -30,6 +30,7 @@ on:
       - 'portal-runtime.js'
       - 'console-state.js'
       - 'kube.js'
+      - 'publish.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

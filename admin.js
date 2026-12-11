@@ -19,6 +19,8 @@ import * as demoIdp from './demo-idp.js';
 import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
 import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
 import { scanTenant } from './scan.js';
+import { createPublisher } from './publish.js';
+import { KubeError } from './kube.js';
 import { plan, suggestMappings } from './plan.js';
 import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
@@ -122,7 +124,11 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // store: where the setup lives instead of configPath, in hosted mode the sealed Kubernetes Secret (console-state.js):
 // { label, load(), save(cfg), flush(), onRevert }. Every request waits for its saves before it answers, and the audit
 // log goes to standard output, since the pod has no disk to keep it on.
-export function createAdminConsole({ configPath, store = null, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+// portal: managed mode, kube.js portalSink: the console publishes the user portal's settings into that Secret and
+// checks the portal at its in-cluster address (publish.js). No secret then reaches any browser, editors' included:
+// every answer has each value the console holds replaced, and the deploy page lists setting names, not values.
+// publishOpts: for tests, createPublisher's allowHttp, pollMs, waitMs and agree.
+export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath && !store) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
@@ -1785,6 +1791,8 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     return {
       // demoAtUrl: the demo provider is a Keycloak at an address (AIUP_DEMO_KEYCLOAK_URL), which a deployed portal can reach.
       workspaces, workspacesError, signIn: !!cfg.steps.sso, demoSignIn: demoSignsIn(), demoAtUrl: !!demoAt, keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
+      // managed: the console publishes the portal's settings (hosted mode), so Deploy is Publish.
+      managed: portal ? { secret: portal.label } : null,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
@@ -1792,6 +1800,9 @@ export function createAdminConsole({ configPath, store = null, port, token, base
   /* ── Deploy ── */
   // c: the setup to build from; for a viewer, hiddenCfg().
   function deployInfo(q, c = cfg) {
+    // Managed: the settings live in the Secret; the page lists their names, and which are secrets, never a value.
+    if (portal) return { managed: true, secret: portal.label, publicUrl: c.portal.publicUrl, redirectUri: redirectUri(),
+      settings: configToEnv(c).filter(v => v.name !== 'NODE_ENV' && v.value !== '').map(v => ({ name: v.name, secret: v.secret, value: v.secret ? null : v.value })) };
     const target = q.get('target') || 'docker';
     const out = deployFiles(c, target, { replicas: q.get('replicas'), min: q.get('min'), max: q.get('max'), cpu: q.get('cpu') });
     return { env: configToEnv(c), publicUrl: c.portal.publicUrl, redirectUri: redirectUri(), image: IMAGE, ...out };
@@ -1817,7 +1828,9 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     }
   }
 
-  async function checkSignIn(base) {
+  // base: where to reach the portal; publicBase: the address people use, which sign-in must come back to (the same,
+  // unless the console checks the portal at its in-cluster address).
+  async function checkSignIn(base, publicBase = base) {
     const name = 'Sign-in is wired';
     if (!cfg.steps.sso) return { name, ok: false, detail: 'Sign-in is not set up. Set it up in Settings, then deploy the new files.' };
     let d;
@@ -1835,7 +1848,7 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     try { to = new URL(r.headers.get('location') || '', base); } catch { return { name, ok: false, detail: `${base}/auth/login sent an address that is not a URL.` }; }
     const want = new URL(d.authorization_endpoint);
     // A portal from 1.4.0 on that cannot start sign-in sends the browser back to itself with ?auth=<outcome>.
-    const home = (to.origin + to.pathname).replace(/\/+$/, '') === base;
+    const home = [base, publicBase].includes((to.origin + to.pathname).replace(/\/+$/, ''));
     const auth = home && to.searchParams.get('auth');
     if (auth) {
       const why = (SIGN_IN_NOTICES[auth] || 'Sign-in failed.').replace(/\.$/, '');
@@ -1847,7 +1860,7 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     }
     const cid = to.searchParams.get('client_id'), ru = to.searchParams.get('redirect_uri');
     if (cid !== cfg.sso.clientId) return { name, ok: false, detail: `The portal uses the SSO client ID ${cid}, but setup saved ${cfg.sso.clientId}. Set OIDC_CLIENT_ID to ${cfg.sso.clientId}.` };
-    if (ru !== `${base}/auth/callback`) return { name, ok: false, detail: `The portal asks your SSO provider to send people back to ${ru}, but it runs at ${base}. Set PUBLIC_URL to ${base}.` };
+    if (ru !== `${publicBase}/auth/callback`) return { name, ok: false, detail: `The portal asks your SSO provider to send people back to ${ru}, but it runs at ${publicBase}. Set PUBLIC_URL to ${publicBase}.` };
     return { name, ok: true, detail: `Signing in goes to your SSO provider with client ID ${cid} and comes back to ${ru}.` };
   }
 
@@ -1878,7 +1891,22 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     if (path === null || u.search || u.hash) fail('Enter the portal address, with the path it is served under if it has one, for example https://portal.example.com or https://tools.example.com/portal.');
     const base = u.origin + path;
     const [up, ...rest] = await Promise.all([checkUp(base), checkSignIn(base), checkPublicUrl(base)]);
-    const checks = [up, ...rest];
+    const checks = [up, ...rest, ...(await laterChecks(up))];
+    const ok = checks.every(c => c.ok);
+    return { ok, checks: recordCheck(base, ok, up, checks) };
+  }
+
+  // Saves the result as the last check (what the other pages read to tell the latest settings are live), and returns
+  // the checks as the page shows them.
+  function recordCheck(base, ok, up, checks) {
+    const { delivery, reveals, jwt, jwtFirst, ...upShown } = up;
+    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null, jwt: jwt ?? null, jwtFirst: jwtFirst ?? null } } });
+    return [upShown, ...checks.slice(1)];
+  }
+
+  // The checks that need the portal up: keys reach people, and tokens.
+  async function laterChecks(up) {
+    const checks = [];
     // With a key admin, the portal must hold the delivery key, or people cannot see the keys made for them.
     if (cfg.portal.deliveryKey && up.ok) {
       const want = deliveryFingerprint(cfg.portal.deliveryKey);
@@ -1893,11 +1921,29 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     // With tokens for people, the portal must hand them out the way the settings say, and AI Gateway must still take
     // the provider's tokens when someone else set that up.
     if (jwtForPeople(cfg) && up.ok) checks.push(await tokensCheck(up));
-    const ok = checks.every(c => c.ok);
-    const { delivery, reveals, jwt, jwtFirst, ...upShown } = up;
-    save({ ...draft(), deploy: { ...cfg.deploy, lastCheck: { url: base, ok, at: now(), delivery: delivery ?? null, reveals: reveals ?? null, jwt: jwt ?? null, jwtFirst: jwtFirst ?? null } } });
-    return { ok, checks: [upShown, ...checks.slice(1)] };
+    return checks;
   }
+
+  /* ── Publish (managed modes): the console writes the portal's settings Secret and checks the portal ── */
+  // The checks run against the portal's in-cluster address, under its base path, with sign-in compared to the public
+  // address. "Address matches" is left out: the portal runs exactly the PUBLIC_URL just published, and the sign-in
+  // check proves it. A rollback checks only that the portal is up, since the setup now differs from what it runs.
+  const publisher = portal && createPublisher({ sink: portal, cfg: () => cfg, save, audit, who: () => asker.getStore()?.user ?? null, ...publishOpts,
+    checks: async (_health, kind) => {
+      const pub = cfg.portal.publicUrl, at = portal.serviceUrl + (basePathOf(pub) || '');
+      const up = await checkUp(at);
+      if (kind === 'rollback') { const { delivery, reveals, jwt, jwtFirst, ...shown } = up; return [shown]; }
+      const checks = [up, await checkSignIn(at, pub), ...(await laterChecks(up))];
+      return recordCheck(pub, checks.every(c => c.ok), up, checks);
+    } });
+  // A publish error as the page gets it: its sentence, and for an issuer change, what to confirm.
+  const publishing = async fn => {
+    try { return await fn(); } catch (err) {
+      if (err.status) throw new Fail(err.status, err.message, err.code ? { code: err.code, ...(err.confirm && { confirm: err.confirm }) } : {});
+      if (err instanceof KubeError) throw new Fail(503, err.message);
+      throw err;
+    }
+  };
 
   /* ── The user portal on this machine, to try before deploying ── */
   // It is built once from the setup as it was at Start; stale tells the page that a later save changed it.
@@ -1976,7 +2022,7 @@ export function createAdminConsole({ configPath, store = null, port, token, base
     return c;
   };
   const forViewer = (who, body) => {
-    if (who.role !== 'viewer') return body;
+    if (who.role !== 'viewer' && !portal) return body;
     let t = JSON.stringify(body);
     // Each secret as it appears in a JSON string, and inside a JSON or YAML string within one (a deploy file).
     const once = v => JSON.stringify(v).slice(1, -1);
@@ -2076,6 +2122,10 @@ export function createAdminConsole({ configPath, store = null, port, token, base
       'GET /api/deploy': () => deployInfo(url.searchParams, who.role === 'viewer' ? hiddenCfg() : cfg),
       'POST /api/deploy/check': () => deployCheck(body),
       'GET /api/deploy/local': () => localState(),
+      'GET /api/publish': () => (publisher ? { ok: true, ...publisher.view() } : fail('This console does not publish the portal: it runs on your computer. Use the deploy files.')),
+      'GET /api/publish/preview': () => publishing(() => (publisher ? publisher.preview() : fail('This console does not publish the portal.'))),
+      'POST /api/publish': () => publishing(async () => ({ ok: true, ...(await (publisher ? publisher.publish({ confirmIssuer: body.confirmIssuer }) : fail('This console does not publish the portal.'))) })),
+      'POST /api/publish/rollback': () => publishing(async () => ({ ok: true, ...(await (publisher ? publisher.rollback() : fail('This console does not publish the portal.'))) })),
       'POST /api/deploy/local': () => {
         if (proxy && body.action === 'start') fail('The preview runs only when the console runs on your computer.');
         if (body.action === 'start') return startLocal();

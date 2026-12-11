@@ -14,7 +14,7 @@ import { defaultConfigPath, moveOldConfig } from './config.js';
 import { createConfigRuntime } from './portal-runtime.js';
 import { CONFIG_KEYS } from './portal-config.js';
 import { openKubeState, STATE_SECRET } from './console-state.js';
-import { inClusterKube } from './kube.js';
+import { inClusterKube, portalSink, PORTAL_SECRET } from './kube.js';
 
 const HELP = `AI User Portal ${pkg.version}
 
@@ -38,6 +38,9 @@ Usage:
                         aiup-console-state (AIUP_STATE_SECRET to rename it), sealed with
                         AIUP_STATE_KEY (32 bytes or more in base64), instead of a file. Needs
                         --public-origin. Listens on every address, for the proxy in another pod.
+                        Publish writes the user portal's settings to the Secret aiup-portal-config
+                        (AIUP_PORTAL_SECRET) and checks the portal at http://aiup-portal
+                        (AIUP_PORTAL_SERVICE_URL), its address inside the cluster.
 
   ai-user-portal up --creds FILE --gateway URL [--yes] [options]
       Set up without a browser: the admin console's steps, from this terminal.
@@ -147,17 +150,25 @@ async function admin(args) {
   delete process.env.AIUP_PROXY_SECRET;
   // Hosted: the setup lives in a sealed Secret. It holds the console's strongest credentials, so the console runs only
   // behind a proxy that signs people in, and a missing Secret, key or permission stops it here, never falling back to a file.
-  let store = null;
+  let store = null, portal = null;
   if (o.hosted) {
     if (!proxy) die('Hosted mode needs proxy mode: --public-origin and AIUP_PROXY_SECRET. The console holds powerful credentials and must not answer anyone the proxy has not signed in.', 2);
     const key = process.env.AIUP_STATE_KEY;
     delete process.env.AIUP_STATE_KEY;
     if (!key) die('Hosted mode needs AIUP_STATE_KEY, the key the setup is sealed with: 32 bytes or more in base64 (openssl rand -base64 32).', 2);
-    try { store = await openKubeState({ kube: inClusterKube(process.env), name: process.env.AIUP_STATE_SECRET || STATE_SECRET, key }); } catch (err) { die(`The admin console cannot start in hosted mode: ${err.message}`); }
+    const serviceUrl = (process.env.AIUP_PORTAL_SERVICE_URL || 'http://aiup-portal').replace(/\/+$/, '');
+    let su; try { su = new URL(serviceUrl); } catch { su = null; }
+    if (!su || !['http:', 'https:'].includes(su.protocol) || su.username || su.password || su.pathname !== '/' || su.search) die('AIUP_PORTAL_SERVICE_URL must be the portal Service\'s address alone, such as http://aiup-portal.', 2);
+    try {
+      const kube = inClusterKube(process.env);
+      store = await openKubeState({ kube, name: process.env.AIUP_STATE_SECRET || STATE_SECRET, key });
+      portal = portalSink({ kube, name: process.env.AIUP_PORTAL_SECRET || PORTAL_SECRET, serviceUrl: su.origin });
+      await portal.check();
+    } catch (err) { die(`The admin console cannot start in hosted mode: ${err.message}`); }
   }
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
-    try { server = createAdminConsole({ configPath, store, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
+    try { server = createAdminConsole({ configPath, store, portal, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
     // Hosted, the proxy runs in another pod, so the console listens on every address; the proxy secret is the gate.
     const err = await listen(server, p, o.hosted ? undefined : '127.0.0.1');
     if (!err) { port = p; break; }

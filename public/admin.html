@@ -241,20 +241,96 @@ const DeployCheck = ({ me }) => {
       </InputGroup>
       {!res && last && <div className="hint">{last.ok ? 'Passed' : 'Failed'} on {fmtDate(last.at, 'datetime')}.</div>}
       {res && !res.checks && <Alert tone="danger">{res.error}</Alert>}
-      {res?.checks && (
-        <ul className="dcheck-list" aria-label="Checks">
-          {res.checks.map((c, i) => (
-            <li key={i} className={c.ok ? 'pass' : 'fail'}>
-              <Icon name={c.ok ? 'check-circle' : 'x-circle'} />
-              <div>
-                <div className="dcheck-name"><span className="sr-only">{c.ok ? 'Passed' : 'Failed'}: </span>{c.name}</div>
-                {!c.ok && c.detail && <div className="dcheck-detail">{c.detail}</div>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      {res?.checks && <CheckList checks={res.checks} />}
     </div>
+  );
+};
+
+const CheckList = ({ checks }) => (
+  <ul className="dcheck-list" aria-label="Checks">
+    {checks.map((c, i) => (
+      <li key={i} className={c.ok ? 'pass' : 'fail'}>
+        <Icon name={c.ok ? 'check-circle' : 'x-circle'} />
+        <div>
+          <div className="dcheck-name"><span className="sr-only">{c.ok ? 'Passed' : 'Failed'}: </span>{c.name}</div>
+          {!c.ok && c.detail && <div className="dcheck-detail">{c.detail}</div>}
+        </div>
+      </li>
+    ))}
+  </ul>
+);
+
+/* ── Publish (hosted): the console writes the portal's settings Secret, waits for the portal, and checks it.
+   No value is ever shown here: settings are listed by name, and secrets only as "in the Secret". ── */
+const RUN_STEP = { writing: 'Writing the settings', waiting: 'Waiting for the portal to use them', checking: 'Checking the portal' };
+const PublishPage = ({ me }) => {
+  const st = useApi('api/publish');
+  const files = useApi('api/deploy');
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const d = st.data, run = d?.run;
+  // While a publish runs, ask how far it got.
+  useEffect(() => { if (!run || run.step === 'done') return undefined; const t = setTimeout(st.reload, 1500); return () => clearTimeout(t); }, [d]);
+  const act = async (what, path, body) => {
+    setBusy(what); setNotice(null);
+    const r = await post(path, body || {});
+    setBusy(null);
+    if (r.code === 'CONFIRM_ISSUER') setConfirm(r.confirm);
+    else { setConfirm(null); if (!r.ok) setNotice(r.error); }
+    st.reload();
+  };
+  const running = run && run.step !== 'done';
+  return (
+    <>
+      <PageHeader title="Publish" description="Write the user portal's settings to its Secret. The portal picks them up without a restart." />
+      {me.demoSignIn && !me.demoAtUrl && (
+        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="#demo">Go to Demo</Button>}>
+          Sign-in uses the demo provider on this computer, which the portal cannot reach.
+        </Alert>
+      )}
+      <Loaded state={st} what="the published revision" skeleton={<SkeletonLines rows={3} />}>{p => (
+        <div className="stack">
+          <Card title="Live">
+            {p.live ? <div>Revision <Code>{p.live.label}</Code>, published {fmtDate(p.live.at, 'datetime')}{p.live.by ? ` by ${p.live.by}` : ''}.</div>
+              : <div>Nothing published yet.</div>}
+            {p.lastGood && p.lastGood.label !== p.live?.label && <div className="hint">Last revision that passed its checks: <Code>{p.lastGood.label}</Code>.</div>}
+          </Card>
+          {confirm && (
+            <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'publish'} onClick={() => act('publish', 'api/publish', { confirmIssuer: confirm.to })}>Publish with this provider</Button>}>
+              <div>This changes who signs people in.</div>
+              <div className="alert-sub">From <Code>{confirm.from}</Code> to <Code>{confirm.to}</Code>.</div>
+            </Alert>
+          )}
+          {notice && <Alert tone="danger">{notice}</Alert>}
+          <div className="publish-actions">
+            <Button variant="primary" loading={busy === 'publish' || running} disabled={!me.signIn || running} onClick={() => act('publish', 'api/publish')}>Publish</Button>
+            {p.canRollback && run?.step === 'done' && !run.ok && (
+              <Button loading={busy === 'rollback'} onClick={() => act('rollback', 'api/publish/rollback')}>Roll back to {p.lastGood.label}</Button>
+            )}
+          </div>
+          {run && (
+            <div aria-live="polite">
+              {running && <div className="hint">{RUN_STEP[run.step]}: revision <Code>{run.label}</Code>…</div>}
+              {run.step === 'done' && run.ok && <Alert tone="success">{run.kind === 'rollback' ? 'Rolled back.' : 'Published.'} The portal runs revision <Code>{run.label}</Code>.</Alert>}
+              {run.step === 'done' && !run.ok && run.error && <Alert tone="danger">{run.error}</Alert>}
+              {run.checks && <CheckList checks={run.checks} />}
+            </div>
+          )}
+        </div>
+      )}</Loaded>
+      <hr className="rule" />
+      <Section title="Settings" description={files.data?.secret ? `In ${files.data.secret}. Secrets are never shown.` : undefined}>
+        <div className="stack">
+          <Loaded state={files} what="the settings" skeleton={<SkeletonLines rows={4} />}>{f => (
+            <dl className="kv">
+              {(f.settings || []).map(v => <React.Fragment key={v.name}><dt><Code>{v.name}</Code></dt><dd>{v.secret ? <Tag>In the Secret</Tag> : v.value}</dd></React.Fragment>)}
+            </dl>
+          )}</Loaded>
+          {files.data?.redirectUri && <div><p>Your SSO app must allow this redirect URI:</p><CopyField value={files.data.redirectUri} aria-label="Redirect URI" /></div>}
+        </div>
+      </Section>
+    </>
   );
 };
 
@@ -993,7 +1069,7 @@ function App() {
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
           : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
           : page === 'demo' ? <DemoPage key="demo" doc={doc} go={go} />
-          : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
+          : me.managed ? <PublishPage key="publish" me={me} /> : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
       </main>
     </AppShell>
   );

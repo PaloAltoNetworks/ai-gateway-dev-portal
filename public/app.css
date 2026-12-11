@@ -474,6 +474,7 @@ input + .num-affix { padding: 0 10px 0 0; }
 .section-desc { margin-top: var(--space-1); font-size: 15px; line-height: 24px; color: var(--ink-2); }
 
 /* Key and value */
+.publish-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .kv { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: 10px var(--space-4); margin: 0; align-items: baseline; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
