@@ -239,8 +239,13 @@ spec:
       port: 80
       targetPort: 3000
 ---
-# Only your proxy may reach the console: label its pods ai-user-portal/proxy: "true". Defence in depth only:
-# some clusters accept a NetworkPolicy and enforce nothing. The proxy secret is the real gate.
+# Only your proxy may reach the console: label its pods ai-user-portal/proxy: "true". It must run in this namespace,
+# so who can label pods elsewhere in the cluster does not matter. For a proxy in another namespace, name that namespace
+# in the same rule, beside the podSelector. Kubernetes sets this label on every namespace itself:
+#     namespaceSelector:
+#       matchLabels:
+#         kubernetes.io/metadata.name: <proxy's namespace>
+# Defence in depth only: some clusters accept a NetworkPolicy and enforce nothing. The proxy secret is the real gate.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -253,8 +258,7 @@ spec:
   policyTypes: ["Ingress"]
   ingress:
     - from:
-        - namespaceSelector: {}
-          podSelector:
+        - podSelector:
             matchLabels:
               ai-user-portal/proxy: "true"
       ports:

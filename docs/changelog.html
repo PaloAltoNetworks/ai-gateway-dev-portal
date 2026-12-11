@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-28-2">
+<div class="when"><a href="#v1-28-2">1.28.2</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>The console's network policy lets in only your proxy's pods in the same namespace.</p>
+<ul><li><strong>Same namespace by default.</strong> Before, a pod labelled <code>ai-user-portal/proxy: &quot;true&quot;</code> in any namespace could reach the console's port, so anyone who could label a pod anywhere in the cluster got past the policy. The proxy secret still guarded the console.</li><li><strong>A proxy in another namespace is an explicit choice.</strong> Add a <code>namespaceSelector</code> that names its namespace (<code>kubernetes.io/metadata.name</code>) to the console's NetworkPolicy. The install guide shows the rule.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-28-1">
 <div class="when"><a href="#v1-28-1">1.28.1</a><span>11 December 2026</span></div>
 <div class="notes">
