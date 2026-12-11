@@ -1,7 +1,7 @@
 // Setup's changes to the tenant, made with the console's Superuser client (ONBOARD_ROUTES). Each one first checks
 // whether it is done already, so running it again changes nothing, and reads back what it wrote. They throw
 // OnboardError with a sentence for the admin; anything else is Strata Cloud Manager's own error, which admin.js
-// words. What each call does live is in API-FINDINGS.md.
+// words. What each call does live is in dev/management-api.md.
 
 import { DEMO_DIRECTORY } from './scan.js';
 

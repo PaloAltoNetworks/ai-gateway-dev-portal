@@ -1,6 +1,6 @@
 // The admin console's scan: what the tenant already has, and which way setup should go from there.
 // scanTenant() only reads, with the console's own account (CONSOLE_ROUTES), so View Only is enough. classify(),
-// jwksKind() and issuerFromJwks() are pure. What each read returns live is in API-FINDINGS.md.
+// jwksKind() and issuerFromJwks() are pure. What each read returns live is in dev/management-api.md.
 
 // The Cloud Identity Engine directory the console makes for a demo tenant, and finds again by this name. There is
 // no API to delete a directory, so a later demo reuses it.

@@ -116,7 +116,7 @@ const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonc
 
 /** How a sign-in ends. Every outcome but ok redirects to /?auth=<outcome>; the page shows SIGN_IN_NOTICES[outcome]. */
 export const SIGN_IN_OUTCOMES = Object.freeze(['ok', 'denied', 'provider_error', 'tx_expired', 'provider_unavailable', 'failed', 'unverified_email', 'no_email', 'bad_email']);
-/** The sentences the sign-in screen shows for each ?auth= value (public/index.html keeps the same list). */
+/** The sentences the sign-in screen shows for each ?auth= value (src/ui/index.html keeps the same list). */
 export const SIGN_IN_NOTICES = Object.freeze({
   signed_out: 'You signed out of {name}. Your company account may still be signed in on this browser.',
   expired: 'Your session ended. Sign in again.',

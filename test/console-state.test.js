@@ -49,7 +49,7 @@ test('startup says plainly what is missing: the Secret, or the permission to get
   await assert.rejects(openKubeState({ kube: client(), key: 'short', log: quiet }), /AIUP_STATE_KEY must be 32 bytes/);
 });
 
-// Startup checks both Secrets, as main.js does: openKubeState for the setup, then portalSink().check() for the portal's
+// Startup checks both Secrets, as src/main.js does: openKubeState for the setup, then portalSink().check() for the portal's
 // settings. A Role that misses one verb on one Secret stops the console with a message that names the verb, the
 // Secret, its namespace and what Kubernetes said, and nothing is written. The console never falls back.
 test('startup fails closed for each of the two Secrets, naming the missing verb and the Secret', async () => {

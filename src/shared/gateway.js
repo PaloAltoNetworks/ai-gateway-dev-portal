@@ -5,7 +5,7 @@
 // tsg_id:<TSG>), minted and refreshed here. The user portal and the console's main account only read: every
 // call is a GET on PORTAL_ROUTES or CONSOLE_ROUTES. Only the console's optional key admin account, on
 // KEY_ADMIN_ROUTES, writes: keys, and the organisation's JWT signing keys. Every route was checked against a
-// live tenant; see API-FINDINGS.md.
+// live tenant; see dev/management-api.md.
 import fs from 'node:fs';
 import { isSealed, sealId } from './seal.js';
 
@@ -80,7 +80,7 @@ export const KEY_ADMIN_ROUTES = Object.freeze([...CONSOLE_ROUTES,
 // AI Gateway directory sync (connect, group → workspace mappings, a full sync; disconnect only for a demo tenant
 // the console connected), workspaces and the scopes they need, and the people and groups of the console's own
 // Cloud Identity Engine directory, and the user portal's own View Only account (made in IAM, given View Only
-// Administrator on the tenant and nothing else). Every route was tried live (API-FINDINGS.md). The user portal never
+// Administrator on the tenant and nothing else). Every route was tried live (dev/management-api.md). The user portal never
 // gets this list.
 const MAPPING = new RegExp(`^/directory-sync/group-workspace-mappings/${SEG}$`);
 const CIE_DIR = '/directory-sync/v1/cie-directory';
@@ -430,7 +430,7 @@ export function createGateway(cfg, { routes = PORTAL_ROUTES, timeouts = {} } = {
 
   // The gateway's directory-provisioned members: the people synced into a workspace from the customer's
   // directory, each with their email and the user ID their user keys are bound to (verified live with View
-  // Only; see API-FINDINGS.md). search is a case-insensitive substring match, so a search for ana@example.com
+  // Only; see dev/management-api.md). search is a case-insensitive substring match, so a search for ana@example.com
   // also returns diana@example.com: only a row whose own email is exactly the person's counts, and exactly one
   // ID must be left. One GET (more only past 100 matches); the answer is served for a day while it refreshes
   // every 10 minutes behind the request.

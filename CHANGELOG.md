@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.31.1 · 11 December 2026
+
+A tidier repository. The apps work as before.
+
+- **Source under `src/`.** The app's code moved into `src/portal`, `src/console`, `src/cluster`, `src/shared` and `src/ui`, and [CONTRIBUTING.md](https://github.com/PaloAltoNetworks/ai-user-portal/blob/main/CONTRIBUTING.md) maps each folder. The binary, the image and the deploy files are unchanged.
+- **Old docs addresses retired.** `setup.html` and `scale.html` on the docs site no longer redirect. Use [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html) and [Scale](https://paloaltonetworks.github.io/ai-user-portal/deploy.html).
+
 ## 1.31.0 · 11 December 2026
 
 Releases can be checked with cosign alone, and each one is approved by a person and built from its tag.

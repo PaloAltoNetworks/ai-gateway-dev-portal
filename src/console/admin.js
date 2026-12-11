@@ -2260,7 +2260,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
   server.stopLocal = stopLocal;
   // A fresh one-time code for a new launch link; an unused older code stops working.
   server.newLaunchCode = () => (launchCode = newSecret());
-  // With a Keycloak at a URL, set its demo realm up again in the background (main.js calls this once listening).
+  // With a Keycloak at a URL, set its demo realm up again in the background (src/main.js calls this once listening).
   server.demoHeal = demoHeal;
   return server;
 }

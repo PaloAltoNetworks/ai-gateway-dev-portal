@@ -1,4 +1,4 @@
-// Finishing directory sync, end to end against a real tenant: setup finishes directory sync. The tenant must sync from a directory
+// Finishing directory sync, end to end against a real tenant. The tenant must sync from a directory
 // with groups mapped. The run saves that, disconnects directory sync, and then the admin console, with
 // its key admin account, connects the same directory again, maps the same groups to the same workspaces, runs a
 // full sync and waits for people. It checks the refusals (no typed confirmation, a group mapped elsewhere) write
