@@ -45,6 +45,7 @@ on:
       - '.github/workflows/release.yml'
       - '.github/scripts/scan-image.mjs'
       - '.github/scripts/verify-release.sh'
+      - '.github/scripts/sbom.mjs'
       - '.github/vulnerability-exceptions.json'
   # A manual run from another branch tests and builds, but publishes nothing: the release and the image
   # jobs run only for main, since they become releases/latest and :latest for every new install.
@@ -198,6 +199,16 @@ jobs:
           pattern: bin-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-sbom
+          path: sbom
+      # What the binaries are made of; the image's SBOM comes from the image job. Both are release files, so
+      # they get provenance and a line in SHA256SUMS like the rest.
+      - name: SBOMs
+        run: |
+          node .github/scripts/sbom.mjs binaries "$VERSION" "$BUN_VERSION" > dist/ai-user-portal-binaries.cdx.json
+          mv sbom/ai-user-portal-image.cdx.json dist/
       # The hosted install (docs/deploy.html#hosted) with the image this release pushed, by tag and digest, so a cluster
       # runs exactly that image. The repository's copy has the placeholder IMAGE_DIGEST.
       - name: Hosted install file
@@ -239,14 +250,31 @@ jobs:
             dist/ai-user-portal-rbac.yaml
             dist/ai-user-portal-namespace.yaml
             dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-binaries.cdx.json
+            dist/ai-user-portal-image.cdx.json
             dist/SHA256SUMS
+      - name: Attest the binaries' SBOM
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+          sbom-path: dist/ai-user-portal-binaries.cdx.json
       # The attestation as a release asset next to each file, <file>.sigstore.json, so verifying needs only the
       # release download and cosign: no GitHub login, no GitHub API. One attestation names every file.
       - name: Sigstore bundles
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
         working-directory: dist
-        run: for f in ai-user-portal-* SHA256SUMS; do cp "$BUNDLE" "$f.sigstore.json"; done
+        run: |
+          for f in ai-user-portal-* SHA256SUMS; do cp "$BUNDLE" "$f.sigstore.json"; done
+          # The SBOM attestations, whose subjects are the binaries and the image.
+          cp "$SBOM_BUNDLE" ai-user-portal-binaries.sbom.sigstore.json
+          mv ../sbom/ai-user-portal-image.sbom.sigstore.json .
       - name: Install cosign
         run: |
           curl -fsSL -o "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
@@ -273,7 +301,7 @@ jobs:
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
             dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS \
-            dist/*.sigstore.json
+            dist/ai-user-portal-binaries.cdx.json dist/ai-user-portal-image.cdx.json dist/*.sigstore.json
 
   # The published release, downloaded without a token the way anyone would, verifies with the documented commands.
   published:
@@ -296,9 +324,10 @@ jobs:
         run: |
           mkdir rel && cd rel
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
-          for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml namespace.yaml kustomize.tar.gz; do
+          for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml namespace.yaml kustomize.tar.gz binaries.cdx.json image.cdx.json; do
             curl -fsSLO "$base/ai-user-portal-$f" && curl -fsSLO "$base/ai-user-portal-$f.sigstore.json"
           done
+          curl -fsSLO "$base/ai-user-portal-binaries.sbom.sigstore.json" && curl -fsSLO "$base/ai-user-portal-image.sbom.sigstore.json"
           curl -fsSLO "$base/SHA256SUMS" && curl -fsSLO "$base/SHA256SUMS.sigstore.json"
       - name: Verify as a consumer would
         env:
@@ -359,6 +388,40 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+      - name: Install Trivy
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # Trivy lists the Alpine packages; sbom.mjs adds the app and the Bun runtime compiled into its binary.
+      - name: SBOM of the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir sbom
+          trivy image --quiet --platform linux/amd64 --format cyclonedx -o "$RUNNER_TEMP/trivy.cdx.json" "$IMAGE@$DIGEST"
+          node .github/scripts/sbom.mjs image "$VERSION" "$BUN_VERSION" "$RUNNER_TEMP/trivy.cdx.json" > sbom/ai-user-portal-image.cdx.json
+      # Stored next to the image in GHCR, like its provenance, and published with the release.
+      - name: Attest the image's SBOM
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom/ai-user-portal-image.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Keep the SBOM and its bundle for the release
+        env:
+          BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+        run: cp "$BUNDLE" sbom/ai-user-portal-image.sbom.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-sbom
+          path: sbom
+          if-no-files-found: error
       # The generated deploy files pull the image without credentials. A new GHCR package is private, so
       # fail here, with the fix, until an org admin makes it public (one time, see README > Releases).
       - name: Check that the image can be pulled anonymously

@@ -38,3 +38,32 @@ test('each release file gets its Sigstore bundle, and the release verifies befor
   // cosign is pinned by SHA-256, like Trivy and gitleaks.
   assert.match(wf, /COSIGN_SHA256: [0-9a-f]{64}/);
 });
+
+test('the SBOMs name the app and the Bun runtime compiled into it; the image keeps Trivy\'s packages', async () => {
+  const { binaries, image } = await import('../.github/scripts/sbom.mjs');
+  const pkg = JSON.parse(read('package.json'));
+  const opts = { version: 'v9.9.9', bun: '1.4.5', pkg, sha: 'abc' };
+  const bin = binaries(opts);
+  assert.equal(bin.bomFormat, 'CycloneDX');
+  assert.equal(bin.metadata.component.purl, 'pkg:github/PaloAltoNetworks/ai-user-portal@v9.9.9');
+  assert.ok(bin.components.some(c => c.purl === 'pkg:github/oven-sh/bun@bun-v1.4.5'));
+  const trivy = { bomFormat: 'CycloneDX', components: [{ name: 'musl', version: '1.2.6-r3' }], dependencies: [], vulnerabilities: [{ id: 'CVE-1' }] };
+  const img = image(trivy, opts);
+  assert.deepEqual(img.components.map(c => c.name), ['musl', 'ai-user-portal', 'bun']);
+  assert.equal(img.vulnerabilities, undefined, 'a scan result goes stale; the SBOM leaves it out');
+  assert.throws(() => image({}, opts), /CycloneDX/);
+  // The release's Bun is the one the SBOM names.
+  assert.match(read('.github/workflows/release.yml'), /sbom\.mjs binaries "\$VERSION" "\$BUN_VERSION"/);
+});
+
+test('both SBOMs are attested, the image\'s pushed to the registry, and published with their bundles', () => {
+  const wf = read('.github/workflows/release.yml');
+  assert.match(wf, /uses: actions\/attest@[0-9a-f]{40} # v\d/);
+  assert.match(wf, /sbom-path: sbom\/ai-user-portal-image\.cdx\.json\n\s+push-to-registry: true/);
+  assert.match(wf, /sbom-path: dist\/ai-user-portal-binaries\.cdx\.json/);
+  for (const f of ['ai-user-portal-binaries.cdx.json', 'ai-user-portal-image.cdx.json']) assert.ok(wf.includes(`dist/${f}`), f);
+  const script = read('.github/scripts/verify-release.sh');
+  assert.match(script, /--bundle ai-user-portal-binaries\.sbom\.sigstore\.json/);
+  assert.match(script, /--bundle ai-user-portal-image\.sbom\.sigstore\.json --digest/);
+  assert.match(read('docs/install.html'), /--bundle ai-user-portal-binaries\.sbom\.sigstore\.json ai-user-portal-linux-x64/);
+});
