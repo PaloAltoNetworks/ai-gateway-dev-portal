@@ -4,7 +4,10 @@
 //   node .github/scripts/changelog.mjs build          write docs/changelog.html and docs/changelog.json
 //   node .github/scripts/changelog.mjs check          fail if docs/changelog.html or docs/changelog.json is stale,
 //                                                    or if the version in package.json has no section
-//   node .github/scripts/changelog.mjs notes 1.2.0    print that version's section (the release notes)
+//   node .github/scripts/changelog.mjs notes 1.2.0 [1.1.0]
+//                                                     print that version's section (the release notes); with the last
+//                                                     published release, every section after it, so versions whose own
+//                                                     release failed still reach the notes
 //   node .github/scripts/changelog.mjs bumped BASE    fail if the app changed since BASE (a git ref) but the
 //                                                    version did not go up
 //   node .github/scripts/changelog.mjs deps BASE      raise the patch version past BASE's and add a section for
@@ -41,6 +44,19 @@ export function releases(md = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')) 
     const [version, date] = head.split('·').map(x => x.trim());
     return { version, date, body: rest.join('\n').trim() };
   });
+}
+
+// The release notes for version: its section, or, given since (the last published release), every section newer than
+// since up to version, each under its own heading.
+export function notes(rs, version, since) {
+  const v = version.replace(/^v/, ''), from = since?.replace(/^v/, '');
+  const i = rs.findIndex(x => x.version === v);
+  if (i < 0) throw new Error(`CHANGELOG.md has no section for ${version}`);
+  const j = from ? rs.findIndex(x => x.version === from) : -1;
+  const picked = j > i ? rs.slice(i, j) : [rs[i]];
+  if (picked.length === 1) return picked[0].body + '\n';
+  return `Also in this release: ${picked.slice(1).map(x => x.version).join(', ')}, whose own releases were not published.\n\n`
+    + picked.map(x => `## ${x.version} · ${x.date}\n\n${x.body}\n`).join('\n');
 }
 
 function bodyHtml(body) {
@@ -218,9 +234,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (problems.length) die(`Changelog check failed:\n${problems.map(p => `  - ${p}`).join('\n')}`);
     console.log(`Changelog check passed: ${rs.length} releases, newest ${rs[0].version}.`);
   } else if (cmd === 'notes') {
-    const r = releases().find(x => x.version === (arg || version()).replace(/^v/, ''));
-    if (!r) die(`CHANGELOG.md has no section for ${arg || version()}`);
-    process.stdout.write(r.body + '\n');
+    try { process.stdout.write(notes(releases(), arg || version(), process.argv[4])); } catch (err) { die(err.message); }
   } else if (cmd === 'bumped') {
     if (!arg) die('usage: changelog.mjs bumped <base ref>');
     const changed = execFileSync('git', ['diff', '--name-only', `${arg}...HEAD`], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -245,6 +259,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(JSON_OUT, feedJson(rs, r.version));
     console.log(`Version ${before} -> ${r.version}.`);
   } else {
-    die('usage: changelog.mjs build | check | notes [version] | bumped <base ref> | deps <base ref>');
+    die('usage: changelog.mjs build | check | notes [version] [last published] | bumped <base ref> | deps <base ref>');
   }
 }
