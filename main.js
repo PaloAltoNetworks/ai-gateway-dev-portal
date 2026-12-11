@@ -3,6 +3,7 @@
 //   ai-user-portal admin     the admin console on this machine: setup and deployment files
 //   ai-user-portal up | down setup without a browser, and taking back what it made (headless.js)
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pkg from './package.json' with { type: 'json' };
@@ -10,6 +11,8 @@ import { createApp } from './server.js';
 import { createAdminConsole, DOCS_BASE, writeLaunchPage } from './admin.js';
 import { up, down, parseHeadlessArgs, Usage } from './headless.js';
 import { defaultConfigPath, moveOldConfig } from './config.js';
+import { createConfigRuntime } from './portal-runtime.js';
+import { CONFIG_KEYS } from './portal-config.js';
 
 const HELP = `AI User Portal ${pkg.version}
 
@@ -55,8 +58,14 @@ Usage:
       Take back what setup made: the demo tenant, JWT keys and the user portal's account.
       Directory sync to your own directory stays. Without --yes, it lists what it would do.
 
-  ai-user-portal [serve]
+  ai-user-portal [serve] [--config-file PATH] [--allow-localhost-http]
       Start the user portal. It reads the environment variables the admin console generates.
+        --config-file PATH  Read the settings from this file instead (also $AIUP_CONFIG_FILE): the
+                            Secret the admin console publishes, mounted as a volume. The portal
+                            checks the file every few seconds and uses a changed one once it passes
+                            its checks; one that fails leaves the last good settings in use.
+        --allow-localhost-http
+                            For trying it on this computer: let the file's addresses be http://localhost.
 
   ai-user-portal --version
 
@@ -180,12 +189,34 @@ async function headless(cmd, args) {
   }
 }
 
-async function serve() {
+function parseServeArgs(args) {
+  const o = { configFile: process.env.AIUP_CONFIG_FILE || '', allowHttp: false };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], [flag, inline] = a.startsWith('--') && a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a];
+    if (flag === '--config-file') o.configFile = inline ?? args[++i] ?? die(`--config-file needs a value.\n\n${HELP}`, 2);
+    else if (flag === '--allow-localhost-http') o.allowHttp = true;
+    else die(`Unknown option: ${a}\n\n${HELP}`, 2);
+  }
+  return o;
+}
+
+// File mode: the settings come from the file alone. Its folder must exist (a mounted volume), so a wrong path is an
+// error at once, not a portal that waits forever.
+function fileServer(o) {
+  const dir = path.dirname(path.resolve(o.configFile));
+  try { if (!fs.statSync(dir).isDirectory()) throw new Error(); } catch { die(`The user portal cannot start: the folder of --config-file (${dir}) does not exist. Mount the settings Secret there as a volume.`); }
+  const ignored = CONFIG_KEYS.filter(k => process.env[k]);
+  if (ignored.length) console.error(`Settings come from ${o.configFile}; ignoring ${ignored.join(', ')} in the environment.`);
+  return createConfigRuntime({ file: o.configFile, allowHttp: o.allowHttp });
+}
+
+async function serve(args) {
+  const o = parseServeArgs(args);
   let server;
-  try { server = createApp(process.env); } catch (err) { die(`The user portal cannot start: ${err.message}`); }
+  try { server = o.configFile ? fileServer(o) : createApp(process.env); } catch (err) { die(`The user portal cannot start: ${err.message}`); }
   const port = Number(process.env.PORT) || 3000;
   // Dev sign-in lets anyone in as DEV_LOGIN_EMAIL, so it listens on this machine only.
-  const host = process.env.DEV_LOGIN_EMAIL ? '127.0.0.1' : undefined;
+  const host = process.env.DEV_LOGIN_EMAIL && !o.configFile ? '127.0.0.1' : undefined;
   const err = await listen(server, port, host);
   if (err) die(`The user portal cannot listen on port ${port}: ${err.message}`);
   console.log(`AI User Portal ${pkg.version} listening on ${host || ''}:${port}`);
@@ -213,5 +244,6 @@ if (cmd === '--version' || cmd === '-v' || cmd === 'version') console.log(pkg.ve
 else if (cmd === 'help' || cmd === '--help' || cmd === '-h') console.log(HELP);
 else if (cmd === 'admin') await admin(rest);
 else if (cmd === 'up' || cmd === 'down') await headless(cmd, rest);
-else if (cmd === undefined || cmd === 'serve') await serve();
+else if (cmd === undefined) await serve([]);
+else if (cmd === 'serve') await serve(rest);
 else die(`Unknown command: ${cmd}\n\n${HELP}`, 2);

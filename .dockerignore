@@ -16,6 +16,8 @@
 !onboard.js
 !headless.js
 !decisions.js
+!portal-config.js
+!portal-runtime.js
 !public/*.html
 !public/*.jsx
 !public/*.css

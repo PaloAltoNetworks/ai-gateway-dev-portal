@@ -26,6 +26,8 @@ on:
       - 'onboard.js'
       - 'headless.js'
       - 'decisions.js'
+      - 'portal-config.js'
+      - 'portal-runtime.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'
