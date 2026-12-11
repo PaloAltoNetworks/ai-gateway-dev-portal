@@ -16,7 +16,10 @@ name: Release
 #      checked with the commands of docs/install.html#verify before and after publishing.
 # The release notes are that version's section of CHANGELOG.md, plus any versions after the last published release.
 # CI makes every pull request that changes the app raise the version and add the section, so a version already
-# tagged means nothing to publish. A tag can't be moved: if a build fails after tagging, raise the version again.
+# tagged means nothing to publish. A tag can't be moved: if a build fails after tagging, rerun its failed jobs, and if
+# that can't fix it, raise the version again.
+# Sigstore's public transparency log sometimes answers 500, so each attestation is tried up to three times, 30 s
+# and then 2 minutes apart. test/build-files.test.js keeps every attest step that way.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
 on:
   push:
@@ -256,6 +259,48 @@ jobs:
       # One attestation that names every file of the release.
       - name: Attest the binaries and SHA256SUMS
         id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+            dist/ai-user-portal-hosted.yaml
+            dist/ai-user-portal-rbac.yaml
+            dist/ai-user-portal-namespace.yaml
+            dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-binaries.cdx.json
+            dist/ai-user-portal-image.cdx.json
+            dist/SHA256SUMS
+      - name: Wait for the transparency log
+        if: steps.attest.outcome == 'failure'
+        run: sleep 30
+      - name: Attest the binaries and SHA256SUMS, second try
+        id: attest-retry
+        if: steps.attest.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+            dist/ai-user-portal-hosted.yaml
+            dist/ai-user-portal-rbac.yaml
+            dist/ai-user-portal-namespace.yaml
+            dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-binaries.cdx.json
+            dist/ai-user-portal-image.cdx.json
+            dist/SHA256SUMS
+      - name: Wait for the transparency log
+        if: steps.attest-retry.outcome == 'failure'
+        run: sleep 120
+      - name: Attest the binaries and SHA256SUMS, last try
+        id: attest-last
+        if: steps.attest-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -272,6 +317,36 @@ jobs:
             dist/SHA256SUMS
       - name: Attest the binaries' SBOM
         id: sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+          sbom-path: dist/ai-user-portal-binaries.cdx.json
+      - name: Wait for the transparency log
+        if: steps.sbom.outcome == 'failure'
+        run: sleep 30
+      - name: Attest the binaries' SBOM, second try
+        id: sbom-retry
+        if: steps.sbom.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/ai-user-portal-linux-x64
+            dist/ai-user-portal-linux-arm64
+            dist/ai-user-portal-darwin-arm64
+            dist/ai-user-portal-darwin-x64
+          sbom-path: dist/ai-user-portal-binaries.cdx.json
+      - name: Wait for the transparency log
+        if: steps.sbom-retry.outcome == 'failure'
+        run: sleep 120
+      - name: Attest the binaries' SBOM, last try
+        id: sbom-last
+        if: steps.sbom-retry.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -284,8 +359,8 @@ jobs:
       # release download and cosign: no GitHub login, no GitHub API. One attestation names every file.
       - name: Sigstore bundles
         env:
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path || steps.attest-retry.outputs.bundle-path || steps.attest-last.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path || steps.sbom-retry.outputs.bundle-path || steps.sbom-last.outputs.bundle-path }}
         working-directory: dist
         run: |
           for f in ai-user-portal-* SHA256SUMS; do cp "$BUNDLE" "$f.sigstore.json"; done
@@ -399,6 +474,33 @@ jobs:
       # Stored next to the image in GHCR, under its digest (both tags point to it). No storage record:
       # that needs the extra artifact-metadata permission and verifying does not use it.
       - name: Attest the image
+        id: provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait for the transparency log
+        if: steps.provenance.outcome == 'failure'
+        run: sleep 30
+      - name: Attest the image, second try
+        id: provenance-retry
+        if: steps.provenance.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait for the transparency log
+        if: steps.provenance-retry.outcome == 'failure'
+        run: sleep 120
+      - name: Attest the image, last try
+        id: provenance-last
+        if: steps.provenance-retry.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -423,6 +525,34 @@ jobs:
       # Stored next to the image in GHCR, like its provenance, and published with the release.
       - name: Attest the image's SBOM
         id: sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom/ai-user-portal-image.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait for the transparency log
+        if: steps.sbom.outcome == 'failure'
+        run: sleep 30
+      - name: Attest the image's SBOM, second try
+        id: sbom-retry
+        if: steps.sbom.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom/ai-user-portal-image.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait for the transparency log
+        if: steps.sbom-retry.outcome == 'failure'
+        run: sleep 120
+      - name: Attest the image's SBOM, last try
+        id: sbom-last
+        if: steps.sbom-retry.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -432,7 +562,7 @@ jobs:
           create-storage-record: false
       - name: Keep the SBOM and its bundle for the release
         env:
-          BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+          BUNDLE: ${{ steps.sbom.outputs.bundle-path || steps.sbom-retry.outputs.bundle-path || steps.sbom-last.outputs.bundle-path }}
         run: cp "$BUNDLE" sbom/ai-user-portal-image.sbom.sigstore.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

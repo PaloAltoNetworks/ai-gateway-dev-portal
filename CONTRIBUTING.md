@@ -56,7 +56,7 @@ Every push to `main` that changes the app runs [release.yml](.github/workflows/r
 - Build provenance for each file and the image, signed as `release.yml@refs/tags/v<version>`, with each file's Sigstore bundle next to it as `<file>.sigstore.json`.
 - CycloneDX SBOMs for the binaries and the image, attested the same way.
 
-The release verifies its files with the commands on [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) ([verify-release.sh](.github/scripts/verify-release.sh)) before it publishes them, and checks the published downloads after.
+The release verifies its files with the commands on [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) ([verify-release.sh](.github/scripts/verify-release.sh)) before it publishes them, and checks the published downloads after. `dev/check-release.sh vX.Y.Z` runs the same check from your computer, and runs the binary and the image too.
 
 Changes to `docs/` deploy the site through [pages.yml](.github/workflows/pages.yml).
 
@@ -64,7 +64,7 @@ Dependabot keeps the pinned actions and base images current ([dependabot.yml](.g
 
 ### For maintainers
 
-- **Release tags.** `v*` tags can be created only with a deploy key (ruleset `release tags`), and the only one is the `release` environment's secret `RELEASE_TAG_KEY`. To replace it: `ssh-keygen -t ed25519 -N '' -f key`, add `key.pub` as a deploy key with write access, store `key` as `RELEASE_TAG_KEY` in the `release` environment, and delete both files. A tag can't be moved or deleted, and releases are immutable, so if a build fails after tagging, raise the version again.
+- **Release tags.** `v*` tags can be created only with a deploy key (ruleset `release tags`), and the only one is the `release` environment's secret `RELEASE_TAG_KEY`. To replace it: `ssh-keygen -t ed25519 -N '' -f key`, add `key.pub` as a deploy key with write access, store `key` as `RELEASE_TAG_KEY` in the `release` environment, and delete both files. A tag can't be moved or deleted, and releases are immutable, so if a build fails after tagging, rerun its failed jobs (`gh run rerun ID --failed`), and if that can't fix it, raise the version again.
 - **Image visibility.** A new image package on GitHub starts private. An organization admin must set it to Public once in the package settings, or pulls without credentials fail.
 
 ## License

@@ -12,6 +12,7 @@ Everything here is for working on the apps. None of it ships in the binary or th
 | `bun --watch dev/kit.js` | Every UI component in every state, on the real styles, at http://localhost:3030 ([kit.html](kit.html)). |
 | `bun dev/shoot.js OUT_DIR URL…` | Screenshots of the dev servers in light and dark, at desktop and phone width. |
 | `node dev/diagrams.js` | Redraws the diagrams in `docs/architecture.html`. |
+| `dev/check-release.sh [vX.Y.Z]` | Checks a published release as someone installing it would: downloads it without a token, verifies it with cosign, then runs this computer's binary and the image and checks their version. Needs curl, jq, cosign and docker. |
 
 ## Stand-ins the tests use
 
