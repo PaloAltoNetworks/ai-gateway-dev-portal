@@ -31,6 +31,8 @@ on:
       - 'console-state.js'
       - 'kube.js'
       - 'publish.js'
+      - 'kubeconfig.js'
+      - 'modeb.js'
       - 'deploy/hosted.yaml'
       - 'public/**'
       - 'package.json'

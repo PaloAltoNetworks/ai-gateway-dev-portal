@@ -170,7 +170,8 @@ docker run -d --name ai-user-portal --restart unless-stopped \
 <p>The <code>ai-user-portal</code> volume records which keys the portal has shown, because <strong>Show key</strong> shows each key once. Keep it when you upgrade. Without it, the portal shows no keys.</p>
 
 <h2 id="kubernetes">Kubernetes</h2>
-<p>You need <code>kubectl</code> access that can create a namespace, a Role and a RoleBinding, and an ingress controller.</p>
+<p>The quickest way is <strong>Your cluster</strong> on the Deploy page. It uses the kubeconfig on your computer, which the console never saves. Confirm the context, cluster and namespace, review what will change, then click <strong>Deploy</strong>. The namespace must exist. Later changes update only the settings Secret, and the portal picks them up without a restart.</p>
+<p>To apply the files yourself, for GitOps for example, you need <code>kubectl</code> access that can create a namespace, a Role and a RoleBinding, and an ingress controller.</p>
 <ol>
   <li>On the Deploy page, choose <strong>Kubernetes</strong> and download <code>portal.yaml</code>. Set replicas under <strong>Scale</strong>.</li>
   <li>Check the ingress class. If <code>kubectl get ingressclass</code> shows no default class, uncomment <code>ingressClassName</code> in <code>portal.yaml</code> and set it to your controller's class, for example <code>nginx</code>. Without it the rollout succeeds but the address gets no answer.</li>

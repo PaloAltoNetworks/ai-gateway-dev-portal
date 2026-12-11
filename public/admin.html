@@ -171,6 +171,7 @@ const useFiles = (path, keep) => {
     let live = true;
     setState(s => (last.current === keep ? { data: s.data } : {}));
     last.current = keep;
+    if (!path) return undefined;
     api(path).then(data => live && setState({ data }), error => live && setState({ error }));
     return () => { live = false; };
   }, [path, tick]);
@@ -211,12 +212,13 @@ const Commands = ({ commands }) => commands.map((c, i) =>
 
 /* ── Deploy ─────────────────────────────────────────────────────────────── */
 const TARGETS = [
+  { value: 'cluster', label: 'Your cluster', icon: 'kubernetes' },
   { value: 'docker', label: 'Docker', icon: 'docker' },
   { value: 'kubernetes', label: 'Kubernetes', icon: 'kubernetes' },
   { value: 'linux', label: 'Linux', icon: 'linux' },
 ];
 const isTarget = t => TARGETS.some(x => x.value === t);
-const savedTarget = () => { try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : 'docker'; } catch { return 'docker'; } };
+const savedTarget = () => { try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : 'cluster'; } catch { return 'cluster'; } };
 const saveTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} };
 
 /* The last step on every target: the console checks the deployed portal from this computer. */
@@ -259,6 +261,99 @@ const CheckList = ({ checks }) => (
     ))}
   </ul>
 );
+
+/* ── Your cluster: deploy with this computer's kubeconfig. The target is confirmed by name, a dry run shows what
+   changes (secrets only as changed or unchanged), then apply and the checks. Nothing here shows a value. ── */
+const ACTION_TONE = { create: 'success', update: 'warning', unchanged: undefined };
+const ClusterDeploy = ({ me }) => {
+  const info = useApi('api/cluster');
+  const runSt = useApi('api/cluster/run');
+  const d = info.data;
+  const [ctx, setCtx] = useState('');
+  const [ns, setNs] = useState('');
+  const [replicas, setReplicas] = useState(2);
+  const [ok, setOk] = useState({});
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [issuer, setIssuer] = useState(null);
+  useEffect(() => {
+    if (!d?.contexts?.length || ctx) return;
+    const c = d.contexts.find(x => x.name === d.saved?.context) || d.contexts.find(x => x.current) || d.contexts[0];
+    setCtx(c.name); setNs(d.saved?.namespace || c.namespace); if (d.saved?.replicas) setReplicas(d.saved.replicas);
+  }, [d]);
+  const cur = d?.contexts?.find(x => x.name === ctx);
+  const confirmed = cur && ok.context && ok.cluster && ok.namespace;
+  const body = () => ({ context: ctx, namespace: ns.trim(), replicas, confirm: confirmed ? { context: ctx, cluster: cur.cluster, namespace: ns.trim() } : {} });
+  const reset = () => { setOk({}); setPlan(null); setNotice(null); setIssuer(null); };
+  const run = runSt.data?.run;
+  const running = run && run.step !== 'done';
+  useEffect(() => { if (!running) return undefined; const t = setTimeout(runSt.reload, 1500); return () => clearTimeout(t); }, [runSt.data]);
+  const review = async () => { setBusy('plan'); setNotice(null); const r = await post('api/cluster/plan', body()); setBusy(null); if (r.ok) setPlan(r); else setNotice(r.error); };
+  const deploy = async confirmIssuer => {
+    setBusy('apply'); setNotice(null);
+    const r = await post('api/cluster/apply', { ...body(), ...(confirmIssuer && { confirmIssuer }) });
+    setBusy(null);
+    if (r.code === 'CONFIRM_ISSUER') return setIssuer(r.confirm);
+    setIssuer(null);
+    if (!r.ok) setNotice(r.error); else setPlan(null);
+    runSt.reload();
+  };
+  const rollback = async () => { setBusy('rollback'); const r = await post('api/cluster/rollback', {}); setBusy(null); if (!r.ok) setNotice(r.error); runSt.reload(); };
+  return (
+    <Loaded state={info} what="your kubeconfig" skeleton={<SkeletonLines rows={4} />}>{k => !k.available ? (
+      <Alert tone="info">There is no kubeconfig on this computer. Sign in to your cluster with its CLI, or use the Kubernetes files.</Alert>
+    ) : (
+      <div className="stack">
+        <div className="cluster-grid">
+          <Field label="Context">
+            <select className="input" value={ctx} onChange={e => { setCtx(e.target.value); setNs(k.contexts.find(x => x.name === e.target.value)?.namespace || 'default'); reset(); }}>
+              {k.contexts.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Namespace" help="It must exist already."><Input value={ns} mono onChange={v => { setNs(v); reset(); }} /></Field>
+          <Field label="Replicas"><NumberInput min={1} max={50} value={replicas} onChange={v => { if (v != null) { setReplicas(v); setPlan(null); } }} aria-label="Replicas" /></Field>
+        </div>
+        {cur && (
+          <Card title="Deploy here?">
+            <div className="stack tight">
+              <Checkbox checked={!!ok.context} onChange={v => setOk(o => ({ ...o, context: v }))}>Context <Code>{cur.name}</Code></Checkbox>
+              <Checkbox checked={!!ok.cluster} onChange={v => setOk(o => ({ ...o, cluster: v }))}>Cluster <Code>{cur.cluster}</Code> at {cur.server}</Checkbox>
+              <Checkbox checked={!!ok.namespace} onChange={v => setOk(o => ({ ...o, namespace: v }))}>Namespace <Code>{ns.trim() || '–'}</Code></Checkbox>
+            </div>
+          </Card>
+        )}
+        {notice && <Alert tone="danger">{notice}</Alert>}
+        {issuer && (
+          <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'apply'} onClick={() => deploy(issuer.to)}>Deploy with this provider</Button>}>
+            <div>This changes who signs people in.</div>
+            <div className="alert-sub">From <Code>{issuer.from}</Code> to <Code>{issuer.to}</Code>.</div>
+          </Alert>
+        )}
+        <div className="publish-actions">
+          <Button disabled={!confirmed || running} loading={busy === 'plan'} onClick={review}>Review changes</Button>
+          <Button variant="primary" disabled={!plan || running || !me.signIn} loading={busy === 'apply' || running} onClick={() => deploy()}>Deploy</Button>
+          {runSt.data?.canRollback && run?.step === 'done' && !run.ok && <Button loading={busy === 'rollback'} onClick={rollback}>Roll back to {runSt.data.lastGood.label}</Button>}
+        </div>
+        {plan && (
+          <ul className="plan-list" aria-label="Changes">
+            {plan.objects.map(o => (
+              <li key={`${o.kind}/${o.name}`}><Tag tone={ACTION_TONE[o.action]}>{o.action}</Tag> {o.kind} <Code>{o.name}</Code>{o.settings && o.settings !== 'new' && <span className="hint"> · settings {o.settings}</span>}</li>
+            ))}
+          </ul>
+        )}
+        {run && (
+          <div aria-live="polite">
+            {running && <div className="hint">{RUN_STEP[run.step]}: revision <Code>{run.label}</Code>…</div>}
+            {run.step === 'done' && run.ok && <Alert tone="success">{run.kind === 'rollback' ? 'Rolled back.' : 'Deployed.'} The portal runs revision <Code>{run.label}</Code>.</Alert>}
+            {run.step === 'done' && !run.ok && run.error && <Alert tone="danger">{run.error}</Alert>}
+            {run.checks && <CheckList checks={run.checks} />}
+          </div>
+        )}
+      </div>
+    )}</Loaded>
+  );
+};
 
 /* ── Publish (hosted): the console writes the portal's settings Secret, waits for the portal, and checks it.
    No value is ever shown here: settings are listed by name, and secrets only as "in the Secret". ── */
@@ -419,7 +514,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
   const choose = t => { saveTarget(t); go('deploy', t); };
   const [replicas, setReplicas] = useState(2);
   const r = useDebounced(replicas, 400);
-  const gen = useFiles(`api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
+  const gen = useFiles(target === 'cluster' ? null : `api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
   const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
 
   return (
@@ -438,12 +533,13 @@ const DeployPage = ({ me, doc, sub, go }) => {
       )}
       <Segmented aria-label="Target" className="deploy-target" value={target} onChange={choose} block={phone}
         options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
+      {target === 'cluster' ? <ClusterDeploy me={me} /> : (
       <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
         <>
           <Steps items={deploySteps(target, g, { secrets, me })} />
           <div className="guide"><ArrowLink external href={doc(`deploy.html#${target}`)}>Read the guide</ArrowLink></div>
         </>
-      )}</Loaded>
+      )}</Loaded>)}
       {target === 'kubernetes' && <><hr className="rule" /><ScaleSection replicas={replicas} setReplicas={setReplicas} doc={doc} /></>}
     </>
   );

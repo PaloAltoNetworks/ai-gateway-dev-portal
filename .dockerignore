@@ -21,6 +21,9 @@
 !console-state.js
 !kube.js
 !publish.js
+!kubeconfig.js
+!modeb.js
+!deploy/hosted.yaml
 !public/*.html
 !public/*.jsx
 !public/*.css
