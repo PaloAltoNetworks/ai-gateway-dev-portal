@@ -5,7 +5,7 @@ name: Dependencies
 #    patch version and adds a CHANGELOG.md section. A push made with GITHUB_TOKEN starts no workflow, so it
 #    then starts CI on the branch itself, and those are the checks on the new commit. That run first merges
 #    main as prepare saw it, so it checks what merging gives, not only the branch.
-# 2. merge: waits for CI on the pull request's latest commit and merges it, if main has not moved since. A merge made with GITHUB_TOKEN
+# 2. merge: waits for CI on the pull request's latest commit and squash-merges it (main takes only squash merges, which GitHub signs), if main has not moved since. A merge made with GITHUB_TOKEN
 #    starts no workflow either, so for an image change it then starts Release, GitHub Pages and CI on main.
 # Major updates wait for a person, and so does a pull request that touches files Dependabot does not manage.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
@@ -124,7 +124,7 @@ jobs:
         if: env.MAJOR != 'true'
         env:
           SHA: ${{ steps.ci.outputs.sha }}
-        run: gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$SHA"
+        run: gh pr merge "$PR" --repo "$REPO" --squash --match-head-commit "$SHA"
       - name: Release the new image
         if: env.MAJOR != 'true' && needs.prepare.outputs.image == 'true'
         run: |

@@ -50,6 +50,8 @@ The realm in `dev/keycloak/aiup-realm.json` is for local testing only: its clien
 
 Keep each pull request to one change, say what it changes and why, and make sure the checks pass. A maintainer reviews and merges.
 
+`main` takes changes only through a pull request: no direct pushes, force pushes or deletion, for admins too. A pull request merges only once **Test and build**, **Secret scan** and **Container scan** pass, and only as a squash merge, which GitHub signs, so every commit on `main` is signed. Tags `v*` are made only by the release workflow and can never be moved or deleted.
+
 Every pull request runs `bun test` and a build, a secret scan of the git history with gitleaks, and a Trivy scan of the container image (`.github/workflows/ci.yml`). If a test or dev tool needs a fake secret, start its value with `dev-only-` or `test-` so the secret scan allows it.
 
 Each release's notes are generated from the pull requests merged since the previous release, so the pull request title is the changelog entry.
