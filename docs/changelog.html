@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-30-0">
+<div class="when"><a href="#v1-30-0">1.30.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>The hosted install comes as a kustomize base.</p>
+<ul><li><strong><code>ai-user-portal-kustomize.tar.gz</code> on each release.</strong> It has the install file with the image pinned by digest, and a <code>kustomization.yaml</code> that generates the ConfigMap <code>aiup-install</code>. Your overlay is <code>namespace:</code> and a <code>configMapGenerator</code> with <code>behavior: merge</code> and two literals, <code>AIUP_PUBLIC_ORIGIN</code> and <code>AIUP_BASE_PATH</code>, with no patches.</li><li><strong>The console restarts when its address changes.</strong> kustomize adds a hash of the values to the ConfigMap's name, so a new address rolls out on its own.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-29-0">
 <div class="when"><a href="#v1-29-0">1.29.0</a><span>11 December 2026</span></div>
 <div class="notes">

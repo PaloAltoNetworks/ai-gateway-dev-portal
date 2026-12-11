@@ -1,0 +1,25 @@
+# AI User Portal, hosted, as a kustomize base: ai-user-portal-kustomize.tar.gz on each release holds this file and the
+# install file with the image pinned by digest, without its ConfigMap aiup-install, which this file generates. An
+# overlay sets the namespace and the console's address with no patches:
+#
+#   namespace: team-ai
+#   resources: [base]
+#   configMapGenerator:
+#     - name: aiup-install
+#       behavior: merge
+#       literals:
+#         - AIUP_PUBLIC_ORIGIN=https://admin.example.com
+#         - AIUP_BASE_PATH=
+#
+# kustomize adds a hash of the values to the ConfigMap's name, so the console restarts when they change.
+# The permissions file (ai-user-portal-rbac.yaml) is not part of this base: whoever owns RBAC applies it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-user-portal
+resources:
+  - ai-user-portal-hosted.yaml
+configMapGenerator:
+  - name: aiup-install
+    literals:
+      - AIUP_PUBLIC_ORIGIN=https://admin.example.com
+      - AIUP_BASE_PATH=

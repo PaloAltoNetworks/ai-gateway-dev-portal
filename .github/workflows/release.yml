@@ -35,6 +35,7 @@ on:
       - 'modeb.js'
       - 'preflight.js'
       - 'deploy/**'
+      - '.github/scripts/kustomize-base.mjs'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'
@@ -163,6 +164,12 @@ jobs:
           # The header comment names the placeholder; only an image reference left unrendered is an error.
           if grep -q '@IMAGE_DIGEST' dist/ai-user-portal-hosted.yaml; then echo "::error::An image in the install file still has @IMAGE_DIGEST."; exit 1; fi
           grep -n 'image:' dist/ai-user-portal-hosted.yaml
+      # The same install as a kustomize base (docs/deploy.html#kustomize), checked to build. kubectl is on the runner.
+      - name: Kustomize base
+        run: |
+          node .github/scripts/kustomize-base.mjs dist/ai-user-portal-hosted.yaml dist/kustomize
+          kubectl kustomize dist/kustomize > /dev/null
+          tar -czf dist/ai-user-portal-kustomize.tar.gz -C dist/kustomize kustomization.yaml ai-user-portal-hosted.yaml
       # The permissions file and the optional namespace have no image; they go out as they are.
       - name: Permissions and namespace files
         run: |
@@ -185,6 +192,7 @@ jobs:
             dist/ai-user-portal-hosted.yaml
             dist/ai-user-portal-rbac.yaml
             dist/ai-user-portal-namespace.yaml
+            dist/ai-user-portal-kustomize.tar.gz
             dist/SHA256SUMS
       - name: Publish the release
         env:
@@ -196,7 +204,7 @@ jobs:
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
-            dist/ai-user-portal-namespace.yaml dist/SHA256SUMS
+            dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS
 
   image:
     needs: test

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.30.0 · 11 December 2026
+
+The hosted install comes as a kustomize base.
+
+- **`ai-user-portal-kustomize.tar.gz` on each release.** It has the install file with the image pinned by digest, and a `kustomization.yaml` that generates the ConfigMap `aiup-install`. Your overlay is `namespace:` and a `configMapGenerator` with `behavior: merge` and two literals, `AIUP_PUBLIC_ORIGIN` and `AIUP_BASE_PATH`, with no patches.
+- **The console restarts when its address changes.** kustomize adds a hash of the values to the ConfigMap's name, so a new address rolls out on its own.
+
 ## 1.29.0 · 11 December 2026
 
 Check which hosted install file you may apply before you apply anything.
