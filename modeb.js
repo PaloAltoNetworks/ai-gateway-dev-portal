@@ -1,7 +1,7 @@
 // Deploy to Kubernetes from the admin console on the operator's computer (Mode B), with their kubeconfig.
 //
 // The objects are the user portal's half of the hosted install (deploy/hosted.yaml: its service account, Show key
-// ConfigMap and Role, settings Secret, Deployment and Service), moved to the namespace the operator confirms, plus an
+// ConfigMap, settings Secret, Deployment and Service; deploy/rbac.yaml: its Role and RoleBinding), moved to the namespace the operator confirms, plus an
 // Ingress for the portal's address. One source, so the two modes cannot drift. The image is the console's own version,
 // pinned by the digest the registry gives for it. Nothing is cluster-scoped: the namespace must exist.
 //
@@ -9,6 +9,7 @@
 // Secret, whether its settings change. Never a value. apply(): the same objects, applied with the console's field
 // manager, skipping the unchanged ones, so a later change re-applies only the Secret.
 import hostedYaml from './deploy/hosted.yaml' with { type: 'text' };
+import rbacYaml from './deploy/rbac.yaml' with { type: 'text' };
 import { IMAGE, basePathOf } from './config.js';
 import { PORTAL_SECRET, PORTAL_KEY, b64, unb64 } from './kube.js';
 import { ClusterError } from './kubeconfig.js';
@@ -39,7 +40,7 @@ export async function resolveImage(image = IMAGE, { fetchImpl = fetch } = {}) {
 // The objects to apply. image: name@sha256:… doc: the settings file for the Secret ({ revision, settings }).
 // resourceVersion: the Secret's, when it exists, so a write based on an old read fails.
 export function portalObjects({ namespace, image, replicas = 2, publicUrl, ingressClass, doc, resourceVersion }) {
-  const out = Bun.YAML.parse(hostedYaml).filter(o => PORTAL_KINDS.has(o.kind) && PORTAL_NAMES.has(o.metadata?.name)).map(o => {
+  const out = [...Bun.YAML.parse(hostedYaml), ...Bun.YAML.parse(rbacYaml)].filter(o => PORTAL_KINDS.has(o.kind) && PORTAL_NAMES.has(o.metadata?.name)).map(o => {
     const x = structuredClone(o);
     x.metadata.namespace = namespace;
     if (x.kind === 'RoleBinding') x.subjects = x.subjects.map(s => ({ ...s, namespace }));

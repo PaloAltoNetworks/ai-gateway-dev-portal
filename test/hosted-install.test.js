@@ -1,15 +1,19 @@
-// The hosted install (deploy/hosted.yaml) holds the brief's security properties, so an edit cannot quietly widen them:
-// the console may get, update and patch two Secrets by name and nothing else; the portal mounts its Secret read-only
-// as a whole volume; the images are pinned by digest at release; nothing is cluster-wide.
+// The hosted install holds the brief's security properties, so an edit cannot quietly widen them: the console may get,
+// update and patch two Secrets by name and nothing else; the portal mounts its Secret read-only as a whole volume; the
+// images are pinned by digest at release; nothing is cluster-wide. It is two files: deploy/hosted.yaml, which a deploy
+// identity with only workload permissions can apply, and deploy/rbac.yaml, which whoever owns RBAC applies once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { STATE_SECRET } from '../console-state.js';
 import { PORTAL_SECRET, PORTAL_KEY } from '../kube.js';
 
 const root = path.resolve(import.meta.dir, '..');
-const docs = Bun.YAML.parse(fs.readFileSync(path.join(root, 'deploy/hosted.yaml'), 'utf8'));
+const read = f => Bun.YAML.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+const app = read('deploy/hosted.yaml'), rbac = read('deploy/rbac.yaml');
+const docs = [...app, ...rbac];
 const all = kind => docs.filter(d => d.kind === kind);
 const one = (kind, name) => docs.find(d => d.kind === kind && d.metadata.name === name) || assert.fail(`${kind} ${name} is missing`);
 
@@ -23,7 +27,7 @@ test('the console\'s Role: get, update and patch on its two Secrets by name, and
   const role = one('Role', 'aiup-console');
   assert.deepEqual(role.rules, [{ apiGroups: [''], resources: ['secrets'], resourceNames: [STATE_SECRET, PORTAL_SECRET], verbs: ['get', 'update', 'patch'] }]);
   const binding = one('RoleBinding', 'aiup-console');
-  assert.deepEqual(binding.subjects, [{ kind: 'ServiceAccount', name: 'aiup-console', namespace: 'ai-user-portal' }]);
+  assert.deepEqual(binding.subjects, [{ kind: 'ServiceAccount', name: 'aiup-console' }]);
   assert.deepEqual(binding.roleRef, { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name: 'aiup-console' });
   // No Role anywhere gives create, delete, list, watch, or a wildcard.
   for (const r of all('Role')) for (const rule of r.rules) {
@@ -34,6 +38,56 @@ test('the console\'s Role: get, update and patch on its two Secrets by name, and
   // The portal's account gets only the Show key ConfigMap, as before.
   assert.deepEqual(one('Role', 'aiup-portal-reveals').rules, [{ apiGroups: [''], resources: ['configmaps'], resourceNames: ['aiup-portal-reveals'], verbs: ['get', 'update'] }]);
   assert.equal(one('RoleBinding', 'aiup-portal-reveals').subjects[0].name, 'aiup-portal');
+});
+
+test('the app file has no RBAC, so a deploy identity with only workload permissions can apply it', () => {
+  // Kubernetes' edit role and GKE's container.developer cannot create Roles or RoleBindings, by design.
+  const rbacKinds = new Set(['Role', 'RoleBinding', 'ClusterRole', 'ClusterRoleBinding']);
+  assert.deepEqual(app.filter(d => rbacKinds.has(d.kind)).map(d => `${d.kind} ${d.metadata.name}`), []);
+  // The permissions file holds Roles and RoleBindings only, and nothing that runs.
+  for (const d of rbac) assert.ok(['Role', 'RoleBinding', 'Namespace'].includes(d.kind), `${d.kind} ${d.metadata.name} belongs in the app file`);
+});
+
+test('each binding names a service account in the app file and a Role in the permissions file, so either can go first', () => {
+  const accounts = new Set(app.filter(d => d.kind === 'ServiceAccount').map(d => d.metadata.name));
+  const roles = new Set(rbac.filter(d => d.kind === 'Role').map(d => d.metadata.name));
+  const bindings = rbac.filter(d => d.kind === 'RoleBinding');
+  assert.equal(bindings.length, 2);
+  for (const b of bindings) {
+    assert.equal(b.roleRef.kind, 'Role');
+    assert.ok(roles.has(b.roleRef.name), `${b.metadata.name} binds a Role the file has`);
+    for (const s of b.subjects) {
+      assert.equal(s.kind, 'ServiceAccount');
+      assert.ok(accounts.has(s.name), `${b.metadata.name} binds ${s.name}, which the app file creates`);
+      // Kubernetes takes the binding's namespace for a subject without one. kustomize's namespace: does not rewrite
+      // subjects, so a fixed namespace here would bind a service account that does not exist after an overlay.
+      assert.equal(s.namespace, undefined, `${b.metadata.name}: no namespace on the subject`);
+    }
+  }
+});
+
+test('with a kustomization that sets namespace, every object and binding moves to it', { skip: !Bun.which('kubectl') && 'kubectl is not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-kust-'));
+  try {
+    fs.copyFileSync(path.join(root, 'deploy/hosted.yaml'), path.join(dir, 'hosted.yaml'));
+    fs.copyFileSync(path.join(root, 'deploy/rbac.yaml'), path.join(dir, 'rbac.yaml'));
+    fs.writeFileSync(path.join(dir, 'kustomization.yaml'), 'namespace: team-ai\nresources: [hosted.yaml, rbac.yaml]\n');
+    const p = Bun.spawn(['kubectl', 'kustomize', dir], { stdout: 'pipe', stderr: 'pipe' });
+    const out = await new Response(p.stdout).text();
+    assert.equal(await p.exited, 0, await new Response(p.stderr).text());
+    const objs = Bun.YAML.parse(out);
+    for (const o of objs.filter(o => o.kind !== 'Namespace')) assert.equal(o.metadata.namespace, 'team-ai', `${o.kind} ${o.metadata.name}`);
+    for (const b of objs.filter(o => o.kind === 'RoleBinding')) for (const s of b.subjects) assert.ok(!s.namespace || s.namespace === 'team-ai');
+    assert.doesNotMatch(out, /namespace: ai-user-portal$/m, 'nothing is left in ai-user-portal');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the release attaches both files', () => {
+  const release = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
+  assert.ok(release.includes('cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml'));
+  assert.match(release, /gh release create[\s\S]*dist\/ai-user-portal-hosted\.yaml dist\/ai-user-portal-rbac\.yaml/);
+  assert.match(release, /subject-path:[\s\S]*dist\/ai-user-portal-rbac\.yaml/);
+  assert.ok(release.includes("- 'deploy/**'"));
 });
 
 test('both Secrets are created empty, so the console never needs create', () => {

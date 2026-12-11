@@ -24,6 +24,7 @@
 !kubeconfig.js
 !modeb.js
 !deploy/hosted.yaml
+!deploy/rbac.yaml
 !public/*.html
 !public/*.jsx
 !public/*.css
