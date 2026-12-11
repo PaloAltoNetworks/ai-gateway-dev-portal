@@ -6,7 +6,7 @@ name: Release
 #   the tag the admin console's generated deploy files use.
 # Each binary, SHA256SUMS and the image get a signed build provenance attestation, which
 # `gh attestation verify` checks (see docs/install.html).
-# The release notes are that version's section of CHANGELOG.md. CI makes every pull request that changes
+# The release notes are that version's section of CHANGELOG.md, plus any versions after the last published release. CI makes every pull request that changes
 # the app raise the version and add the section, so a version already released means nothing to publish.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
 on:
@@ -199,7 +199,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          node .github/scripts/changelog.mjs notes "$VERSION" > notes.md
+          # Every section since the last published release, so a version whose release failed is not left out.
+          last=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          node .github/scripts/changelog.mjs notes "$VERSION" "$last" > notes.md
           gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \

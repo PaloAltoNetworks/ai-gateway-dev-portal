@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { depsRelease, releases, day, feed, feedJson } from '../.github/scripts/changelog.mjs';
+import { depsRelease, releases, day, feed, feedJson, notes } from '../.github/scripts/changelog.mjs';
 
 const md = '# Changelog\n\n## 1.19.0 · 10 December 2026\n\nSomething.\n\n- **A thing.** Done.\n';
 
@@ -90,4 +90,17 @@ test('docs/changelog.json matches CHANGELOG.md and package.json', () => {
     assert.equal(parsed.entries[i].markdown, r.body);
     assert.ok(Object.keys(parsed.entries[i].sections).length > 0, `${r.version} has no parsed sections`);
   }
+});
+
+test('release notes carry every version since the last published release, so a failed release loses nothing', () => {
+  const rs = releases(`# Changelog\n\n## 1.3.0 · 3 May 2026\n\nThree.\n\n## 1.2.0 · 2 May 2026\n\nTwo.\n\n## 1.1.0 · 1 May 2026\n\nOne.\n`);
+  assert.equal(notes(rs, 'v1.3.0'), 'Three.\n');
+  assert.equal(notes(rs, 'v1.3.0', 'v1.2.0'), 'Three.\n', 'the previous version was published: just this one');
+  assert.equal(notes(rs, 'v1.3.0', ''), 'Three.\n');
+  const caught = notes(rs, 'v1.3.0', 'v1.1.0');
+  assert.match(caught, /^Also in this release: 1\.2\.0, whose own releases were not published\.\n\n## 1\.3\.0 · 3 May 2026\n\nThree\.\n\n## 1\.2\.0 · 2 May 2026\n\nTwo\.\n$/);
+  assert.equal(notes(rs, 'v1.3.0', 'v9.9.9'), 'Three.\n', 'an unknown last release: just this one');
+  assert.throws(() => notes(rs, 'v2.0.0'), /no section for v2\.0\.0/);
+  const wf = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.ok(wf.includes('node .github/scripts/changelog.mjs notes "$VERSION" "$last" > notes.md'));
 });
