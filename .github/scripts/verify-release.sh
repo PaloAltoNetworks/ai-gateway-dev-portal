@@ -10,11 +10,11 @@
 # the hosted install file must pin IMAGE by that digest; and the image's own attestation must verify.
 # The SBOMs (ai-user-portal-binaries.cdx.json, ai-user-portal-image.cdx.json) must be attested, by the same
 # workflow, against the binaries and the image, and be exactly what those attestations hold.
-# CERT_REF and CERT_TRIGGER default to what a consumer pins (docs/install.html#verify).
+# CERT_REF is the release's tag, refs/tags/vX.Y.Z; CERT_TRIGGER is push, the tag's push (docs/install.html#verify).
 set -euo pipefail
 dir=$1 image=$2
 repo=PaloAltoNetworks/ai-user-portal
-ref=${CERT_REF:-refs/heads/main}
+ref=${CERT_REF:?set CERT_REF to the release tag, refs/tags/vX.Y.Z}
 trigger=${CERT_TRIGGER:-push}
 case "$image" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) echo "::error::Name the image by digest, not '$image'"; exit 2 ;; esac
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.31.0 · 11 December 2026
+
+Releases can be checked with cosign alone, and each one is approved by a person and built from its tag.
+
+- **Built from a tag, with a new signing identity.** Each release is built from tag `vX.Y.Z`, which only an approved release run can create, and nobody can move or delete. Its provenance names `release.yml@refs/tags/vX.Y.Z` with trigger `push`, where earlier releases named `release.yml@refs/heads/main`. [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) gives the flags for both.
+- **Check a release with no GitHub account.** Every file comes with its Sigstore bundle, `<file>.sigstore.json`, so `cosign verify-blob-attestation` needs only the release download, and `cosign verify-attestation` checks the image by digest. Each release runs those exact commands on its own files before it publishes them, and on the published downloads after.
+- **SBOMs.** `ai-user-portal-binaries.cdx.json` and `ai-user-portal-image.cdx.json` (CycloneDX) list what the binaries and the image contain, the Bun runtime included. Both are attested, and the image's is also stored next to it in the registry.
+- **No release past a failing scan.** The release runs the tests and the container scan itself, and stops on any CRITICAL vulnerability or any HIGH one with a fix. Exceptions need a reason and an expiry.
+
 ## 1.30.0 · 11 December 2026
 
 The hosted install comes as a kustomize base.

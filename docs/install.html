@@ -147,15 +147,16 @@
 </table></div>
 
 <h3 id="verify">Check the download</h3>
-<p>The installer checks the binary against the release's <code>SHA256SUMS</code>. Each release also carries signed build provenance, which proves that the release workflow of this repository built the files and the image from <code>main</code>. Every file has its Sigstore bundle next to it in the release, <code>&lt;file&gt;.sigstore.json</code>, so you can check it with <a href="https://docs.sigstore.dev/cosign/system_config/installation/" target="_blank" rel="noopener">cosign</a> 3 or later, with no GitHub account. These are the identity flags:</p>
-<div class="code"><pre>ID=(--type https://slsa.dev/provenance/v1
-  --certificate-identity https://github.com/PaloAltoNetworks/ai-user-portal/.github/workflows/release.yml@refs/heads/main
+<p>The installer checks the binary against the release's <code>SHA256SUMS</code>. Each release also carries signed build provenance, which proves that the release workflow of this repository built the files and the image from the release's tag, <code>v1.2.3</code>, which only an approved release run can create. Every file has its Sigstore bundle next to it in the release, <code>&lt;file&gt;.sigstore.json</code>, so you can check it with <a href="https://docs.sigstore.dev/cosign/system_config/installation/" target="_blank" rel="noopener">cosign</a> 3 or later, with no GitHub account. These are the identity flags, for the version you install:</p>
+<div class="code"><pre>V=v1.31.0
+ID=(--type https://slsa.dev/provenance/v1
+  --certificate-identity https://github.com/PaloAltoNetworks/ai-user-portal/.github/workflows/release.yml@refs/tags/$V
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-github-workflow-repository PaloAltoNetworks/ai-user-portal
-  --certificate-github-workflow-ref refs/heads/main
+  --certificate-github-workflow-ref refs/tags/$V
   --certificate-github-workflow-trigger push)</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>A file from the release, such as the hosted install file or <code>SHA256SUMS</code>:</p>
-<div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download
+<div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/download/$V
 curl -fsSLO $BASE/ai-user-portal-hosted.yaml -fsSLO $BASE/ai-user-portal-hosted.yaml.sigstore.json
 cosign verify-blob-attestation "${ID[@]}" \
   --bundle ai-user-portal-hosted.yaml.sigstore.json ai-user-portal-hosted.yaml</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
@@ -166,6 +167,7 @@ cosign verify-blob-attestation "${ID[@]}" \
 cosign verify-blob-attestation "${SBOM[@]}" \
   --bundle ai-user-portal-binaries.sbom.sigstore.json ai-user-portal-linux-x64
 cosign verify-attestation "${SBOM[@]}" ghcr.io/paloaltonetworks/ai-user-portal@sha256:&lt;digest&gt;</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>Releases up to v1.30.0 were built from <code>main</code>: for those, put <code>refs/heads/main</code> in place of <code>refs/tags/$V</code> in both flags. Their image checks the same way; their files have no Sigstore bundles in the release, so check those with <code>gh attestation verify</code>, below. To accept both while you move over, replace the identity and ref flags with <code>--certificate-identity-regexp '^https://github\.com/PaloAltoNetworks/ai-user-portal/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+)$'</code>.</p>
 <p>Pin the digest, not the tag: a tag can be moved, a digest cannot. Each release runs these commands on its own files before it is published, and again on the published downloads. With the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> signed in, <code>gh attestation verify FILE --repo PaloAltoNetworks/ai-user-portal</code> checks the same provenance.</p>
 
 <h3 id="headless">Without a browser</h3>
