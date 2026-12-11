@@ -1,9 +1,9 @@
 // CHANGELOG.md is the one record of what changed in each release. This script turns it into the site's
 // Changelog page and a release's notes, and checks the two can't drift.
 //
-//   node .github/scripts/changelog.mjs build          write docs/changelog.html
-//   node .github/scripts/changelog.mjs check          fail if docs/changelog.html is stale, or if the version
-//                                                    in package.json has no section
+//   node .github/scripts/changelog.mjs build          write docs/changelog.html and docs/changelog.json
+//   node .github/scripts/changelog.mjs check          fail if docs/changelog.html or docs/changelog.json is stale,
+//                                                    or if the version in package.json has no section
 //   node .github/scripts/changelog.mjs notes 1.2.0    print that version's section (the release notes)
 //   node .github/scripts/changelog.mjs bumped BASE    fail if the app changed since BASE (a git ref) but the
 //                                                    version did not go up
@@ -19,7 +19,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SITE = 'https://paloaltonetworks.github.io/ai-user-portal';
+const REPO = 'PaloAltoNetworks/ai-user-portal';
+const PROJECT = 'gatewa';
+const PROJECT_NAME = 'Prisma AIRS AI User Portal';
 const OUT = join(root, 'docs/changelog.html');
+const JSON_OUT = join(root, 'docs/changelog.json');
 // What a release ships: a change to any of these needs a new version and a changelog section.
 export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'headless.js', 'decisions.js', 'public/', 'Dockerfile'];
 
@@ -115,6 +119,65 @@ ${footNote()}  </div>
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const day = (d = new Date()) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 const plain = s => String(s ?? '').replace(/[^\w.:@/+-]/g, '');
+
+function isoDate(date) {
+  const m = String(date || '').match(/^(\d{1,2}) ([A-Z][a-z]+) (\d{4})$/);
+  if (!m) return date || '';
+  const month = MONTHS.indexOf(m[2]);
+  if (month < 0) return date || '';
+  return `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+function parseEntryBody(body) {
+  const summaryLines = [];
+  const sections = {};
+  let currentSection = null;
+  let seenContent = false;
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const h = line.match(/^###\s+(.+)$/);
+    if (h) {
+      currentSection = h[1].trim();
+      sections[currentSection] ??= [];
+      seenContent = true;
+      continue;
+    }
+    if (/^- /.test(line)) {
+      const key = currentSection || 'Changes';
+      (sections[key] ??= []).push(line.slice(2).trim());
+      seenContent = true;
+      continue;
+    }
+    if (!seenContent && !currentSection) summaryLines.push(line);
+  }
+  return { summary: summaryLines.join(' '), sections };
+}
+
+export function feed(rs = releases(), currentVersion = version()) {
+  return {
+    project: PROJECT,
+    name: PROJECT_NAME,
+    repo: REPO,
+    current_version: currentVersion,
+    entries: rs.map(r => {
+      const { summary, sections } = parseEntryBody(r.body);
+      const anchor = `v${r.version.replace(/\./g, '-')}`;
+      return {
+        version: r.version,
+        date: isoDate(r.date),
+        summary,
+        sections,
+        markdown: r.body,
+        url: `${SITE}/changelog.html#${anchor}`,
+        release_url: `https://github.com/${REPO}/releases/tag/v${r.version}`,
+      };
+    }),
+  };
+}
+
+export const feedJson = (rs = releases(), currentVersion = version()) =>
+  JSON.stringify(feed(rs, currentVersion), null, 2) + '\n';
 export function depsRelease(md, base, deps, date = day()) {
   const [a, b, c] = base.split('.').map(Number);
   const v = `${a}.${b}.${c + 1}`;
@@ -136,8 +199,10 @@ const die = msg => { console.error(msg); process.exit(1); };
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [cmd, arg] = process.argv.slice(2);
   if (cmd === 'build') {
-    writeFileSync(OUT, page());
-    console.log(`Wrote docs/changelog.html: ${releases().length} releases.`);
+    const rs = releases();
+    writeFileSync(OUT, page(rs));
+    writeFileSync(JSON_OUT, feedJson(rs));
+    console.log(`Wrote docs/changelog.html and docs/changelog.json: ${rs.length} releases.`);
   } else if (cmd === 'check') {
     const rs = releases(), v = version(), problems = [];
     if (!rs.length) problems.push('CHANGELOG.md has no releases');
@@ -149,6 +214,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     for (let i = 1; i < rs.length; i++) if (!newer(rs[i - 1].version, rs[i].version)) problems.push(`${rs[i - 1].version} is listed above ${rs[i].version}; newest first`);
     if (!existsSync(OUT) || readFileSync(OUT, 'utf8') !== page(rs)) problems.push('docs/changelog.html does not match CHANGELOG.md; run: node .github/scripts/changelog.mjs build');
+    if (!existsSync(JSON_OUT) || readFileSync(JSON_OUT, 'utf8') !== feedJson(rs, v)) problems.push('docs/changelog.json does not match CHANGELOG.md; run: node .github/scripts/changelog.mjs build');
     if (problems.length) die(`Changelog check failed:\n${problems.map(p => `  - ${p}`).join('\n')}`);
     console.log(`Changelog check passed: ${rs.length} releases, newest ${rs[0].version}.`);
   } else if (cmd === 'notes') {
@@ -174,7 +240,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const pkgFile = join(root, 'package.json'), pkg = readFileSync(pkgFile, 'utf8');
     writeFileSync(pkgFile, pkg.replace(/"version": "[^"]+"/, `"version": "${r.version}"`));
     writeFileSync(join(root, 'CHANGELOG.md'), r.md);
-    writeFileSync(OUT, page());
+    const rs = releases(r.md);
+    writeFileSync(OUT, page(rs));
+    writeFileSync(JSON_OUT, feedJson(rs, r.version));
     console.log(`Version ${before} -> ${r.version}.`);
   } else {
     die('usage: changelog.mjs build | check | notes [version] | bumped <base ref> | deps <base ref>');
