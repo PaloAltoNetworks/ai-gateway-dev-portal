@@ -2,8 +2,24 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.23.0",
+  "current_version": "1.24.0",
   "entries": [
+    {
+      "version": "1.24.0",
+      "date": "2026-12-11",
+      "summary": "The admin console can run in Kubernetes and keep its setup in a sealed Secret.",
+      "sections": {
+        "Changes": [
+          "**Hosted mode.** `ai-user-portal admin --hosted` keeps the setup in the Kubernetes Secret `aiup-console-state` instead of a file, sealed with `AIUP_STATE_KEY`. Someone who can read the Secret, but does not have the key, gets nothing. Restarting the console keeps the whole setup.",
+          "**Hosted mode fails closed.** It needs proxy mode (`--public-origin` and `AIUP_PROXY_SECRET`) and the key. A missing Secret, or a missing permission to read, update or patch it, stops the console at startup with a message that names what is missing. The console never falls back to a file.",
+          "**No lost changes.** Each save names the version of the Secret it read. If two editors save at once, the second is told that someone else changed the setup, and sees their change instead of overwriting it.",
+          "**The audit log goes to standard output in hosted mode,** where the cluster's logging collects it."
+        ]
+      },
+      "markdown": "The admin console can run in Kubernetes and keep its setup in a sealed Secret.\n\n- **Hosted mode.** `ai-user-portal admin --hosted` keeps the setup in the Kubernetes Secret `aiup-console-state` instead of a file, sealed with `AIUP_STATE_KEY`. Someone who can read the Secret, but does not have the key, gets nothing. Restarting the console keeps the whole setup.\n- **Hosted mode fails closed.** It needs proxy mode (`--public-origin` and `AIUP_PROXY_SECRET`) and the key. A missing Secret, or a missing permission to read, update or patch it, stops the console at startup with a message that names what is missing. The console never falls back to a file.\n- **No lost changes.** Each save names the version of the Secret it read. If two editors save at once, the second is told that someone else changed the setup, and sees their change instead of overwriting it.\n- **The audit log goes to standard output in hosted mode,** where the cluster's logging collects it.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-24-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.24.0"
+    },
     {
       "version": "1.23.0",
       "date": "2026-12-11",

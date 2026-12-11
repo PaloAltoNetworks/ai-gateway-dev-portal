@@ -89,6 +89,11 @@ export function loadConfig(file) {
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return emptyConfig(); throw e; }
   let saved;
   try { saved = JSON.parse(text); } catch { fail(`The config file at ${file} is not valid JSON. Fix it or delete it, then start again.`); }
+  return normalizeConfig(saved);
+}
+
+// A saved setup, from a file or the hosted console's Secret, merged over the defaults so an older one still loads.
+export function normalizeConfig(saved) {
   const cfg = emptyConfig();
   for (const [k, v] of Object.entries(saved || {})) {
     cfg[k] = v && typeof v === 'object' && !Array.isArray(v) && cfg[k] && typeof cfg[k] === 'object' ? { ...cfg[k], ...v } : v;

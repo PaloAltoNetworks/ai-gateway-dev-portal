@@ -81,7 +81,7 @@ class Fail extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
 }
 const fail = (message, extra) => { throw new Fail(400, message, extra); };
-const FAIL_CODES = { 400: 'BAD_REQUEST', 403: 'CROSS_SITE', 404: 'NOT_FOUND', 413: 'TOO_LARGE', 415: 'NOT_JSON' };
+const FAIL_CODES = { 400: 'BAD_REQUEST', 403: 'CROSS_SITE', 404: 'NOT_FOUND', 409: 'CONFLICT', 413: 'TOO_LARGE', 415: 'NOT_JSON', 503: 'NOT_SAVED' };
 
 // Plain words for why a request never got an answer.
 function netReason(err, seconds) {
@@ -119,8 +119,11 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // Every request must carry the secret in X-AIUP-Proxy-Secret, and the proxy says who is asking: X-AIUP-Role editor or
 // viewer (viewer when absent), and X-AIUP-User for the audit log. Viewers see every page with secrets hidden and change
 // nothing. origin: the address people open, which writes must come from. No launch code in this mode.
-export function createAdminConsole({ configPath, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
-  if (!configPath) throw new Error('configPath is required');
+// store: where the setup lives instead of configPath, in hosted mode the sealed Kubernetes Secret (console-state.js):
+// { label, load(), save(cfg), flush(), onRevert }. Every request waits for its saves before it answers, and the audit
+// log goes to standard output, since the pod has no disk to keep it on.
+export function createAdminConsole({ configPath, store = null, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+  if (!configPath && !store) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
   if (proxy) {
@@ -143,7 +146,9 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     s.seen = now;
     return true;
   };
-  let cfg = loadConfig(configPath);
+  let cfg = store ? store.load() : loadConfig(configPath);
+  // A save the Secret refused (a conflict, a lost permission): the console goes back to what the Secret holds.
+  if (store) store.onRevert = saved => { cfg = saved; };
   const demoAt = demo.keycloak !== undefined ? demoIdp.keycloakAt(demo.keycloak || {}) : demoIdp.keycloakFromEnv(process.env);
   // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
   // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
@@ -155,7 +160,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     next.jwt.issuer = move(next.jwt.issuer);
     next.jwt.jwksUri = move(next.jwt.jwksUri);
     if (next.jwt.trusted) next.jwt.trusted.issuer = move(next.jwt.trusted.issuer);
-    if (JSON.stringify(next) !== JSON.stringify(cfg)) { saveConfig(configPath, next); cfg = next; }
+    if (JSON.stringify(next) !== JSON.stringify(cfg)) { if (store) store.save(next); else saveConfig(configPath, next); cfg = next; }
   }
   let server;
   const portOf = () => port || server.address()?.port;
@@ -172,7 +177,18 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     return gw;
   };
   const draft = () => structuredClone(cfg);
-  const save = next => { saveConfig(configPath, next); cfg = next; };
+  const save = next => { if (store) store.save(next); else saveConfig(configPath, next); cfg = next; };
+  // Waits for this request's saves to reach the store; a refused one fails the request (409 for a conflict).
+  const persisted = async () => {
+    if (!store) return;
+    try { await store.flush(); } catch (err) { throw new Fail(err.status === 409 ? 409 : 503, err.message); }
+  };
+  const answer = async fn => {
+    let out;
+    try { out = await fn(); } catch (err) { await persisted().catch(e => console.error(e.message)); throw err; }
+    await persisted();
+    return out;
+  };
   const now = () => new Date().toISOString();
   const redirectUri = () => (cfg.portal.publicUrl ? `${cfg.portal.publicUrl}/auth/callback` : null);
 
@@ -616,6 +632,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   const auditFile = () => path.join(path.dirname(configPath), 'audit.log');
   const audit = (event, fields) => {
     const by = asker.getStore()?.user;
+    if (store) return console.log(JSON.stringify({ audit: event, t: now(), ...(by && { by }), ...fields }));
     try { fs.appendFileSync(auditFile(), JSON.stringify({ audit: event, t: now(), ...(by && { by }), ...fields }) + '\n', { mode: 0o600 }); } catch (err) { console.error(`Could not write ${auditFile()}: ${err.message}`); }
   };
   const KEY_NAME = /^[A-Za-z0-9 ._-]{1,60}$/;
@@ -1432,7 +1449,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
   // The issuer the last scan found AI Gateway trusting, for the sign-in step to start from.
   let scannedIssuer = null;
   const setupState = () => ({
-    setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath,
+    setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath: store ? store.label : configPath,
     values: {
       // With an account the console made, the step shows the Superuser the admin gave, and names the made account.
       scm: cfg.scm.made ? { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret,
@@ -2053,7 +2070,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
       'POST /api/setup/servicekeys/preview': () => previewServiceKeys(body),
       'POST /api/setup/done': () => finishSetup(),
     }[route];
-    if (setup) return json(res, 200, forViewer(who, await setup()));
+    if (setup) return json(res, 200, forViewer(who, await answer(setup)));
 
     const afterSetup = {
       'GET /api/deploy': () => deployInfo(url.searchParams, who.role === 'viewer' ? hiddenCfg() : cfg),
@@ -2093,7 +2110,7 @@ export function createAdminConsole({ configPath, port, token, basePath = '', pro
     }[route];
     if (!afterSetup) return json(res, 404, { ok: false, error: 'Not found', code: 'NOT_FOUND' });
     if (!cfg.setupDone) return json(res, 409, { ok: false, error: 'Finish setup first', code: 'SETUP_REQUIRED' });
-    return json(res, 200, forViewer(who, await afterSetup()));
+    return json(res, 200, forViewer(who, await answer(afterSetup)));
   }
 
   // Who is asking: behind a proxy, what the proxy says (checked against its secret in handle); else the admin here.

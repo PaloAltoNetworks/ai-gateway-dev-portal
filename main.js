@@ -13,11 +13,13 @@ import { up, down, parseHeadlessArgs, Usage } from './headless.js';
 import { defaultConfigPath, moveOldConfig } from './config.js';
 import { createConfigRuntime } from './portal-runtime.js';
 import { CONFIG_KEYS } from './portal-config.js';
+import { openKubeState, STATE_SECRET } from './console-state.js';
+import { inClusterKube } from './kube.js';
 
 const HELP = `AI User Portal ${pkg.version}
 
 Usage:
-  ai-user-portal admin [--port N] [--no-open] [--config PATH] [--base-path PATH] [--public-origin URL]
+  ai-user-portal admin [--port N] [--no-open] [--config PATH] [--base-path PATH] [--public-origin URL] [--hosted]
       Start the admin console on this machine, to set up and deploy the user portal.
         --port N        Port to use. Default: the first free port from 4100.
         --no-open       Do not open the browser. AIUP_NO_OPEN=1 does the same.
@@ -32,6 +34,10 @@ Usage:
                         or more), which the proxy sends in X-AIUP-Proxy-Secret, with
                         X-AIUP-Role editor or viewer. Viewers change nothing and see no
                         secrets. No link is printed.
+        --hosted        Run in Kubernetes, behind that proxy: keep the setup in the Secret
+                        aiup-console-state (AIUP_STATE_SECRET to rename it), sealed with
+                        AIUP_STATE_KEY (32 bytes or more in base64), instead of a file. Needs
+                        --public-origin. Listens on every address, for the proxy in another pod.
 
   ai-user-portal up --creds FILE --gateway URL [--yes] [options]
       Set up without a browser: the admin console's steps, from this terminal.
@@ -89,6 +95,7 @@ function parseAdminArgs(args) {
     else if (flag === '--config') o.config = value();
     else if (flag === '--base-path') o.basePath = value();
     else if (flag === '--public-origin') o.publicOrigin = value();
+    else if (flag === '--hosted') o.hosted = true;
     else die(`Unknown option: ${a}\n\n${HELP}`, 2);
   }
   return o;
@@ -129,7 +136,8 @@ const adminCommand = config => `${SELF} admin${config ? ` --config ${/^[\w./~-]+
 
 async function admin(args) {
   const o = parseAdminArgs(args);
-  const configPath = setupPath(o.config);
+  if (o.hosted && o.config) die('Hosted mode keeps the setup in a Kubernetes Secret, so it takes no --config.', 2);
+  const configPath = o.hosted ? null : setupPath(o.config);
   const token = crypto.randomBytes(32).toString('base64url');
   const startCommand = adminCommand(o.config);
   // Behind a proxy: the secret comes from the environment, never the command line, which others on the host can read.
@@ -137,10 +145,21 @@ async function admin(args) {
   if (!o.publicOrigin !== !proxySecret) die('Running behind a proxy needs both --public-origin and AIUP_PROXY_SECRET.', 2);
   const proxy = o.publicOrigin ? { secret: proxySecret, origin: o.publicOrigin } : null;
   delete process.env.AIUP_PROXY_SECRET;
+  // Hosted: the setup lives in a sealed Secret. It holds the console's strongest credentials, so the console runs only
+  // behind a proxy that signs people in, and a missing Secret, key or permission stops it here, never falling back to a file.
+  let store = null;
+  if (o.hosted) {
+    if (!proxy) die('Hosted mode needs proxy mode: --public-origin and AIUP_PROXY_SECRET. The console holds powerful credentials and must not answer anyone the proxy has not signed in.', 2);
+    const key = process.env.AIUP_STATE_KEY;
+    delete process.env.AIUP_STATE_KEY;
+    if (!key) die('Hosted mode needs AIUP_STATE_KEY, the key the setup is sealed with: 32 bytes or more in base64 (openssl rand -base64 32).', 2);
+    try { store = await openKubeState({ kube: inClusterKube(process.env), name: process.env.AIUP_STATE_SECRET || STATE_SECRET, key }); } catch (err) { die(`The admin console cannot start in hosted mode: ${err.message}`); }
+  }
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
-    try { server = createAdminConsole({ configPath, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
-    const err = await listen(server, p, '127.0.0.1');
+    try { server = createAdminConsole({ configPath, store, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
+    // Hosted, the proxy runs in another pod, so the console listens on every address; the proxy secret is the gate.
+    const err = await listen(server, p, o.hosted ? undefined : '127.0.0.1');
     if (!err) { port = p; break; }
     if (err.code !== 'EADDRINUSE' || o.port) die(err.code === 'EADDRINUSE' ? `Port ${p} is in use. Choose another with --port.` : `Could not start the admin console: ${err.message}`);
   }
@@ -150,7 +169,7 @@ async function admin(args) {
   // A Keycloak at a URL (AIUP_DEMO_KEYCLOAK_URL) may have started again without its demo realm.
   server.demoHeal();
   if (proxy) {
-    console.log(`AI User Portal ${pkg.version}: admin console on 127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/ behind the proxy at ${proxy.origin}`);
+    console.log(`AI User Portal ${pkg.version}: admin console on ${o.hosted ? '' : '127.0.0.1'}:${port}${(o.basePath || '').replace(/\/+$/, '')}/ behind the proxy at ${proxy.origin}`);
     onStop(() => { server.stopLocal(); server.close(); });
     return;
   }
