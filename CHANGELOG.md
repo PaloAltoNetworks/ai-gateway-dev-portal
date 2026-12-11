@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.1 · 11 December 2026
+
+The documentation site publishes a machine-readable changelog feed.
+
+- **JSON changelog feed.** `docs/changelog.json` is generated from `CHANGELOG.md` and `package.json` alongside `docs/changelog.html`, with drift checks in CI and Pages validation.
+
 ## 1.22.0 · 11 December 2026
 
 The admin console shows its version.

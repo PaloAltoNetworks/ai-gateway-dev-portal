@@ -1,7 +1,9 @@
-// The patch release dependencies.yml writes for a pull request that updates base images.
+// The patch release dependencies.yml writes for a pull request that updates base images,
+// and the machine-readable docs/changelog.json feed emitted from CHANGELOG.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { depsRelease, releases, day } from '../.github/scripts/changelog.mjs';
+import fs from 'node:fs';
+import { depsRelease, releases, day, feed, feedJson } from '../.github/scripts/changelog.mjs';
 
 const md = '# Changelog\n\n## 1.19.0 · 10 December 2026\n\nSomething.\n\n- **A thing.** Done.\n';
 
@@ -29,4 +31,63 @@ test('names and versions from Dependabot are written as plain text', () => {
 test('no dependency details still makes a valid section', () => {
   const [top] = releases(depsRelease(md, '1.19.0', [], '1 May 2027').md);
   assert.equal(top.body, 'Newer base images for the container image.\n\n- **Base images**: newer builds.');
+});
+
+test('feed emits the cross-project changelog schema with ISO dates, sections, and URLs', () => {
+  const sample = [
+    '# Changelog',
+    '',
+    '## 1.2.0 · 5 January 2026',
+    '',
+    'Summary line.',
+    '',
+    '### Added',
+    '- **Feature A.** Added it.',
+    '### Fixed',
+    '- **Bug B.** Fixed it.',
+    '',
+    '## 1.1.0 · 9 December 2025',
+    '',
+    '- **Only bullet.** No summary line.',
+    '',
+  ].join('\n');
+  const out = feed(releases(sample), '1.2.0');
+  assert.equal(out.project, 'gatewa');
+  assert.equal(out.name, 'Prisma AIRS AI User Portal');
+  assert.equal(out.repo, 'PaloAltoNetworks/ai-user-portal');
+  assert.equal(out.current_version, '1.2.0');
+  assert.equal(out.entries.length, 2);
+
+  assert.deepEqual(out.entries[0], {
+    version: '1.2.0',
+    date: '2026-01-05',
+    summary: 'Summary line.',
+    sections: {
+      Added: ['**Feature A.** Added it.'],
+      Fixed: ['**Bug B.** Fixed it.'],
+    },
+    markdown: 'Summary line.\n\n### Added\n- **Feature A.** Added it.\n### Fixed\n- **Bug B.** Fixed it.',
+    url: 'https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-2-0',
+    release_url: 'https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.2.0',
+  });
+  assert.equal(out.entries[1].date, '2025-12-09');
+  assert.equal(out.entries[1].summary, '');
+  assert.deepEqual(out.entries[1].sections, { Changes: ['**Only bullet.** No summary line.'] });
+  assert.equal(out.entries[1].url, 'https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-1-0');
+});
+
+test('docs/changelog.json matches CHANGELOG.md and package.json', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const raw = fs.readFileSync(new URL('../docs/changelog.json', import.meta.url), 'utf8');
+  const rs = releases();
+  assert.equal(raw, feedJson(rs, pkg.version));
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.current_version, pkg.version);
+  assert.equal(parsed.entries.length, rs.length);
+  for (const [i, r] of rs.entries()) {
+    assert.equal(parsed.entries[i].version, r.version);
+    assert.match(parsed.entries[i].date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(parsed.entries[i].markdown, r.body);
+    assert.ok(Object.keys(parsed.entries[i].sections).length > 0, `${r.version} has no parsed sections`);
+  }
 });

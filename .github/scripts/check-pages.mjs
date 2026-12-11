@@ -33,8 +33,23 @@ for (const p of ALL) {
   if (!existsSync(join(docs, p))) { fail(p, 'page is missing'); continue; }
   html[p] = readFileSync(join(docs, p), 'utf8');
 }
-for (const f of ['styles.css', 'site.js', '.nojekyll', 'install.sh', 'favicon.svg', 'icon.svg']) if (!existsSync(join(docs, f))) fail(f, 'file is missing');
+for (const f of ['styles.css', 'site.js', '.nojekyll', 'install.sh', 'favicon.svg', 'icon.svg', 'changelog.json']) if (!existsSync(join(docs, f))) fail(f, 'file is missing');
 const ids = Object.fromEntries(Object.entries(html).map(([p, s]) => [p, new Set([...s.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))]));
+if (existsSync(join(docs, 'changelog.json'))) {
+  try {
+    const data = JSON.parse(readFileSync(join(docs, 'changelog.json'), 'utf8'));
+    if (!data || typeof data !== 'object' || !Array.isArray(data.entries) || !data.entries.length) {
+      fail('changelog.json', 'must contain a non-empty entries array');
+    } else {
+      for (const e of data.entries) {
+        const anchor = typeof e.url === 'string' && e.url.includes('#') ? e.url.split('#')[1] : '';
+        if (!anchor || !ids['changelog.html']?.has(anchor)) fail('changelog.json', `entry ${e.version} url anchor #${anchor} does not exist in changelog.html`);
+      }
+    }
+  } catch (err) {
+    fail('changelog.json', `invalid JSON: ${err.message}`);
+  }
+}
 const resolves = (from, url) => {
   const [path, hash] = url.split('#');
   const target = path || from;
