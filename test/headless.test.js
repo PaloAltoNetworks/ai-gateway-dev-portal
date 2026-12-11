@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { up, down, parseHeadlessArgs, readCreds, Usage, EXIT } from '../headless.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { DEMO_DIRECTORY } from '../scan.js';
+import { up, down, parseHeadlessArgs, readCreds, Usage, EXIT } from '../src/console/headless.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { DEMO_DIRECTORY } from '../src/console/scan.js';
 
 let mock, idp, kc, dir;
 before(async () => {
@@ -73,7 +73,7 @@ test('credentials: the lines Strata Cloud Manager shows, KEY=value lines or JSON
   assert.throws(() => readCreds(path.join(dir, 'missing.txt'), '--sso-creds'), /--sso-creds: could not read .*missing\.txt, there is no such file/);
 });
 
-/* ── Track B: a directory AI Gateway does not sync from yet ── */
+/* ── Finish sync: a directory AI Gateway does not sync from yet ── */
 let configB;
 test('up, the first time, needs a service account and the gateway', async () => {
   configB = fresh('b');
@@ -177,7 +177,7 @@ test('down --yes deletes the account the console made, keeps directory sync, and
   assert.match(again.out, /made nothing in Strata Cloud Manager that is still there/);
 });
 
-/* ── Track C: no directory with people, so a demo tenant ── */
+/* ── Demo tenant: no directory with people, so a demo tenant ── */
 let configC;
 test('up --yes on an empty tenant builds the demo tenant, waiting once for the Full Sync', async () => {
   mock.state.sync.domain = null;
@@ -212,7 +212,7 @@ test('down --yes takes the demo tenant down and deletes the account', async () =
   assert.match(r.out, /ok +Turn directory sync off\./);
 });
 
-/* ── Track D: no Cloud Identity Engine ── */
+/* ── Activate the Cloud Identity Engine: no Cloud Identity Engine ── */
 test('up on a tenant without the Cloud Identity Engine says to activate it, and waits for --wait minutes', async () => {
   const cie = mock.state.cie;
   mock.state.cie = null;

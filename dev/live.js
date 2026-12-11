@@ -1,5 +1,5 @@
 // Run the user portal against a live Prisma AIRS tenant without an IdP. (The admin console runs
-// with `bun main.js admin`; it has no live-tenant shortcut because its setup checks the real values.)
+// with `bun run admin`; it has no live-tenant shortcut because its setup checks the real values.)
 //
 //   SCM_CREDS_FILE=<file> GATEWAY_URL=<gateway>/v1 DEV_LOGIN_EMAIL=you@example.com bun dev/live.js
 //
@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createApp } from '../server.js';
+import { createApp } from '../src/portal/server.js';
 
 const env = { ...process.env };
 if (!env.SCM_CLIENT_ID) {

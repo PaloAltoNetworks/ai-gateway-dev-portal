@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { OnboardError, connectDirectory, scopeNameFor, ensureWorkspace, mapGroup, syncAndWait } from '../onboard.js';
-import { ONBOARD_ROUTES, CONSOLE_ROUTES, PORTAL_ROUTES, KEY_ADMIN_ROUTES } from '../gateway.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { OnboardError, connectDirectory, scopeNameFor, ensureWorkspace, mapGroup, syncAndWait } from '../src/console/onboard.js';
+import { ONBOARD_ROUTES, CONSOLE_ROUTES, PORTAL_ROUTES, KEY_ADMIN_ROUTES } from '../src/shared/gateway.js';
 
 /* ── The step functions, against a fake client ── */
 // Records every write; reads answer from `t`.

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createApp, compilePage } from '../server.js';
-import { createGateway, gatewayConfigFromEnv } from '../gateway.js';
+import { createApp, compilePage } from '../src/portal/server.js';
+import { createGateway, gatewayConfigFromEnv } from '../src/shared/gateway.js';
 
 let mock;
 const apps = [];

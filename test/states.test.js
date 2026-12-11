@@ -3,8 +3,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createGateway, gatewayConfigFromEnv, tokenState, TOKEN_STATES, HttpError } from '../gateway.js';
-import { createApp } from '../server.js';
+import { createGateway, gatewayConfigFromEnv, tokenState, TOKEN_STATES, HttpError } from '../src/shared/gateway.js';
+import { createApp } from '../src/portal/server.js';
 
 let mock;
 before(async () => { mock = await startMockMgmtPlane(); });

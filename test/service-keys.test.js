@@ -8,11 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject } from '../config.js';
-import { createApp } from '../server.js';
-import { parseServiceKeys, serviceKeyLabels } from '../gateway.js';
-import { isSealed, newDeliveryKey } from '../seal.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject } from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
+import { parseServiceKeys, serviceKeyLabels } from '../src/shared/gateway.js';
+import { isSealed, newDeliveryKey } from '../src/shared/seal.js';
 
 const TOKEN = 'service-keys-test-token-0123456789abcdef0123';
 const SECRET = 'test-secret-test-secret-test-secret';

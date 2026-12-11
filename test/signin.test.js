@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createApp, SIGN_IN_OUTCOMES, SIGN_IN_NOTICES, PORTAL_PHASES } from '../server.js';
-import { deployFiles, emptyConfig } from '../config.js';
+import { createApp, SIGN_IN_OUTCOMES, SIGN_IN_NOTICES, PORTAL_PHASES } from '../src/portal/server.js';
+import { deployFiles, emptyConfig } from '../src/console/config.js';
 
 const SECRET = 'signin-secret-signin-secret-signin!';
 let mock, idp, issuer;
@@ -191,7 +191,7 @@ test('/healthz phase: warming until warm-up settles, misconfigured when the serv
 });
 
 test('the page shows the same sign-in sentences the server declares', () => {
-  const page = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const page = fs.readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8');
   const block = page.match(/const SIGN_IN_NOTICES = \{([\s\S]*?)\n\};/)[1];
   const fromPage = Object.fromEntries([...block.matchAll(/^\s*(\w+): '((?:[^'\\]|\\.)*)',?$/gm)].map(m => [m[1], m[2]]));
   assert.deepEqual(fromPage, { ...SIGN_IN_NOTICES });

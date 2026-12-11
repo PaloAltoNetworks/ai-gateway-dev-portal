@@ -2,8 +2,22 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.31.0",
+  "current_version": "1.31.1",
   "entries": [
+    {
+      "version": "1.31.1",
+      "date": "2026-12-11",
+      "summary": "A tidier repository. The apps work as before.",
+      "sections": {
+        "Changes": [
+          "**Source under `src/`.** The app's code moved into `src/portal`, `src/console`, `src/cluster`, `src/shared` and `src/ui`, and [CONTRIBUTING.md](https://github.com/PaloAltoNetworks/ai-user-portal/blob/main/CONTRIBUTING.md) maps each folder. The binary, the image and the deploy files are unchanged.",
+          "**Old docs addresses retired.** `setup.html` and `scale.html` on the docs site no longer redirect. Use [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html) and [Scale](https://paloaltonetworks.github.io/ai-user-portal/deploy.html)."
+        ]
+      },
+      "markdown": "A tidier repository. The apps work as before.\n\n- **Source under `src/`.** The app's code moved into `src/portal`, `src/console`, `src/cluster`, `src/shared` and `src/ui`, and [CONTRIBUTING.md](https://github.com/PaloAltoNetworks/ai-user-portal/blob/main/CONTRIBUTING.md) maps each folder. The binary, the image and the deploy files are unchanged.\n- **Old docs addresses retired.** `setup.html` and `scale.html` on the docs site no longer redirect. Use [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html) and [Scale](https://paloaltonetworks.github.io/ai-user-portal/deploy.html).",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-31-1",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.31.1"
+    },
     {
       "version": "1.31.0",
       "date": "2026-12-11",

@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { classify, directoryOf, issuerFromJwks, jwksKind, DEMO_DIRECTORY } from '../scan.js';
-import { plan, suggestMappings, directoryToConnect } from '../plan.js';
-import { CONSOLE_ROUTES, PORTAL_ROUTES, SCAN_ROUTES, allowedCall } from '../gateway.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { classify, directoryOf, issuerFromJwks, jwksKind, DEMO_DIRECTORY } from '../src/console/scan.js';
+import { plan, suggestMappings, directoryToConnect } from '../src/console/plan.js';
+import { CONSOLE_ROUTES, PORTAL_ROUTES, SCAN_ROUTES, allowedCall } from '../src/shared/gateway.js';
 
 const TOKEN = 'test-scan-token-0123456789abcdef0123456789ab';
 let mock, dir, configPath, server, base, auth, seed;
@@ -59,48 +59,48 @@ const ready = (name, users = 5, extra = {}) => ({ id: `d-${name}`, name, type: '
 
 test('classify: A when sync is connected, groups are mapped and people are synced', () => {
   const r = classify(profile({ sync: { connected: 'corp', mappedGroups: 2, syncedUsers: 3 } }));
-  assert.equal(r.track, 'A');
+  assert.equal(r.track, 'ready');
   assert.match(r.why[0], /corp directory: 2 groups are mapped to workspaces and 3 people are synced/);
 });
 
 test('classify: B when connected but nothing is mapped, or mapped but no one synced', () => {
-  assert.equal(classify(profile({ sync: { connected: 'corp' } })).track, 'B');
+  assert.equal(classify(profile({ sync: { connected: 'corp' } })).track, 'finish-sync');
   assert.match(classify(profile({ sync: { connected: 'corp' } })).why[0], /no group is mapped/);
   assert.match(classify(profile({ sync: { connected: 'corp', mappedGroups: 1 } })).why[0], /no one is synced yet/);
 });
 
 test('classify: B when a directory with people is ready but not connected; the largest is suggested', () => {
   const p = profile({ cie: { directories: [ready('small', 2), ready('big', 40), ready('empty', 0)] } });
-  assert.equal(classify(p).track, 'B');
+  assert.equal(classify(p).track, 'finish-sync');
   assert.match(classify(p).why[0], /3 directories|2 directories/);
   assert.equal(directoryToConnect(p).name, 'big');
 });
 
 test('classify: C when no directory has people, or only the console\'s demo directory exists', () => {
-  assert.equal(classify(profile()).track, 'C');
+  assert.equal(classify(profile()).track, 'demo');
   assert.match(classify(profile()).why[0], /no directory yet/);
-  assert.equal(classify(profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } })).track, 'C');
+  assert.equal(classify(profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } })).track, 'demo');
   // A directory still waiting for its first full sync cannot be connected.
-  assert.equal(classify(profile({ cie: { directories: [{ ...ready('new', 3), ready: false, waiting: true, status: 'waiting_initial_sync' }] } })).track, 'C');
+  assert.equal(classify(profile({ cie: { directories: [{ ...ready('new', 3), ready: false, waiting: true, status: 'waiting_initial_sync' }] } })).track, 'demo');
 });
 
 test('classify: C when AI Gateway syncs from the console\'s demo directory and this setup has not built the demo there', () => {
   const demo = over => profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] }, sync: { connected: DEMO_DIRECTORY, demo: true, ...over } });
   // Connected by hand, nothing mapped: the demo build maps, syncs and adds sign-in and tokens, where finishing sync would not.
-  assert.equal(classify(demo()).track, 'C');
+  assert.equal(classify(demo()).track, 'demo');
   assert.match(classify(demo()).why[0], /the console's demo directory, but no group is mapped to a workspace yet\./);
   assert.match(classify(demo({ mappedGroups: 2 })).why[0], /but no one is synced yet\./);
   // Ready, but built by another setup: its sign-in provider is not running here.
   const ready2 = demo({ mappedGroups: 2, syncedUsers: 4 });
-  assert.equal(classify(ready2).track, 'C');
+  assert.equal(classify(ready2).track, 'demo');
   assert.match(classify(ready2).why[0], /this setup has not started its sign-in provider/);
   // Built by this setup and ready: done.
-  assert.equal(classify(ready2, { demoBuilt: true }).track, 'A');
-  assert.equal(classify(demo(), { demoBuilt: true }).track, 'C');
+  assert.equal(classify(ready2, { demoBuilt: true }).track, 'ready');
+  assert.equal(classify(demo(), { demoBuilt: true }).track, 'demo');
 });
 
 test('classify: D without a Cloud Identity Engine; no track when the scan could not tell', () => {
-  assert.equal(classify(profile({ cie: { tenant: false } })).track, 'D');
+  assert.equal(classify(profile({ cie: { tenant: false } })).track, 'activate-cie');
   const unknown = classify(profile({ cie: { tenant: null } }));
   assert.equal(unknown.track, null);
   assert.match(unknown.why[0], /cannot tell/);
@@ -140,15 +140,15 @@ test('issuerFromJwks: the issuer behind each provider\'s JWKS URL', () => {
 /* ── Pure: plans ── */
 test('plan A: sign-in only, prefilled from the trusted issuer; JWT first when trust exists', () => {
   const base = profile({ sync: { connected: 'corp', mappedGroups: 1, syncedUsers: 1 } });
-  assert.deepEqual(plan({ ...base, track: 'A' }).steps.map(s => s.id), ['sign-in']);
-  const trusted = { ...base, track: 'A', jwt: { ...base.jwt, trust: true, issuer: { provider: 'Okta', issuer: 'https://acme.okta.com' } } };
+  assert.deepEqual(plan({ ...base, track: 'ready' }).steps.map(s => s.id), ['sign-in']);
+  const trusted = { ...base, track: 'ready', jwt: { ...base.jwt, trust: true, issuer: { provider: 'Okta', issuer: 'https://acme.okta.com' } } };
   const steps = plan(trusted).steps;
   assert.deepEqual(steps.map(s => s.id), ['jwt-first', 'sign-in']);
   assert.match(steps[1].detail, /already trusts tokens from Okta \(https:\/\/acme\.okta\.com\)/);
 });
 
 test('plan B, not connected: connect the largest directory, then choose workspaces, then sync', () => {
-  const p = { ...profile({ cie: { directories: [ready('corp', 12)] } }), track: 'B' };
+  const p = { ...profile({ cie: { directories: [ready('corp', 12)] } }), track: 'finish-sync' };
   const steps = plan(p).steps;
   assert.deepEqual(steps.map(s => s.id), ['connect', 'map', 'full-sync', 'sign-in']);
   assert.equal(steps[0].title, 'Connect AI Gateway to the corp directory');
@@ -161,28 +161,28 @@ test('plan B, connected: map each unmapped group to the workspace with its name,
     mappings: [{ id: 'm1', group: { id: 'g4', name: 'Research' }, workspace: { id: 'w2', name: 'Research' } }], mappedGroups: 1 } });
   const s = suggestMappings(p);
   assert.deepEqual(s.map(x => [x.group.name, x.workspace.name, x.create]), [['data-platform', 'Data Platform', false], ['Finance', 'Finance', true]]);
-  const steps = plan({ ...p, track: 'B' }).steps;
+  const steps = plan({ ...p, track: 'finish-sync' }).steps;
   assert.deepEqual(steps.map(x => x.id), ['map', 'full-sync', 'sign-in']);
   assert.match(steps[0].detail, /data-platform → Data Platform, Finance → Finance \(new\)\. The console creates 1 workspace\./);
 });
 
 test('plan C: a demo tenant, with the one manual full sync; reuses an earlier demo directory', () => {
-  const fresh = plan({ ...profile(), track: 'C' }).steps.map(s => s.id);
+  const fresh = plan({ ...profile(), track: 'demo' }).steps.map(s => s.id);
   assert.deepEqual(fresh, ['people', 'directory', 'first-sync', 'workspaces', 'connect', 'map', 'full-sync', 'keycloak', 'jwt']);
-  const again = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } }), track: 'C' }).steps;
+  const again = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] } }), track: 'demo' }).steps;
   assert.match(again.find(s => s.id === 'first-sync').detail, /^Only if the list of people changed/, 'the directory had a full sync already');
   assert.equal(again[1].title, `Use the ${DEMO_DIRECTORY} directory`);
   assert.equal(again.find(s => s.id === 'first-sync').title, 'Run a full sync of the directory, if its people changed');
   // AI Gateway connected to the demo directory already: no connect step.
-  const connected = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] }, sync: { connected: DEMO_DIRECTORY, demo: true } }), track: 'C' }).steps.map(s => s.id);
+  const connected = plan({ ...profile({ cie: { directories: [ready(DEMO_DIRECTORY, 4, { demo: true })] }, sync: { connected: DEMO_DIRECTORY, demo: true } }), track: 'demo' }).steps.map(s => s.id);
   assert.deepEqual(connected, ['people', 'directory', 'first-sync', 'workspaces', 'map', 'full-sync', 'keycloak', 'jwt']);
-  const manual = plan({ ...profile(), track: 'C' }).steps.find(s => s.id === 'first-sync');
+  const manual = plan({ ...profile(), track: 'demo' }).steps.find(s => s.id === 'first-sync');
   assert.equal(manual.kind, 'manual');
   assert.match(manual.detail, /There is no API for it/);
 });
 
 test('plan D: activate the Cloud Identity Engine first, then the demo tenant', () => {
-  const steps = plan({ ...profile({ cie: { tenant: false } }), track: 'D' }).steps;
+  const steps = plan({ ...profile({ cie: { tenant: false } }), track: 'activate-cie' }).steps;
   assert.equal(steps[0].id, 'activate-cie');
   assert.equal(steps[0].kind, 'manual');
   assert.equal(steps[1].id, 'people');
@@ -219,7 +219,7 @@ test('scan: the seeded tenant is ready (A), with its directory, mapping, people 
   const r = await scan();
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const p = r.body;
-  assert.equal(p.track, 'A');
+  assert.equal(p.track, 'ready');
   assert.deepEqual(p.account, { roles: ['view_only_admin'], superuser: false, viewOnly: true });
   assert.equal(p.cie.tenant, true);
   assert.deepEqual(p.cie.directories.map(d => [d.name, d.type, d.users, d.ready]), [['corp.example.com', 'okta', 3, true]]);
@@ -264,11 +264,11 @@ test('scanTenant: the keys the console copied itself are not trust; a failed rea
     accessPolicies: ok([{ principal: 'me', role: 'superuser' }]), memberCount: ok(0),
     jwtTrust: ok({ kids: ['ours', 'theirs'], jwksUrl: null, jwtSettings: false }),
   } };
-  const { scanTenant } = await import('../scan.js');
+  const { scanTenant } = await import('../src/console/scan.js');
   let p = await scanTenant(g, { clientId: 'me', consoleKids: ['ours'], orgId: 'o1' });
   assert.deepEqual([p.jwt.trust, p.jwt.outsideKids], [true, ['theirs']]);
   assert.deepEqual(p.problems, { directories: 'HTTP 503' });
-  assert.deepEqual([p.account.superuser, p.cie.region, p.sync.attribute, p.track], [true, 'europe', 'User Principal Name', 'B']);
+  assert.deepEqual([p.account.superuser, p.cie.region, p.sync.attribute, p.track], [true, 'europe', 'User Principal Name', 'finish-sync']);
   p = await scanTenant(g, { clientId: 'me', consoleKids: ['ours', 'theirs'], orgId: 'o1' });
   assert.equal(p.jwt.trust, false);
 });
@@ -277,7 +277,7 @@ test('scan: B when sync is connected but no group is mapped', async () => {
   await connect();
   mock.state.sync.mappings = [];
   const p = (await scan()).body;
-  assert.equal(p.track, 'B');
+  assert.equal(p.track, 'finish-sync');
   assert.deepEqual(p.plan.steps[0].detail.split('.')[0], 'Data Platform → Data Platform, Quant Research → Quant Research');
 });
 
@@ -285,7 +285,7 @@ test('scan: B when nothing is connected but a directory has people', async () =>
   await connect();
   mock.state.sync.domain = null;
   const p = (await scan()).body;
-  assert.equal(p.track, 'B');
+  assert.equal(p.track, 'finish-sync');
   assert.equal(p.sync.connected, null);
   assert.equal(p.plan.steps[0].title, 'Connect AI Gateway to the corp.example.com directory');
 });
@@ -295,7 +295,7 @@ test('scan: C when the only directory waits for its first full sync', async () =
   mock.state.sync.domain = null;
   mock.state.cie.directories[0].status = 'waiting_initial_sync';
   const p = (await scan()).body;
-  assert.equal(p.track, 'C');
+  assert.equal(p.track, 'demo');
   assert.equal(p.cie.directories[0].waiting, true);
 });
 
@@ -303,7 +303,7 @@ test('scan: D without a Cloud Identity Engine', async () => {
   await connect();
   mock.state.cie = null;
   const p = (await scan()).body;
-  assert.equal(p.track, 'D');
+  assert.equal(p.track, 'activate-cie');
   assert.equal(p.plan.steps[0].id, 'activate-cie');
 });
 
@@ -314,6 +314,6 @@ test('scan: a part that could not be read is named, and the rest still fills in'
   const r = await scan();
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.account.roles, []);
-  assert.equal(r.body.track, 'A');
+  assert.equal(r.body.track, 'ready');
   mock.state.cie.directories = saved;
 });

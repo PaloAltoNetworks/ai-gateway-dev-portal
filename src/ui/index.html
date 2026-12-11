@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>AI User Portal</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FFFFFF'/%3E%3Cpath d='M9 26.5V15a7 7 0 0 1 14 0v11.5' fill='none' stroke='%233451E0' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.9' fill='%233451E0'/%3E%3Cpath d='M11.6 26.5a4.4 4.4 0 0 1 8.8 0Z' fill='%233451E0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>/* @app-css */</style>
+<!-- The user portal's own styles: tokens only. -->
+<style>
+  .prose-col { max-width: var(--prose); }
+
+
+  /* Getting started */
+  .req-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .req-done { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); }
+  .req-done svg { color: var(--success); }
+  .req-note { color: var(--muted); }
+
+  /* Overview */
+  .chart-card .card-body { padding-top: var(--space-3); }
+  .chart-sk { padding-top: var(--space-2); }
+
+  /* Tables */
+  .key-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+  .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .login-notice { max-width: 400px; margin: var(--space-2) auto var(--space-4); text-align: left; text-wrap: pretty; }
+  .key-mask .link-btn { margin-left: var(--space-2); font-family: var(--font-sans); }
+  .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); line-height: 18px; cursor: pointer; }
+  .link-btn:hover { color: var(--accent-hover); text-decoration: underline; }
+  .link-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+  .past { color: var(--danger); }
+
+  /* Token */
+  .page .stack > .section:first-child { margin-top: 0; }
+  .token-field { display: flex; width: 100%; }
+  .token-field code { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--text-xs); line-height: 18px; color: var(--ink-2); }
+  .token-meta { color: var(--muted); font-size: 13px; line-height: 18px; }
+  .keys-after-token { margin-top: var(--space-6); }
+  .token-ok { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); }
+  .token-ok svg { color: var(--success); }
+  .token-missing { margin: var(--space-1) 0 0; padding-left: 18px; }
+  .catalog-tabs { margin-bottom: var(--space-5); }
+
+  /* Catalog cards */
+  .cat-group + .cat-group { margin-top: var(--space-6); }
+  .cat-group-head { display: flex; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-semibold); color: var(--ink); }
+  .cat-count { color: var(--muted); font-weight: var(--weight-regular, 400); font-variant-numeric: tabular-nums; }
+  .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--space-3); }
+  .cat-grid.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .cat-card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-4); }
+  .cat-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+  .cat-title { min-width: 0; font-size: var(--text-md); line-height: 22px; font-weight: var(--weight-semibold); letter-spacing: -0.01em; color: var(--ink); overflow-wrap: anywhere; }
+  .cat-desc { font-size: 13px; line-height: 18px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cat-card .copy-cell { margin: 0; }
+  .cat-card .copy-cell code { color: var(--ink-2); }
+  .cat-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-1); min-width: 0; }
+  .cat-foot .copy-cell { flex: 1; }
+
+  /* Guided model selection & assistant routing (/v1/decisions) */
+  .guide-card { margin-bottom: var(--space-5); }
+  .guide-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .guide-form .input { flex: 1 1 280px; min-width: 0; }
+  .guide-result { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+  .guide-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .guide-meta { font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
+  .guide-reasons { margin: 0; padding-left: 18px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
+  .assist-section { margin-top: var(--space-6); }
+
+  /* Boot skeleton: the same frame as the first screen */
+  .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+  .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
+  .boot-nav-v .sk { margin: 12px 10px; }
+  .boot-step { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="shell">
+  <aside class="side" aria-hidden="true">
+    <div class="side-brand"><span class="boot-brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk" style="width:112px;height:14px"></span></span></div>
+    <div class="side-switch"><span class="sk" style="height:40px;border-radius:10px"></span></div>
+    <div class="boot-nav-v"><span class="sk" style="width:70%;height:12px"></span><span class="sk" style="width:52%;height:12px"></span><span class="sk" style="width:46%;height:12px"></span><span class="sk" style="width:40%;height:12px"></span></div>
+    <div class="side-foot"><div class="side-acct"><span class="sk" style="width:32px;height:32px;border-radius:50%"></span><span class="sk" style="width:120px;height:12px"></span></div></div>
+  </aside>
+  <header class="shell-bar" aria-hidden="true"><span class="sk" style="width:36px;height:36px"></span><span class="boot-brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="sk" style="width:112px;height:14px"></span></span></header>
+  <div class="shell-main">
+  <main class="page wrap" aria-busy="true" aria-label="Loading"><div class="prose-col">
+    <div class="page-header"><div class="page-header-text"><span class="sk sk-h1" style="width:200px"></span><span class="sk sk-desc" style="width:280px"></span></div></div>
+    <ol class="steps">
+      <li class="step"><span class="step-num"></span><div class="boot-step"><span class="sk" style="width:160px;height:16px"></span><span class="sk" style="width:260px;height:14px"></span></div></li>
+      <li class="step"><span class="step-num"></span><div class="boot-step"><span class="sk" style="width:160px;height:16px"></span><span class="sk" style="height:190px"></span></div></li>
+    </ol>
+  </div></main>
+  </div>
+</div></div>
+
+<!-- React and ReactDOM, served by this app from src/ui/vendor (no CDN), and pinned with Subresource Integrity.
+     To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
+     npm package file). They sit after #root so the loading screen paints while they load. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<script src="vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
+
+<!-- The user portal. server.js inlines src/ui/shared.jsx at the marker below and compiles the JSX once
+     at startup, so the browser runs plain JavaScript. -->
+<script type="text/babel">
+/* @shared */
+
+/* User portal: read-only. Getting started, Overview, API keys and Catalog for the signed-in person,
+   in whichever of their workspaces they pick. It never shows admin data and never writes. */
+
+// The portal name before /api/me answers, and after a sign-out (when document.title names a page).
+let portalName = document.title || PRODUCT;
+const muted = t => <span className="muted">{t}</span>;
+
+const postJson = async (path, body) => {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data;
+};
+
+/* ── Assistant router (on Getting started) ──────────────────────────────── */
+const AssistantRouter = ({ ws, me }) => {
+  const [question, setQuestion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const submit = async () => {
+    const q = question.trim();
+    if (!q) return;
+    setBusy(true); setError(null);
+    try { setRes(await postJson('api/assistant/route', { question: q, workspaceId: ws.id })); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  return (
+    <Section className="assist-section" title="Ask the portal assistant"
+      description="Describe what you need help with. Questions are routed to the right guide or escalation path.">
+      <Card>
+        <div className="guide-form">
+          <Input value={question} onChange={setQuestion} onEnter={submit}
+            placeholder="e.g. Why was my prompt blocked by a PII guardrail? Or how do I rotate my key?"
+            aria-label="Ask a question" />
+          <Button variant="primary" loading={busy} onClick={submit} disabled={!question.trim()}>Route question</Button>
+        </div>
+        {error && <Alert tone="danger" className="guide-result">{error}</Alert>}
+        {res && (
+          <div className="guide-result" role="status">
+            <div className="guide-row">
+              <Tag tone={res.needsEscalation ? 'warning' : 'accent'}>{res.label}</Tag>
+              {res.needsEscalation && <Tag tone="danger">Admin escalation suggested</Tag>}
+              <span className="guide-meta">
+                {res.source === 'decisions'
+                  ? `Routed via /v1/decisions${res.confidence != null ? ` (${Math.round(res.confidence * 100)}% confidence)` : ''}`
+                  : 'Routed with local fallback'}
+              </span>
+            </div>
+            <div>{res.guidance}</div>
+            {res.nextAction && (
+              <div className="guide-row">
+                <Button size="sm" href={res.nextAction.href}>{res.nextAction.label}</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+    </Section>
+  );
+};
+
+/* ── Getting started ────────────────────────────────────────────────────── */
+const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
+
+const GetStartedPage = ({ ws, me }) => {
+  const { config } = me;
+  const keys = useApi(`api/w/${ws.id}/keys`);
+  const catalog = useApi(`api/w/${ws.id}/catalog`);
+  const overview = useApi(`api/w/${ws.id}/overview`);   // a returning person sees step 2 done
+  const [req, setReq] = useState('idle');   // idle | listening | done | timeout
+
+  // Poll my usage until a first request shows up in the logs.
+  useEffect(() => {
+    if (req !== 'listening') return;
+    let tries = 0, live = true;
+    const check = () => api(`api/w/${ws.id}/overview`)
+      .then(o => { if (!live) return; if (o.requests > 0) setReq('done'); else if (++tries >= POLL_TRIES) setReq('timeout'); })
+      .catch(() => { if (live) setReq('idle'); });
+    check();
+    const t = setInterval(check, POLL_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [req, ws.id]);
+
+  const keyCount = keys.data?.length || 0;
+  const hasKey = keyCount > 0;
+  const seen = req === 'done' || overview.data?.requests > 0;
+  const model = catalog.data?.models[0]?.id || '@provider/model';
+  // With JWT on, a token from the person's company sign-in does what a key does. JWT first: the token leads.
+  const first = config.jwtFirst;
+  const cred = first ? 'YOUR_TOKEN' : hasKey || !config.jwt ? 'YOUR_API_KEY' : 'YOUR_TOKEN';
+  const curl = `curl ${config.gatewayUrl}/chat/completions \\
+  -H "Authorization: Bearer ${cred}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${model}",
+    "messages": [{ "role": "user", "content": "Hello" }]
+  }'`;
+
+  const keyStep = { title: 'Get an API key' };
+  const tokenStep = heldToken
+    ? { title: 'Get a token', state: 'done', text: 'You have a token from your company sign-in.', body: <Button size="sm" href="#keys">View token</Button> }
+    : { title: 'Get a token', state: 'current', text: 'It comes from your company sign-in and lasts about an hour.',
+        body: <Button size="sm" variant="primary" href="#keys">Get a token</Button> };
+  if (first) Object.assign(keyStep, tokenStep);
+  else if (keys.error) Object.assign(keyStep, { state: 'current', text: `Could not load your keys. ${keys.error.message}`,
+    body: <Button size="sm" onClick={keys.reload}>Try again</Button> });
+  else if (keys.data === undefined) Object.assign(keyStep, { state: 'todo', body: <Skeleton h={16} w={260} /> });
+  else if (hasKey) Object.assign(keyStep, { state: 'done', text: `You have ${plural(keyCount, 'key')} in ${ws.name}.`,
+    body: <Button size="sm" href="#keys">View keys</Button> });
+  else if (config.jwt) Object.assign(keyStep, tokenStep);
+  else Object.assign(keyStep, { state: 'current',
+    text: `You have no key in ${ws.name} yet. Ask your admin for one.` });
+
+  const requestRow = seen ? (
+    <div className="req-row">
+      <span className="req-done"><Icon name="check-circle" />{req === 'done' ? 'Request received.' : 'You have sent requests in the last 30 days.'}</span>
+      <Button size="sm" href="#overview">View overview</Button>
+    </div>
+  ) : (
+    <div className="req-row">
+      <Button loading={req === 'listening'} onClick={() => setReq('listening')}>
+        {req === 'listening' ? 'Waiting for your request' : 'Check for your request'}
+      </Button>
+      {req === 'listening' && <span className="req-note">Send it from your app or terminal.</span>}
+      {req === 'timeout' && <span className="req-note">No request yet. Check again after you send one.</span>}
+    </div>
+  );
+
+  return (
+    <div className="prose-col">
+      <PageHeader title="Getting started" description={`Make your first request in ${ws.name}.`}
+        actions={config.docsUrl && <ArrowLink href={config.docsUrl} external>Developer docs</ArrowLink>} />
+      <Steps items={[
+        keyStep,
+        { title: 'Send a request', state: seen ? 'done' : first ? 'current' : keys.data === undefined && !keys.error ? 'todo' : hasKey || config.jwt ? 'current' : 'locked',
+          body: <><Terminal nowrap highlight={[cred]}>{curl}</Terminal>{requestRow}</> },
+      ]} />
+      <AssistantRouter ws={ws} me={me} />
+    </div>
+  );
+};
+
+/* ── Overview ───────────────────────────────────────────────────────────── */
+const METRICS = {
+  requests: { title: 'Requests per day', format: v => plural(v, 'request'), formatAxis: fmtCompact, integer: true },
+  // Below $1 the ticks keep their cents ($0.20, not $0.2).
+  cost: { title: 'Spend per day', format: fmtUsd, formatAxis: v => (v < 1 ? fmtUsd(v) : `$${fmtCompact(v)}`) },
+};
+
+const OverviewPage = ({ ws }) => {
+  const overview = useApi(`api/w/${ws.id}/overview`);
+  const keys = useApi(`api/w/${ws.id}/keys`);
+  const [metric, setMetric] = useState('requests');
+  const m = METRICS[metric];
+  const days = useMemo(() => (overview.data ? fillDays(overview.data.series, 30) : []), [overview.data]);
+
+  const keysTile = keys.error
+    ? <StatTile label="Active keys" value={muted('–')} sub="Could not load your keys" />
+    : <StatTile label="Active keys" loading={!keys.data}
+        value={keys.data && fmtNum(keys.data.filter(k => k.status === 'active').length)}
+        sub={keys.data && `of ${fmtNum(keys.data.length)}`} />;
+
+  const loading = (
+    <div className="stack" aria-busy="true" aria-label="Loading">
+      <div className="stat-grid"><StatTile label="Spend" loading /><StatTile label="Requests" loading /><StatTile label="Active keys" loading /></div>
+      <Card title="Requests per day"><div className="chart-sk"><Skeleton h={240} r={8} /></div></Card>
+    </div>
+  );
+
+  return <>
+    <PageHeader title="Overview" description={`Your usage in ${ws.name} over the last 30 days.`} />
+    <Loaded state={overview} what="your usage" skeleton={loading}>{o => {
+      const spendTrend = fmtTrend(o.spend, o.spendPrev);
+      const reqTrend = fmtTrend(o.requests, o.requestsPrev);
+      return (
+        <div className="stack">
+          {o.partial && <Alert>Based on the most recent requests. Older ones may be missing.</Alert>}
+          <div className="stat-grid">
+            <StatTile label="Spend" value={fmtUsd(o.spend)} trend={spendTrend} sub={spendTrend && 'vs. previous 30 days'} />
+            <StatTile label="Requests" value={fmtCount(o.requests)} trend={reqTrend} sub={reqTrend && 'vs. previous 30 days'} />
+            {keysTile}
+          </div>
+          <Card className="chart-card" title={m.title}
+            actions={o.series.length > 0 && <Segmented size="sm" aria-label="Metric" value={metric} onChange={setMetric}
+              options={[{ value: 'requests', label: 'Requests' }, { value: 'cost', label: 'Spend' }]} />}>
+            {o.series.length
+              ? <BarChart key={metric} data={days.map(d => ({ date: d.date, value: d[metric] }))} label={m.title}
+                  format={m.format} formatAxis={m.formatAxis} integer={m.integer} />
+              : <Empty title="No requests in the last 30 days" action={<ArrowLink href="#start">Send your first request</ArrowLink>} />}
+          </Card>
+        </div>
+      );
+    }}</Loaded>
+  </>;
+};
+
+/* ── API keys (read-only) ───────────────────────────────────────────────── */
+const isPast = v => { const t = new Date(v).getTime(); return Number.isFinite(t) && t < Date.now(); };
+// A key made or rotated in the admin console carries its value sealed to this portal, for its owner. Like a new
+// key in Strata Cloud Manager, it can be seen once: Show key asks first, shows it, and then it is gone.
+const KeyName = ({ k, onShow }) => <>
+  <div className="key-name">{k.name}</div>
+  <div className="key-mask" title="Only the start and end of a key are shown.">{k.key}<span className="sr-only"> (only the start and end are shown)</span>
+    {k.sealed && onShow && <button type="button" className="link-btn" onClick={() => onShow(k)} aria-label={`Show the key ${k.name}`}>Show key</button>}</div>
+</>;
+
+// POST from the page; the portal checks it comes from its own address. kind: keys | service-keys.
+const reveal = async (ws, k, kind = 'keys') => {
+  const r = await fetch(`api/w/${ws.id}/${kind}/${encodeURIComponent(k.id)}/reveal`, { method: 'POST' });
+  if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); throw new Error('Signed out'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data.secret;
+};
+
+// The key being shown: { k, step: 'ask' | 'busy' | 'shown' | 'failed', secret, error }.
+const ShowOnce = ({ ws, open, setOpen, done, shown }) => {
+  // Leaving the page while the value is on screen loses it for good, so the browser asks first.
+  useEffect(() => {
+    if (open?.step !== 'shown') return undefined;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [open?.step]);
+  if (!open) return null;
+  const { k } = open;
+  const show = async () => {
+    setOpen({ k, step: 'busy' });
+    try { setOpen({ k, step: 'shown', secret: await reveal(ws, k) }); shown(); } catch (err) { setOpen({ k, step: 'failed', error: err.message }); }
+  };
+  if (open.step === 'shown') return (
+    <Alert tone="success" title={k.name} action={<Button size="sm" variant="primary" onClick={done}>I have copied it</Button>}>
+      <div className="stack tight">
+        <CopyField value={open.secret} aria-label={`The key ${k.name}`} />
+        <div>This is the only time this key is shown. Copy it now.</div>
+      </div>
+    </Alert>
+  );
+  if (open.step === 'failed') return (
+    <Alert tone="danger" action={<Button size="sm" onClick={done}>Close</Button>}>{open.error}</Alert>
+  );
+  return (
+    <Alert tone="warning" title={`Show ${k.name}?`} action={<><Button size="sm" onClick={() => setOpen(null)} disabled={open.step === 'busy'}>Cancel</Button>
+      <Button size="sm" variant="primary" loading={open.step === 'busy'} onClick={show}>Show key</Button></>}>
+      You can see it once. After you close it, the portal cannot show it again. Have somewhere ready to keep it, such as a password manager.
+    </Alert>
+  );
+};
+
+const keyColumns = onShow => [
+  { key: 'name', title: 'Name', render: k => <KeyName k={k} onShow={onShow} /> },
+  { key: 'env', title: 'Environment', render: k => k.env || muted('None') },
+  { key: 'rate', title: 'Rate limit', nowrap: true, render: k => (k.rate_limit ? fmtRate(k.rate_limit) : muted('Default')) },
+  { key: 'budget', title: 'Monthly budget', nowrap: true, render: k => {
+      const ul = k.usage_limit;
+      if (!ul) return muted('No limit');
+      return ul.type === 'cost' ? fmtUsd(ul.credit_limit) : `${fmtNum(ul.credit_limit)} tokens`;
+    } },
+  { key: 'expires', title: 'Expires', nowrap: true, render: k => (k.expires_at
+      ? <span className={isPast(k.expires_at) ? 'past' : undefined}>{fmtDate(k.expires_at, 'date')}</span> : muted('Never')) },
+  { key: 'status', title: 'Status', render: k => <Status status={k.status} /> },
+];
+
+// A service key handed to the person (its owner label names them, or their team). Its value can be shown as
+// often as they need, so Show key opens it straight away and Hide puts it away.
+const labelText = l => `${l.key}: ${l.value}`;
+const ShowService = ({ ws, open, setOpen }) => {
+  if (!open) return null;
+  const { k } = open;
+  if (open.step === 'failed') return <Alert tone="danger" action={<Button size="sm" onClick={() => setOpen(null)}>Close</Button>}>{open.error}</Alert>;
+  if (open.step === 'busy') return <Alert title={k.name}><Spinner /> Opening the key</Alert>;
+  return (
+    <Alert title={k.name} action={<Button size="sm" onClick={() => setOpen(null)}>Hide</Button>}>
+      <CopyField value={open.secret} aria-label={`The key ${k.name}`} />
+    </Alert>
+  );
+};
+const serviceColumns = onShow => [
+  { key: 'name', title: 'Name', render: k => <KeyName k={{ ...k, sealed: k.showable }} onShow={onShow} /> },
+  { key: 'label', title: 'Owner', render: k => <div className="tags breakable">{k.labels.map(l => <Tag key={l.key}>{labelText(l)}</Tag>)}</div> },
+  ...keyColumns().slice(1),
+];
+
+const ServiceKeys = ({ ws }) => {
+  const keys = useApi(`api/w/${ws.id}/service-keys`);
+  const [open, setOpen] = useState(null);
+  const show = async k => {
+    setOpen({ k, step: 'busy' });
+    try { setOpen({ k, step: 'shown', secret: await reveal(ws, k, 'service-keys') }); } catch (err) { setOpen({ k, step: 'failed', error: err.message }); }
+  };
+  // Shown only to people with a service key here, so everyone else sees one list, as before.
+  if (!keys.error && !keys.data?.length) return null;
+  return (
+    <Section title="Service keys" description="Keys for the services you own. Show one whenever you need it.">
+      <div className="stack">
+        <ShowService ws={ws} open={open} setOpen={setOpen} />
+        <Loaded state={keys} what="service keys" skeleton={<SkeletonTable rows={2} cols={6} />}>{data => (
+          <Table label="Service keys" columns={serviceColumns(show)} rows={data} rowKey="id" />
+        )}</Loaded>
+      </div>
+    </Section>
+  );
+};
+
+/* ── Token: an access token from the person's company sign-in, in place of an API key ── */
+// /auth/token asks the sign-in provider for one and comes back to /?token=ready, and the page picks it up once
+// with POST /api/token. It lives in this page only: a reload or sign-out forgets it, and Get a new token gets
+// another. Other ?token= values say why there is none.
+const TOKEN_NOTICES = {
+  scope: 'Your sign-in provider does not hand out tokens for AI Gateway yet. Ask your admin.',
+  denied: 'Your sign-in provider did not give you a token. Ask your admin for access.',
+  other_account: 'Your sign-in provider gave a token for another account. Sign out of it there, then try again.',
+  unavailable: 'Your sign-in provider did not answer. Try again in a minute.',
+  tx_expired: 'Getting a token took too long. Try again.',
+  not_jwt: 'Your sign-in provider gave a token AI Gateway cannot check. Ask your admin.',
+  too_long: 'Your sign-in provider gave a token too long for this portal. Ask your admin.',
+  off: 'This portal does not hand out tokens.',
+  failed: 'Could not get a token. Try again. If it happens again, tell your admin.',
+};
+let heldToken = null, tokenArrived = (() => {
+  const q = new URLSearchParams(window.location.search);
+  const t = q.get('token');
+  if (t == null) return null;
+  q.delete('token');
+  window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
+  return t;
+})();
+const timeOf = v => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(v));
+const useNow = ms => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+};
+const untilText = (at, now) => { const m = Math.round((at - now) / 60_000); return m < 60 ? `in ${plural(Math.max(m, 1), 'minute')}` : `in ${plural(Math.round(m / 60), 'hour')}`; };
+
+// lead: JWT first, where the token is the page itself, so its button sits in the page header.
+const TokenSection = ({ ws, me, lead }) => {
+  const [t, setT] = useState(heldToken);   // { token, expiresAt, workspace, missing, gateway }
+  const [going, setGoing] = useState(tokenArrived === 'ready');
+  const [notice, setNotice] = useState(tokenArrived && tokenArrived !== 'ready' ? TOKEN_NOTICES[tokenArrived] || TOKEN_NOTICES.failed : null);
+  const now = useNow(30_000);
+  useEffect(() => {
+    if (tokenArrived !== 'ready') return;
+    tokenArrived = null;
+    fetch('api/token', { method: 'POST' }).then(async r => {
+      if (r.status === 401) { window.dispatchEvent(new Event('signed-out')); return; }
+      const data = await r.json().catch(() => ({}));
+      if (r.ok) { heldToken = data; setT(data); } else setNotice(data.error || TOKEN_NOTICES.failed);
+    }, () => setNotice(TOKEN_NOTICES.failed)).finally(() => setGoing(false));
+  }, []);
+  // Back from the provider restores this page from the browser's cache with the button still spinning.
+  useEffect(() => {
+    const back = e => { if (e.persisted) setGoing(false); };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
+  const get = () => { setGoing(true); setNotice(null); window.location.href = 'auth/token'; };
+  const expired = t?.expiresAt && t.expiresAt <= now;
+  const header = me.workspaces.length > 1 && !t?.workspace ? `\n  -H "x-portkey-workspace: ${ws.slug}" \\` : '';
+  const curl = `curl ${me.config.gatewayUrl}/chat/completions \\
+  -H "Authorization: Bearer YOUR_TOKEN" \\${header}
+  -H "Content-Type: application/json" \\
+  -d '{ "model": "@provider/model", "messages": [{ "role": "user", "content": "Hello" }] }'`;
+  const action = <Button size="sm" variant={t && !expired ? 'secondary' : 'primary'} loading={going} onClick={get}>{t ? 'Get a new token' : 'Get a token'}</Button>;
+  const body = (
+      <div className="stack">
+        {notice && <Alert tone="warning">{notice}</Alert>}
+        {t && <>
+          <div className="stack tight">
+            <CopyField className="token-field" value={t.token} aria-label="Your token" />
+            <div className="token-meta">
+              {expired ? <span className="past">Expired. Get a new token.</span> : t.expiresAt ? `Expires at ${timeOf(t.expiresAt)}, ${untilText(t.expiresAt, now)}.` : 'Its provider did not say when it expires.'}
+              {t.workspace ? ` Works in ${t.workspace} only.` : me.workspaces.length > 1 ? ' Works in every workspace you are in.' : ''}
+            </div>
+          </div>
+          {t.gateway.ok === true && !expired && <div className="token-ok"><Icon name="check-circle" />{t.gateway.text}</div>}
+          {t.gateway.ok === false && <Alert tone="danger">{t.gateway.text}</Alert>}
+          {t.gateway.ok == null && <div className="token-meta">{t.gateway.text}</div>}
+          {t.missing.length > 0 && (
+            <Alert tone="warning" title="Your sign-in provider's token needs changes">
+              <ul className="token-missing">{t.missing.map(m => <li key={m}>{m}</li>)}</ul>
+              <div className="alert-sub">Send this to your admin.</div>
+            </Alert>
+          )}
+          <Terminal nowrap highlight={['YOUR_TOKEN']}>{curl}</Terminal>
+        </>}
+      </div>
+  );
+  if (lead) return <><PageHeader title="Token" description={`A short-lived token from your company sign-in, for AI Gateway in ${ws.name}.`} actions={action} />{body}</>;
+  return <Section title="Token" description="A short-lived token from your company sign-in. Use it in place of an API key." actions={action}>{body}</Section>;
+};
+
+// JWT first: the token leads, and the keys wait behind Use an API key instead.
+const ApiKeysPage = ({ ws, me }) => {
+  const first = me.config.jwtFirst;
+  const [showKeys, setShowKeys] = useState(false);
+  const keys = useApi(!first || showKeys ? `api/w/${ws.id}/keys` : null);
+  const [open, setOpen] = useState(null);
+  const done = () => { setOpen(null); keys.reload(); };
+  const jwt = me.config.jwt;
+  const list = <>
+    <ShowOnce ws={ws} open={open} setOpen={setOpen} done={done} shown={keys.reload} />
+    <Loaded state={keys} what="your keys" skeleton={<SkeletonTable rows={3} cols={6} />}>{data => (
+      <Table label="API keys" columns={keyColumns(k => setOpen({ k, step: 'ask' }))} rows={data} rowKey="id"
+        empty={<Empty title={`No keys in ${ws.name}`}>{jwt ? 'Use a token, or ask your admin for a key.' : 'Ask your admin for one.'}</Empty>} />
+    )}</Loaded>
+  </>;
+  if (first) return <>
+    <TokenSection ws={ws} me={me} lead />
+    <div className="stack keys-after-token">
+      {showKeys ? <Section title="Keys" description="Ask your admin to add or change a key."><div className="stack">{list}</div></Section>
+        : <div><ArrowLink href="#keys" onClick={e => { e.preventDefault(); setShowKeys(true); }}>Use an API key instead</ArrowLink></div>}
+      {showKeys && me.config.serviceKeys && <ServiceKeys key={ws.id} ws={ws} />}
+    </div>
+  </>;
+  return <>
+    <PageHeader title="API keys" description={jwt ? `Your token and keys in ${ws.name}. Ask your admin to add or change a key.` : `Your keys in ${ws.name}. Ask your admin to add or change one.`} />
+    <div className="stack">
+      {jwt && <TokenSection ws={ws} me={me} />}
+      {jwt ? <Section title="Keys"><div className="stack">{list}</div></Section> : list}
+      {me.config.serviceKeys && <ServiceKeys key={ws.id} ws={ws} />}
+    </div>
+  </>;
+};
+
+/* ── Catalog (read-only registry) ───────────────────────────────────────── */
+// Models arrive sorted by provider, so each provider is one run of cards. The card's title is the model's
+// own name; the line under it is the ID to send, with its copy button.
+const ModelCards = ({ models, ws }) => {
+  if (!models.length) return <Empty title={`No models in ${ws.name}`}>Ask your admin to add one.</Empty>;
+  const groups = [];
+  for (const m of models) (groups.at(-1)?.provider === m.provider ? groups.at(-1) : groups[groups.push({ provider: m.provider, models: [] }) - 1]).models.push(m);
+  return groups.map(g => (
+    <section key={g.provider} className="cat-group" aria-label={g.provider}>
+      <h2 className="cat-group-head">{g.provider}<span className="cat-count">{g.models.length}</span></h2>
+      <div className="cat-grid">
+        {g.models.map(m => (
+          <article key={m.id} className="card cat-card">
+            <div className="cat-title">{m.id.split('/').slice(1).join('/') || m.id}</div>
+            <CopyCell value={m.id} label="Copy model ID" small />
+          </article>
+        ))}
+      </div>
+    </section>
+  ));
+};
+
+const AUTH = { oauth: 'OAuth', headers: 'Headers', none: 'None' };
+const authLabel = a => AUTH[String(a).toLowerCase()] || String(a)[0].toUpperCase() + String(a).slice(1);
+
+const McpCards = ({ servers, ws }) => (!servers.length
+  ? <Empty title={`No MCP servers in ${ws.name}`}>Ask your admin to add one.</Empty>
+  : (
+    <div className="cat-grid wide">
+      {servers.map(s => (
+        <article key={s.slug} className="card cat-card">
+          <div className="cat-head">
+            <div className="cat-title">{s.name}</div>
+            <Status status={s.status === 'active' ? 'available' : s.status} />
+          </div>
+          {s.description && <div className="cat-desc">{s.description}</div>}
+          <div className="cat-foot">
+            {s.auth_type && <Tag>{authLabel(s.auth_type)}</Tag>}
+            {s.url && <CopyCell value={s.url} label="Copy URL" small />}
+          </div>
+        </article>
+      ))}
+    </div>
+  ));
+
+const CatalogSkeleton = () => (
+  <div className="cat-grid" aria-busy="true" aria-label="Loading">
+    {Array.from({ length: 6 }, (_, i) => (
+      <div key={i} className="card cat-card"><Skeleton h={16} w={`${[62, 48, 70, 54, 66, 44][i]}%`} /><Skeleton h={12} w="80%" /></div>
+    ))}
+  </div>
+);
+
+const ModelGuide = ({ ws, me, choose }) => {
+  const [useCase, setUseCase] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const run = async () => {
+    const q = useCase.trim();
+    if (!q) return;
+    setBusy(true); setError(null);
+    try { setRes(await postJson(`api/w/${ws.id}/guide`, { useCase: q })); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  return (
+    <Card className="guide-card" title="Guided model & workspace selection">
+      <div className="guide-form">
+        <Input value={useCase} onChange={setUseCase} onEnter={run}
+          placeholder="Describe your use case (e.g. coding assistant, low-latency routing, sensitive customer PII documents)"
+          aria-label="Use case" />
+        <Button variant="primary" loading={busy} onClick={run} disabled={!useCase.trim()}>Recommend</Button>
+      </div>
+      {error && <Alert tone="danger" className="guide-result">{error}</Alert>}
+      {res && (
+        <div className="guide-result" role="status">
+          <div className="guide-row">
+            {res.model && <CopyCell value={res.model} label="Copy recommended model ID" small />}
+            {res.guardrailsRecommended && <Tag tone="warning">Guardrails recommended</Tag>}
+            {res.piiProtectionRecommended && <Tag tone="danger">PII protection applies</Tag>}
+            {res.sensitivityLabel && <Tag>Sensitivity: {res.sensitivityLabel}</Tag>}
+          </div>
+          {res.workspace && res.workspace.id !== ws.id && (
+            <div className="guide-row">
+              <span className="guide-meta">Suggested workspace: <strong>{res.workspace.name}</strong></span>
+              {choose && <Button size="sm" onClick={() => choose(res.workspace.id)}>Switch workspace</Button>}
+            </div>
+          )}
+          {res.alternatives?.length > 0 && (
+            <div className="guide-meta">Alternatives: {res.alternatives.join(', ')}</div>
+          )}
+          {res.reasons?.length > 0 && (
+            <ul className="guide-reasons">{res.reasons.map(r => <li key={r}>{r}</li>)}</ul>
+          )}
+          <div className="guide-meta">
+            {res.source === 'decisions'
+              ? `Powered by /v1/decisions${res.confidence != null ? ` · ${Math.round(res.confidence * 100)}% confidence` : ''}`
+              : 'Local catalog recommendation (/v1/decisions unavailable or not configured)'}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};
+
+const CatalogPage = ({ ws, me, sub, go, choose }) => {
+  const catalog = useApi(`api/w/${ws.id}/catalog`);
+  const tab = sub === 'mcp' ? 'mcp' : 'models';
+  const c = catalog.data;
+  return <>
+    <PageHeader title="Catalog" description={`Models and MCP servers you can use in ${ws.name}.`} />
+    <Segmented className="catalog-tabs" aria-label="Catalog" value={tab} onChange={v => (v === 'mcp' ? go('catalog', 'mcp') : go('catalog'))}
+      options={[{ value: 'models', label: 'Models', count: c?.models.length }, { value: 'mcp', label: 'MCP servers', count: c?.mcpServers.length }]} />
+    <Loaded state={catalog} what="the catalog" skeleton={<CatalogSkeleton />}>{data => (tab === 'models'
+      ? <>{data.models.length > 0 && <ModelGuide ws={ws} me={me} choose={choose} />}<ModelCards models={data.models} ws={ws} /></>
+      : <McpCards servers={data.mcpServers} ws={ws} />)}</Loaded>
+  </>;
+};
+
+/* ── Shell ──────────────────────────────────────────────────────────────── */
+const NAV = [
+  { key: 'start', label: 'Getting started', icon: 'flag' },
+  { key: 'overview', label: 'Overview', icon: 'chart' },
+  { key: 'keys', label: 'API keys', icon: 'key' },
+  { key: 'catalog', label: 'Catalog', icon: 'grid' },
+];
+const PAGES = { start: GetStartedPage, overview: OverviewPage, keys: ApiKeysPage, catalog: CatalogPage };
+const TITLES = { start: 'Getting started', overview: 'Overview', keys: 'API keys', catalog: 'Catalog' };
+// JWT first: the keys page leads with the token, so it is called Token.
+const navFor = config => (config.jwtFirst ? NAV.map(n => (n.key === 'keys' ? { ...n, label: 'Token' } : n)) : NAV);
+const titleFor = (page, config) => (page === 'keys' && config.jwtFirst ? 'Token' : TITLES[page]);
+
+// The workspace at the top of the sidebar: a menu when there are several, its name when there is one.
+const initialOf = name => (String(name).trim()[0] || '?').toUpperCase();
+const WorkspaceSwitcher = ({ me, ws, choose }) => {
+  const face = <><span className="switch-initial" aria-hidden="true">{initialOf(ws.name)}</span><span className="switch-name" title={ws.name}>{ws.name}</span></>;
+  if (me.workspaces.length < 2) return <div className="side-plain">{face}</div>;
+  return (
+    <Dropdown label="Workspace"
+      items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id, onSelect: () => choose(w.id) }))}
+      trigger={p => (
+        <button type="button" className="switch-btn" aria-label={`Workspace: ${ws.name}`} {...p}>{face}<Icon name="chevrons-up-down" size={14} /></button>
+      )} />
+  );
+};
+// In the drawer, the workspaces are rows to tap rather than a menu over the nav.
+const WorkspaceRows = ({ me, ws, choose }) => (me.workspaces.length < 2 ? <WorkspaceSwitcher me={me} ws={ws} choose={choose} /> : <>
+  <div className="side-label" aria-hidden="true">Workspace</div>
+  <SheetChoices label="Workspace" items={me.workspaces.map(w => ({ key: w.id, label: w.name, selected: w.id === ws.id, onSelect: () => choose(w.id) }))} />
+</>);
+
+const Portal = ({ me, ws, choose }) => {
+  const [page, sub, go] = useHashRoute(PAGES, 'start');
+  const name = me.config.portalName;
+  useEffect(() => { document.title = `${titleFor(page, me.config)} · ${name}`; }, [page, name]);
+  const Page = PAGES[page];
+
+  return (
+    <AppShell brand={<Brand name={name} href="#start" />} nav={navFor(me.config)} active={page}
+      sideSwitch={<WorkspaceSwitcher me={me} ws={ws} choose={choose} />}
+      drawerSwitch={<WorkspaceRows me={me} ws={ws} choose={choose} />}
+      foot={<SideAccount user={me.user} onSignOut={signOut} />}>
+      <main id="main" className="page wrap">
+        <Page key={ws.id + page} ws={ws} me={me} sub={sub} go={go} choose={choose} />
+      </main>
+    </AppShell>
+  );
+};
+
+/* ── Screens with nothing to show ───────────────────────────────────────── */
+// Sign out is a POST from this page, so another site cannot sign anyone out.
+const signOut = () => {
+  const f = document.createElement('form');
+  f.method = 'post'; f.action = 'auth/logout';
+  document.body.append(f);
+  f.submit();
+};
+
+// Why the person is on the sign-in screen: the server's /?auth=<outcome>, read once and dropped from the
+// address, or a session that ended while the page was open. Same sentences as SIGN_IN_NOTICES in server.js.
+const SIGN_IN_NOTICES = {
+  signed_out: 'You signed out of {name}. Your company account may still be signed in on this browser.',
+  expired: 'Your session ended. Sign in again.',
+  denied: 'Your company account is not allowed to use this portal. Ask your admin for access.',
+  provider_error: 'Your sign-in provider returned an error. Try again. If it happens again, tell your admin.',
+  tx_expired: 'Sign-in took too long or started in another tab. Sign in again.',
+  provider_unavailable: 'Your sign-in provider did not answer. Try again in a minute.',
+  failed: 'Sign-in could not finish. Try again. If it happens again, tell your admin.',
+  unverified_email: 'Your sign-in provider says your email address is not verified. Ask your admin.',
+  no_email: 'Your account has no email address, which the portal needs. Ask your admin.',
+  bad_email: 'The email address on your account has characters the portal does not take. Ask your admin.',
+};
+const authOutcome = (() => {
+  const q = new URLSearchParams(window.location.search);
+  const a = q.get('auth');
+  if (a == null) return null;
+  q.delete('auth');
+  window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
+  return a;
+})();
+
+const Login = () => {
+  const [going, setGoing] = useState(false);
+  useEffect(() => { document.title = portalName; }, []);
+  // Back from the provider restores this page from the browser's cache with the button still spinning.
+  useEffect(() => {
+    const back = e => { if (e.persisted) setGoing(false); };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
+  const key = authOutcome && SIGN_IN_NOTICES[authOutcome] ? authOutcome : window.signedOutReason === 'expired' ? 'expired' : null;
+  return (
+    <Doorway title={portalName}
+      actions={<Button variant="primary" size="lg" block loading={going}
+        onClick={() => { setGoing(true); window.location.href = 'auth/login'; }}>Sign in with SSO</Button>}>
+      {key && <Alert tone={key === 'signed_out' || key === 'expired' ? 'info' : 'warning'} className="login-notice">
+        {SIGN_IN_NOTICES[key].replace('{name}', portalName)}</Alert>}
+      Sign in with your company account.
+    </Doorway>
+  );
+};
+
+function App() {
+  const { me, error, reload } = useMe('api/me');
+  const [ws, choose] = useWorkspace('workspace', me?.workspaces);
+  if (me?.config?.portalName) portalName = me.config.portalName;
+
+  if (error) return (
+    <Doorway title="Could not load the portal" actions={<Button onClick={reload}>Try again</Button>}>{error}</Doorway>
+  );
+  if (me === undefined) return <BootSkeleton />;
+  if (!me) return <Login />;
+  if (!ws) return (
+    <Doorway title="You are not in a workspace yet" actions={<Button variant="ghost" icon="sign-out" onClick={signOut}>Sign out</Button>}>
+      {me.user.email} is not a member of any workspace. Ask your admin to add you. Once they do, it can take a few minutes to show here.
+    </Doorway>
+  );
+  return <Portal me={me} ws={ws} choose={choose} />;
+}
+
+mount(<App />);
+</script>
+</body></html>

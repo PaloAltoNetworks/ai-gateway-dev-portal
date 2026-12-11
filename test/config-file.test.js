@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { CONFIG_KEYS, DEPLOYMENT_ENV, fileEnv, parseConfigFile, revisionOf } from '../portal-config.js';
-import { createConfigRuntime } from '../portal-runtime.js';
-import { newDeliveryKey } from '../seal.js';
+import { CONFIG_KEYS, DEPLOYMENT_ENV, fileEnv, parseConfigFile, revisionOf } from '../src/shared/portal-config.js';
+import { createConfigRuntime } from '../src/portal/portal-runtime.js';
+import { newDeliveryKey } from '../src/shared/seal.js';
 
 let mock, dir;
 const servers = [];
@@ -215,7 +215,7 @@ async function leakRun(captured) {
 }
 
 test('serve --config-file refuses to start when its folder does not exist', async () => {
-  const p = Bun.spawn(['bun', 'main.js', 'serve', '--config-file', path.join(dir, 'no-such-folder', 'config.json')], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  const p = Bun.spawn(['bun', 'src/main.js', 'serve', '--config-file', path.join(dir, 'no-such-folder', 'config.json')], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
   assert.equal(await p.exited, 1);
   assert.match(await new Response(p.stderr).text(), /folder of --config-file .* does not exist/);
 });

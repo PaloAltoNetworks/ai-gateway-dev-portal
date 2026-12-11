@@ -7,8 +7,8 @@ import pkg from '../package.json' with { type: 'json' };
 import {
   defaultConfigPath, moveOldConfig, emptyConfig, loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE,
   ConfigError, text, httpsUrl, origin, isEmail, envSafe,
-} from '../config.js';
-import { createApp } from '../server.js';
+} from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-config-'));
 

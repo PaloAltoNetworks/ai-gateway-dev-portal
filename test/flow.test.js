@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
-import { createApp } from '../server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { loadConfig, saveConfig, emptyConfig, envObject } from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const TOKEN = 'flow-test-token-0123456789abcdef0123456789ab';
@@ -51,8 +51,8 @@ const get = p => call('GET', p);
 const post = (p, body = {}) => call('POST', p, body);
 const page = async p => { const r = await fetch(base + p); return { status: r.status, text: await r.text() }; };
 const exchange = (at, code) => fetch(`${at}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json', origin: at }, body: JSON.stringify({ code }) });
-// Both console pages are served with public/shared.jsx inlined in place of the marker, compiled.
-const sharedName = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8').match(/^const (\w+) =/m)[1];
+// Both console pages are served with src/ui/shared.jsx inlined in place of the marker, compiled.
+const sharedName = fs.readFileSync(new URL('../src/ui/shared.jsx', import.meta.url), 'utf8').match(/^const (\w+) =/m)[1];
 const withoutNonce = html => html.replace(/ nonce="[^"]+"/g, '');
 const assertInlined = text => {
   assert.ok(!text.includes('/* @shared */'), 'the /* @shared */ marker is still in the page');

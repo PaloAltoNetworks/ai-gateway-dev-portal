@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../server.js';
-import { createGateway, gatewayConfigFromEnv, allowedCall, READ_ROUTES, PORTAL_ROUTES, CONSOLE_ROUTES } from '../gateway.js';
+import { createApp } from '../src/portal/server.js';
+import { createGateway, gatewayConfigFromEnv, allowedCall, READ_ROUTES, PORTAL_ROUTES, CONSOLE_ROUTES } from '../src/shared/gateway.js';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
 
 const SECRET = 'security-test-session-secret-0123456789abcdef';
@@ -174,7 +174,7 @@ test('50 requests at once cause one key listing upstream, not 50', async () => {
 });
 
 test('with Bun\'s verbose fetch logging on, neither the token nor the secret is printed', async () => {
-  const gateway = fileURLToPath(new URL('../gateway.js', import.meta.url));
+  const gateway = fileURLToPath(new URL('../src/shared/gateway.js', import.meta.url));
   const script = `const { createGateway, gatewayConfigFromEnv } = await import(${JSON.stringify(gateway)});
     const gw = createGateway(gatewayConfigFromEnv(process.env));
     await gw.warmToken(); await gw.allWorkspaces(); await gw.catalog({ id: 'ws-data' }); console.log('done');`;

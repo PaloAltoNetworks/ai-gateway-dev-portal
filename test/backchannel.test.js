@@ -10,10 +10,10 @@ import path from 'node:path';
 import net from 'node:net';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { createApp } from '../server.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject, configToEnv, backchannelUrl } from '../config.js';
-import { DEMO_REALM } from '../demo-idp.js';
+import { createApp } from '../src/portal/server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject, configToEnv, backchannelUrl } from '../src/console/config.js';
+import { DEMO_REALM } from '../src/console/demo-idp.js';
 
 const TOKEN = 'test-backchannel-token-0123456789abcdef0123456789';
 const SECRET = 'test-backchannel-session-secret-0123456789';

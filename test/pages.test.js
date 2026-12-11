@@ -7,14 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createApp } from '../server.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, emptyConfig } from '../config.js';
-import { compilePage } from '../server.js';
+import { createApp } from '../src/portal/server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, emptyConfig } from '../src/console/config.js';
+import { compilePage } from '../src/portal/server.js';
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
-const appCss = read('../public/app.css');
-const sharedJsx = read('../public/shared.jsx');
+const appCss = read('../src/ui/app.css');
+const sharedJsx = read('../src/ui/shared.jsx');
 const OLD_LIBS = /antd|ant-design|dayjs|recharts|prop-types/i;
 
 let mock;
@@ -55,7 +55,7 @@ test('both servers inline app.css at the marker, and no marker is left in a serv
   const donePath = path.join(doneDir, 'config.json');
   saveConfig(donePath, { ...emptyConfig(), setupDone: true });
   const done = await listen(createAdminConsole({ configPath: donePath, token: 'test-pages-token-0123456789abcdef0124' }));
-  const pages = [[user, '/', '../public/index.html'], [admin, '/setup', '../public/setup.html'], [done, '/', '../public/admin.html']];
+  const pages = [[user, '/', '../src/ui/index.html'], [admin, '/setup', '../src/ui/setup.html'], [done, '/', '../src/ui/admin.html']];
   for (const [base, p, file] of pages) {
     const html = await (await fetch(base + p)).text();
     const name = file.split('/').pop();
@@ -96,7 +96,7 @@ test('the user page carries the portal name in its title, escaped', async () => 
 });
 
 test('admin Deploy has no Try it on this machine flow, and Keys has no stale-files warning banner', () => {
-  const adminHtml = read('../public/admin.html');
+  const adminHtml = read('../src/ui/admin.html');
   const deployStart = adminHtml.indexOf('const DeployPage =');
   const deployEnd = adminHtml.indexOf('/* ── Settings', deployStart);
   const deploySrc = adminHtml.slice(deployStart, deployEnd);

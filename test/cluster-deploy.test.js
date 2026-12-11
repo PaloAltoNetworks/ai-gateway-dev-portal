@@ -1,4 +1,4 @@
-// Deploy to Kubernetes from the admin console on the operator's computer (Mode B): the kubeconfig stays in memory, the
+// Deploy to Kubernetes from the admin console on the operator's computer: the kubeconfig stays in memory, the
 // target is confirmed by name, a dry run shows what changes without values, apply uses one field manager and only
 // namespaced kinds, later changes re-apply the Secret only, and no secret or credential reaches an answer or a log.
 import { test, before, after } from 'node:test';
@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { unb64 } from '../kube.js';
-import { clusterClient, contextsOf, loadKubeconfig } from '../kubeconfig.js';
-import { resolveImage } from '../modeb.js';
-import { createConfigRuntime } from '../portal-runtime.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig, saveConfig, loadConfig, IMAGE } from '../config.js';
-import { newDeliveryKey } from '../seal.js';
+import { unb64 } from '../src/cluster/kube.js';
+import { clusterClient, contextsOf, loadKubeconfig } from '../src/cluster/kubeconfig.js';
+import { resolveImage } from '../src/cluster/cluster-deploy.js';
+import { createConfigRuntime } from '../src/portal/portal-runtime.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig, saveConfig, loadConfig, IMAGE } from '../src/console/config.js';
+import { newDeliveryKey } from '../src/shared/seal.js';
 
 const KUBE_TOKEN = `kube-token-${crypto.randomBytes(12).toString('hex')}`;
 const SCM_SECRET = `scm-${crypto.randomBytes(16).toString('hex')}`;
@@ -36,7 +36,7 @@ before(async () => {
   mock = await startMockMgmtPlane({ clientSecret: SCM_SECRET });
   idp = await startStubIdp({ clientSecret: IDP_SECRET });
   kube = await startFakeKube({ namespace: NS, namespaces: [NS], token: KUBE_TOKEN });
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-modeb-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-cluster-'));
   // The portal the Deployment would run, reading the Secret the kubelet mounts.
   const file = path.join(dir, 'mount', 'config.json');
   fs.mkdirSync(path.dirname(file)); fs.mkdirSync(path.join(dir, 'state'), { mode: 0o700 });
@@ -173,7 +173,7 @@ test('a missing namespace or permission is a clear message', async () => {
   try {
     const kc = loadKubeconfig([kubeconfigPath]);
     kc.clusters.set('dev-cluster', { server: k.base });
-    const { planObjects, portalObjects } = await import('../modeb.js');
+    const { planObjects, portalObjects } = await import('../src/cluster/cluster-deploy.js');
     await assert.rejects(planObjects(clusterClient(kc, 'dev'), portalObjects({ namespace: NS, image: 'i@sha256:x', publicUrl: 'https://portal.example.com', doc: { revision: 1, settings: {} } })),
       /Your kubeconfig's user may not apply Role aiup-portal-reveals in namespace team-ai\. Kubernetes said: .*cannot patch/);
   } finally { await k.close(); }

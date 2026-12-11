@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig, saveConfig } from '../config.js';
-import { newDeliveryKey } from '../seal.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig, saveConfig } from '../src/console/config.js';
+import { newDeliveryKey } from '../src/shared/seal.js';
 
 const SECRET = 'test-proxy-secret-0123456789abcdef0123456789';
 const ORIGIN = 'https://tools.example.com';

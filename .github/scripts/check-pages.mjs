@@ -1,7 +1,6 @@
 // Checks the GitHub Pages site in docs/ before it deploys:
 // the pages are well formed, every local link and #anchor resolves, every anchor the apps link to exists,
-// the top bar holds only Docs, Changelog and the GitHub mark, the homepage stays short, the redirect stubs for old
-// links work, the installer is in place, the docs cover every setting the user portal reads, and the text
+// the top bar holds only Docs, Changelog and the GitHub mark, the homepage stays short, the installer is in place, the docs cover every setting the user portal reads, and the text
 // follows the writing rules.
 // Run: node .github/scripts/check-pages.mjs
 import { readFileSync, existsSync } from 'node:fs';
@@ -24,12 +23,9 @@ const ANCHORS = {
   'architecture.html': ['topology', 'data-flow', 'portals'],
 };
 const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];
-// Earlier releases link to these pages; they redirect and stay out of every nav.
-const STUBS = { 'setup.html': 'install.html', 'scale.html': 'deploy.html' };
-const ALL = [...PAGES, ...Object.keys(STUBS)];
 
 const html = {};
-for (const p of ALL) {
+for (const p of PAGES) {
   if (!existsSync(join(docs, p))) { fail(p, 'page is missing'); continue; }
   html[p] = readFileSync(join(docs, p), 'utf8');
 }
@@ -104,7 +100,6 @@ for (const p of PAGES) {
   if (!docsLink || !/href="install.html"/.test(docsLink.attrs) || visible(docsLink.inner) !== 'Docs') fail(p, 'first top nav link must be "Docs" to install.html');
   if (!gh || !gh.attrs.includes(`href="${REPO}"`) || !/aria-label="GitHub"/.test(gh.attrs)) fail(p, 'third top nav link must go to GitHub with aria-label="GitHub"');
   else if (visible(gh.inner) || !/<svg/.test(gh.inner)) fail(p, 'the GitHub link must be the mark alone, with no visible text');
-  if (/href="(setup|scale)\.html/.test(s)) fail(p, 'links a redirect stub; link install.html or deploy.html');
 }
 
 // Doc pages: the sidebar lists both pages and every anchor.
@@ -155,29 +150,6 @@ for (const p of ['index.html', 'install.html']) {
   }
 }
 
-// Redirect stubs: each maps old anchors to anchors that exist.
-for (const [p, to] of Object.entries(STUBS)) {
-  const s = html[p];
-  if (!s) continue;
-  if (!s.includes(`location.replace('${to}'`)) fail(p, `does not redirect to ${to}`);
-  if (!/<noscript>[\s\S]*<\/noscript>/.test(s) || !s.includes(`<a href="${to}`)) fail(p, `needs a noscript fallback and a link to ${to}`);
-  const map = s.match(/var map = \{([^}]*)\}/)?.[1];
-  if (!map) { fail(p, 'has no anchor map'); continue; }
-  for (const [, from, a] of map.matchAll(/'([\w-]+)':\s*'([\w-]+)'/g)) if (!ids[to]?.has(a)) fail(p, `maps #${from} to ${to}#${a}, which does not exist`);
-}
-// Old anchors on pages that kept their name are mapped in site.js.
-{
-  const js = read('docs/site.js');
-  const legacy = js.match(/const LEGACY = \{([\s\S]*?)\n {2}\};/)?.[1];
-  if (!legacy) fail('site.js', 'has no LEGACY map of old anchors');
-  else for (const [, page, body] of legacy.matchAll(/'([\w-]+\.html)':\s*\{([^}]*)\}/g)) {
-    for (const [, from, to] of body.matchAll(/'?([\w-]+)'?:\s*'([\w.#-]+)'/g)) {
-      const why = resolves(page, to.includes('.html') ? to : `#${to}`);
-      if (why) fail('site.js', `maps ${page}#${from} to ${to}, which ${why}`);
-    }
-  }
-}
-
 // The installer: POSIX sh, strict mode, verified download, then the admin console.
 const sh = read('docs/install.sh');
 if (sh) {
@@ -191,17 +163,17 @@ if (sh) {
 
 // The docs cover every setting the user portal refuses to start without, plus the ones the admin console
 // writes, in deploy.html#reference.
-const source = ['server.js', 'gateway.js', 'config.js'].map(read).join('\n');
+const source = ['src/portal/server.js', 'src/shared/gateway.js', 'src/console/config.js'].map(read).join('\n');
 const startup = source.match(/for \(const v of \[([^\]]+)\]\) if \(!env\[v\]\)/)?.[1].match(/[A-Z_]+/g) || [];
-if (startup.length < 4) fail('server.js', 'could not find the required settings check; update this check');
+if (startup.length < 4) fail('src/portal/server.js', 'could not find the required settings check; update this check');
 const written = ['SESSION_SECRET', 'PUBLIC_URL', 'PORTAL_NAME', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'USER_DIRECTORY', 'SERVICE_KEY_METADATA', 'SERVICE_KEY_OWNERS', 'JWT_AUTH', 'JWT_SCOPES', 'DECISIONS_ENABLED', 'DECISIONS_MODEL', 'DECISIONS_API_KEY'];
 const mustDocument = [...new Set([...startup, ...written])];
 const reference = (html['deploy.html'] || '').split('id="reference"')[1]?.split('</main>')[0] || '';
 for (const v of mustDocument) {
-  if (!source.includes(v)) fail('server.js', `${v} is no longer read; update this check`);
+  if (!source.includes(v)) fail('src/portal/server.js', `${v} is no longer read; update this check`);
   if (!reference.includes(v)) fail('deploy.html', `#reference does not document ${v}`);
 }
-for (const [, v] of read('server.js').matchAll(/env\.([A-Z][A-Z0-9_]+)/g)) {
+for (const [, v] of read('src/portal/server.js').matchAll(/env\.([A-Z][A-Z0-9_]+)/g)) {
   if (!['ADMIN_GROUPS', 'ADMIN_CONSOLE_NAME', 'ADMIN_CONSOLE_URL'].includes(v) && !reference.includes(v)) fail('deploy.html', `#reference does not document ${v}, which server.js reads`);
 }
 
@@ -220,4 +192,4 @@ if (errors.length) {
   console.error(`Pages check failed (${errors.length}):\n` + errors.map(e => `  - ${e}`).join('\n'));
   process.exit(1);
 }
-console.log(`Pages check passed: ${PAGES.length} pages, ${Object.keys(STUBS).length} redirects, ${Object.values(ANCHORS).flat().length} anchors, ${mustDocument.length} settings.`);
+console.log(`Pages check passed: ${PAGES.length} pages, ${Object.values(ANCHORS).flat().length} anchors, ${mustDocument.length} settings.`);

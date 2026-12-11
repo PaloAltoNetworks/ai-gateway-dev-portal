@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Admin console</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FFFFFF'/%3E%3Cpath d='M9 26.5V15a7 7 0 0 1 14 0v11.5' fill='none' stroke='%233451E0' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.9' fill='%233451E0'/%3E%3Cpath d='M11.6 26.5a4.4 4.4 0 0 1 8.8 0Z' fill='%233451E0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>/* @app-css */</style>
+<!-- Deploy and Settings only. Tokens only, no raw colours. -->
+<style>
+  /* One 880px column (.page.column) beside the sidebar */
+  .console .deploy-target { margin-bottom: var(--space-6); }
+  .gap-below { margin-bottom: var(--space-6); }
+
+  /* Under the steps: indented to the step text (28px circle plus the 16px gap) */
+  .guide { margin-top: var(--space-6); padding-left: 44px; }
+  .rule { height: 1px; margin: var(--space-8) 0 0; border: 0; background: var(--line); }
+  .console .section { margin-top: var(--space-7); }
+  .section-foot { margin-top: var(--space-5); }
+
+  /* Deploy check */
+  .dcheck { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: var(--space-3); }
+  .dcheck-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .dcheck-list li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .dcheck-list svg { flex: none; margin-top: 2px; }
+  .dcheck-list .pass svg { color: var(--success); }
+  .dcheck-list .fail svg { color: var(--danger); }
+  .dcheck-name { color: var(--ink); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+  .dcheck-detail { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+  /* Scale */
+  .scale-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .scale-grid .card-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .nums { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .scale-files { margin-top: var(--space-4); }
+
+  /* Settings */
+  /* Keys */
+  .keys .person { color: var(--ink); overflow-wrap: anywhere; }
+  .keys .person-sub { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); overflow-wrap: anywhere; }
+  .keys .person-sub.mono { font-family: var(--font-mono); }
+  .keys .key-mask { font: var(--text-xs)/18px var(--font-mono); color: var(--muted); }
+  .keys .sk-people { font-size: var(--text-xs); line-height: 18px; overflow-wrap: anywhere; }
+  .keys .alert { margin-bottom: var(--space-4); }
+  .keys .section { margin-top: var(--space-7); }
+  .keys .section-head { margin-bottom: var(--space-3); }
+  .alert-action .btn + .btn { margin-left: var(--space-2); }
+  /* The row menus open over the rows below; the table fits the column from tablet up, so nothing scrolls sideways. */
+  @media (min-width: 760px) { .keys .table { overflow: visible; } }
+
+  /* JWT */
+  .jwt-form, .sk-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
+  .jwt-form-actions, .sk-form-actions { display: flex; gap: var(--space-2); }
+  .sk-form { margin-bottom: var(--space-5); }
+  /* Demo */
+  .demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .demo-phase { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-2); }
+  .demo-people { display: flex; flex-direction: column; gap: var(--space-3); }
+  .demo-add { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+  .demo-add .tag-input { flex: 1 1 320px; min-width: 0; }
+  .demo-token { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+  .demo-token .kv dd { word-break: break-word; }
+  .demo-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+  .jwt-claims { margin-top: var(--space-5); }
+  .jwt-claims h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-semibold); color: var(--ink); }
+  .jwt-note { margin-top: var(--space-3); font-size: 13px; line-height: 18px; color: var(--muted); }
+  .saved-in { margin-top: var(--space-6); font-size: 13px; line-height: 18px; color: var(--muted); }
+  .saved-in + .term-group { margin-top: var(--space-4); }
+
+  /* Readiness checks & Decisions settings */
+  .readiness-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-3); }
+  .readiness-item { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
+  .readiness-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .readiness-title { font-weight: var(--weight-semibold); color: var(--ink); font-size: var(--text-sm); }
+  .readiness-sub { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+  .readiness-meta { font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
+  .decisions-form { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; }
+  .decisions-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+  /* Boot skeleton */
+  .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+  .boot-nav-v { display: flex; flex-direction: column; gap: 2px; }
+  .boot-nav-v .sk { margin: 12px 10px; }
+  .boot-seg { width: 306px; height: 38px; margin-bottom: var(--space-6); border-radius: var(--radius-md); }
+  .boot-steps .step-main .sk:first-child { margin-top: 5px; }
+  .boot-steps .step-main .sk + .sk { margin-top: var(--space-4); }
+
+  @media (max-width: 759px) {
+    .guide { padding-left: 40px; }
+    .rule { margin-top: var(--space-7); }
+    .scale-grid { grid-template-columns: minmax(0, 1fr); }
+    .boot-seg { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<!-- The loading screen: plain HTML on the kit's classes, painted before any script loads. BootSkeleton
+     renders this same markup until the console's first answer arrives. -->
+<div id="root"><div class="shell">
+  <aside class="side" aria-hidden="true">
+    <div class="side-brand"><span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span></div>
+    <div class="boot-nav-v"><span class="sk" style="width:46%;height:12px"></span><span class="sk" style="width:36%;height:12px"></span><span class="sk" style="width:50%;height:12px"></span></div>
+    <div class="side-foot"><div class="boot-nav-v"><span class="sk" style="width:34%;height:12px"></span></div></div>
+  </aside>
+  <header class="shell-bar" aria-hidden="true"><span class="sk" style="width:36px;height:36px"></span><span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true"><path d="M7 27.25V13.75a9 9 0 0 1 18 0v13.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M16 13a3.25 3.25 0 1 1 0 6.5a3.25 3.25 0 1 1 0-6.5ZM10.5 27.25a5.5 5.5 0 0 1 11 0Z" fill="currentColor"/></svg><span class="brand-name">AI User Portal</span><span class="brand-div" aria-hidden="true"></span><span class="brand-label">Admin console</span></span></header>
+  <div class="shell-main">
+  <main class="page wrap column console" aria-busy="true" aria-label="Loading">
+    <div class="page-header"><div class="page-header-text">
+      <span class="sk sk-h1" style="width:120px"></span>
+      <span class="sk sk-desc" style="width:300px"></span>
+    </div></div>
+    <span class="sk boot-seg"></span>
+    <ol class="steps boot-steps">
+      <li class="step"><span class="step-num">1</span><div class="step-main"><span class="sk" style="width:220px;height:16px"></span><span class="sk" style="height:150px"></span></div></li>
+      <li class="step"><span class="step-num">2</span><div class="step-main"><span class="sk" style="width:180px;height:16px"></span><span class="sk" style="height:56px"></span></div></li>
+    </ol>
+  </main>
+  </div>
+</div></div>
+
+<!-- React and ReactDOM, served by this app from src/ui/vendor (no CDN), and pinned with Subresource Integrity.
+     To change a version, replace the files, their paths in server.js and here, and the hashes (sha384 of the
+     npm package file). They sit after #root so the loading screen paints while they load. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<script src="vendor/react@18.3.1.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
+<script src="vendor/react-dom@18.3.1.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
+
+<!-- The admin console after setup: Deploy and Settings. admin.js inlines src/ui/shared.jsx and
+     src/ui/console.jsx at the markers below and compiles the JSX once at startup. -->
+<script type="text/babel">
+/* @shared */
+/* @console */
+const APP_VERSION = '@app-version';
+
+/* The admin console runs on this computer (127.0.0.1, session token from the terminal link), so there is
+   no sign-in. Deploy generates the user portal's files from the saved setup; Settings shows that setup
+   and links back into it. Workspaces, keys and members stay in Strata Cloud Manager. */
+
+// Downloads hold the real values; only the on-screen preview is masked.
+const download = (name, content) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// Secrets appear raw (portal.env), JSON-escaped (the Kubernetes Secret) or single-quoted (systemd), so mask both spellings.
+const MASK = '••••••••••••';
+const maskSecrets = (text, secrets) => {
+  const needles = [...new Set(secrets.filter(s => s && s.length >= 4).flatMap(s => [s, JSON.stringify(s).slice(1, -1)]))]
+    .sort((a, b) => b.length - a.length);
+  return needles.reduce((t, s) => t.split(s).join(MASK), text);
+};
+
+const useDebounced = (value, ms) => {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [JSON.stringify(value), ms]);
+  return v;
+};
+
+/* Like useApi, but a new path with the same keep key holds the old data while it loads, so changing the
+   replicas does not blank the steps (and move the page) on every step. A late answer to an old path is dropped. */
+const useFiles = (path, keep) => {
+  const [state, setState] = useState({});
+  const last = useRef(keep);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState(s => (last.current === keep ? { data: s.data } : {}));
+    last.current = keep;
+    if (!path) return undefined;
+    api(path).then(data => live && setState({ data }), error => live && setState({ error }));
+    return () => { live = false; };
+  }, [path, tick]);
+  return { ...state, reload: () => setTick(t => t + 1) };
+};
+
+/* A generated file: Copy and Download use the real content; the preview masks secrets until shown. */
+const FileBlock = ({ file, secrets }) => {
+  const [show, setShow] = useState(false);
+  const masked = useMemo(() => maskSecrets(file.content, secrets), [file.content, secrets]);
+  const hasMasked = masked !== file.content;
+  return (
+    <CodeBlock name={file.name} code={show ? file.content : masked} copyText={file.content} maxHeight={420} actions={<>
+      {hasMasked && <IconButton label={show ? 'Hide secrets' : 'Show secrets'} icon={show ? 'eye-off' : 'eye'} onClick={() => setShow(s => !s)} />}
+      <IconButton label="Download" icon="download" onClick={() => download(file.name, file.content)} />
+    </>} />
+  );
+};
+
+/* A long command on several lines, as a person would type it: a line break (with a \ before it) goes before
+   an option or a && once the line is long, so each part of a chain starts its own line. The result runs the
+   same, and Copy takes it as shown. What is still too long scrolls sideways, as on the site. */
+const shellLines = (cmd, width = 76) => {
+  if (cmd.length <= width || cmd.includes('\n')) return cmd;
+  const lines = [];
+  let cur = '';
+  for (const part of cmd.split(/ (?=--?[A-Za-z]|&& )/)) {
+    if (cur && (part.startsWith('&& ') || (cur.length + 1 + part.length > width && cur.trim().length > 24))) { lines.push(cur); cur = `  ${part}`; }
+    else cur = cur ? `${cur} ${part}` : part;
+  }
+  lines.push(cur);
+  return lines.join(' \\\n');
+};
+
+// One command, one terminal. Several: each with its label.
+const Commands = ({ commands }) => commands.map((c, i) =>
+  <Terminal key={i} nowrap label={commands.length > 1 ? c.label : undefined}>{shellLines(c.command)}</Terminal>);
+
+/* ── Deploy ─────────────────────────────────────────────────────────────── */
+const TARGETS = [
+  { value: 'cluster', label: 'Your cluster', icon: 'kubernetes' },
+  { value: 'docker', label: 'Docker', icon: 'docker' },
+  { value: 'kubernetes', label: 'Kubernetes', icon: 'kubernetes' },
+  { value: 'linux', label: 'Linux', icon: 'linux' },
+];
+const isTarget = t => TARGETS.some(x => x.value === t);
+const savedTarget = () => { try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : 'cluster'; } catch { return 'cluster'; } };
+const saveTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} };
+
+/* The last step on every target: the console checks the deployed portal from this computer. */
+const DeployCheck = ({ me }) => {
+  const last = me.deploy?.lastCheck;
+  const [url, setUrl] = useState(last?.url || me.publicUrl || '');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const run = async () => {
+    if (!url.trim()) return setRes({ ok: false, error: 'Enter the address of your user portal.' });
+    setBusy(true);
+    const r = await post('api/deploy/check', { url: url.trim().replace(/\/+$/, '') });
+    setBusy(false);
+    setRes(r);
+  };
+  return (
+    <div className="dcheck">
+      <InputGroup>
+        <Input value={url} onChange={v => { setUrl(v); setRes(null); }} onEnter={run} inputMode="url"
+          placeholder="https://portal.example.com" aria-label="User portal address" />
+        <Button onClick={run} loading={busy}>Check</Button>
+      </InputGroup>
+      {!res && last && <div className="hint">{last.ok ? 'Passed' : 'Failed'} on {fmtDate(last.at, 'datetime')}.</div>}
+      {res && !res.checks && <Alert tone="danger">{res.error}</Alert>}
+      {res?.checks && <CheckList checks={res.checks} />}
+    </div>
+  );
+};
+
+const CheckList = ({ checks }) => (
+  <ul className="dcheck-list" aria-label="Checks">
+    {checks.map((c, i) => (
+      <li key={i} className={c.ok ? 'pass' : 'fail'}>
+        <Icon name={c.ok ? 'check-circle' : 'x-circle'} />
+        <div>
+          <div className="dcheck-name"><span className="sr-only">{c.ok ? 'Passed' : 'Failed'}: </span>{c.name}</div>
+          {!c.ok && c.detail && <div className="dcheck-detail">{c.detail}</div>}
+        </div>
+      </li>
+    ))}
+  </ul>
+);
+
+/* ── Your cluster: deploy with this computer's kubeconfig. The target is confirmed by name, a dry run shows what
+   changes (secrets only as changed or unchanged), then apply and the checks. Nothing here shows a value. ── */
+const ACTION_TONE = { create: 'success', update: 'warning', unchanged: undefined };
+const ClusterDeploy = ({ me }) => {
+  const info = useApi('api/cluster');
+  const runSt = useApi('api/cluster/run');
+  const d = info.data;
+  const [ctx, setCtx] = useState('');
+  const [ns, setNs] = useState('');
+  const [replicas, setReplicas] = useState(2);
+  const [ok, setOk] = useState({});
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [issuer, setIssuer] = useState(null);
+  useEffect(() => {
+    if (!d?.contexts?.length || ctx) return;
+    const c = d.contexts.find(x => x.name === d.saved?.context) || d.contexts.find(x => x.current) || d.contexts[0];
+    setCtx(c.name); setNs(d.saved?.namespace || c.namespace); if (d.saved?.replicas) setReplicas(d.saved.replicas);
+  }, [d]);
+  const cur = d?.contexts?.find(x => x.name === ctx);
+  const confirmed = cur && ok.context && ok.cluster && ok.namespace;
+  const body = () => ({ context: ctx, namespace: ns.trim(), replicas, confirm: confirmed ? { context: ctx, cluster: cur.cluster, namespace: ns.trim() } : {} });
+  const reset = () => { setOk({}); setPlan(null); setNotice(null); setIssuer(null); };
+  const run = runSt.data?.run;
+  const running = run && run.step !== 'done';
+  useEffect(() => { if (!running) return undefined; const t = setTimeout(runSt.reload, 1500); return () => clearTimeout(t); }, [runSt.data]);
+  const review = async () => { setBusy('plan'); setNotice(null); const r = await post('api/cluster/plan', body()); setBusy(null); if (r.ok) setPlan(r); else setNotice(r.error); };
+  const deploy = async confirmIssuer => {
+    setBusy('apply'); setNotice(null);
+    const r = await post('api/cluster/apply', { ...body(), ...(confirmIssuer && { confirmIssuer }) });
+    setBusy(null);
+    if (r.code === 'CONFIRM_ISSUER') return setIssuer(r.confirm);
+    setIssuer(null);
+    if (!r.ok) setNotice(r.error); else setPlan(null);
+    runSt.reload();
+  };
+  const rollback = async () => { setBusy('rollback'); const r = await post('api/cluster/rollback', {}); setBusy(null); if (!r.ok) setNotice(r.error); runSt.reload(); };
+  return (
+    <Loaded state={info} what="your kubeconfig" skeleton={<SkeletonLines rows={4} />}>{k => !k.available ? (
+      <Alert tone="info">There is no kubeconfig on this computer. Sign in to your cluster with its CLI, or use the Kubernetes files.</Alert>
+    ) : (
+      <div className="stack">
+        <div className="cluster-grid">
+          <Field label="Context">
+            <select className="input" value={ctx} onChange={e => { setCtx(e.target.value); setNs(k.contexts.find(x => x.name === e.target.value)?.namespace || 'default'); reset(); }}>
+              {k.contexts.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Namespace" help="It must exist already."><Input value={ns} mono onChange={v => { setNs(v); reset(); }} /></Field>
+          <Field label="Replicas"><NumberInput min={1} max={50} value={replicas} onChange={v => { if (v != null) { setReplicas(v); setPlan(null); } }} aria-label="Replicas" /></Field>
+        </div>
+        {cur && (
+          <Card title="Deploy here?">
+            <div className="stack tight">
+              <Checkbox checked={!!ok.context} onChange={v => setOk(o => ({ ...o, context: v }))}>Context <Code>{cur.name}</Code></Checkbox>
+              <Checkbox checked={!!ok.cluster} onChange={v => setOk(o => ({ ...o, cluster: v }))}>Cluster <Code>{cur.cluster}</Code> at {cur.server}</Checkbox>
+              <Checkbox checked={!!ok.namespace} onChange={v => setOk(o => ({ ...o, namespace: v }))}>Namespace <Code>{ns.trim() || '–'}</Code></Checkbox>
+            </div>
+          </Card>
+        )}
+        {notice && <Alert tone="danger">{notice}</Alert>}
+        {issuer && (
+          <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'apply'} onClick={() => deploy(issuer.to)}>Deploy with this provider</Button>}>
+            <div>This changes who signs people in.</div>
+            <div className="alert-sub">From <Code>{issuer.from}</Code> to <Code>{issuer.to}</Code>.</div>
+          </Alert>
+        )}
+        <div className="publish-actions">
+          <Button disabled={!confirmed || running} loading={busy === 'plan'} onClick={review}>Review changes</Button>
+          <Button variant="primary" disabled={!plan || running || !me.signIn} loading={busy === 'apply' || running} onClick={() => deploy()}>Deploy</Button>
+          {runSt.data?.canRollback && run?.step === 'done' && !run.ok && <Button loading={busy === 'rollback'} onClick={rollback}>Roll back to {runSt.data.lastGood.label}</Button>}
+        </div>
+        {plan && (
+          <ul className="plan-list" aria-label="Changes">
+            {plan.objects.map(o => (
+              <li key={`${o.kind}/${o.name}`}><Tag tone={ACTION_TONE[o.action]}>{o.action}</Tag> {o.kind} <Code>{o.name}</Code>{o.settings && o.settings !== 'new' && <span className="hint"> · settings {o.settings}</span>}</li>
+            ))}
+          </ul>
+        )}
+        {run && (
+          <div aria-live="polite">
+            {running && <div className="hint">{RUN_STEP[run.step]}: revision <Code>{run.label}</Code>…</div>}
+            {run.step === 'done' && run.ok && <Alert tone="success">{run.kind === 'rollback' ? 'Rolled back.' : 'Deployed.'} The portal runs revision <Code>{run.label}</Code>.</Alert>}
+            {run.step === 'done' && !run.ok && run.error && <Alert tone="danger">{run.error}</Alert>}
+            {run.checks && <CheckList checks={run.checks} />}
+          </div>
+        )}
+      </div>
+    )}</Loaded>
+  );
+};
+
+/* ── Publish (hosted): the console writes the portal's settings Secret, waits for the portal, and checks it.
+   No value is ever shown here: settings are listed by name, and secrets only as "in the Secret". ── */
+const RUN_STEP = { writing: 'Writing the settings', waiting: 'Waiting for the portal to use them', checking: 'Checking the portal' };
+const PublishPage = ({ me }) => {
+  const st = useApi('api/publish');
+  const files = useApi('api/deploy');
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const d = st.data, run = d?.run;
+  // While a publish runs, ask how far it got.
+  useEffect(() => { if (!run || run.step === 'done') return undefined; const t = setTimeout(st.reload, 1500); return () => clearTimeout(t); }, [d]);
+  const act = async (what, path, body) => {
+    setBusy(what); setNotice(null);
+    const r = await post(path, body || {});
+    setBusy(null);
+    if (r.code === 'CONFIRM_ISSUER') setConfirm(r.confirm);
+    else { setConfirm(null); if (!r.ok) setNotice(r.error); }
+    st.reload();
+  };
+  const running = run && run.step !== 'done';
+  return (
+    <>
+      <PageHeader title="Publish" description="Write the user portal's settings to its Secret. The portal picks them up without a restart." />
+      {me.demoSignIn && !me.demoAtUrl && (
+        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="#demo">Go to Demo</Button>}>
+          Sign-in uses the demo provider on this computer, which the portal cannot reach.
+        </Alert>
+      )}
+      <Loaded state={st} what="the published revision" skeleton={<SkeletonLines rows={3} />}>{p => (
+        <div className="stack">
+          <Card title="Live">
+            {p.live ? <div>Revision <Code>{p.live.label}</Code>, published {fmtDate(p.live.at, 'datetime')}{p.live.by ? ` by ${p.live.by}` : ''}.</div>
+              : <div>Nothing published yet.</div>}
+            {p.lastGood && p.lastGood.label !== p.live?.label && <div className="hint">Last revision that passed its checks: <Code>{p.lastGood.label}</Code>.</div>}
+          </Card>
+          {confirm && (
+            <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'publish'} onClick={() => act('publish', 'api/publish', { confirmIssuer: confirm.to })}>Publish with this provider</Button>}>
+              <div>This changes who signs people in.</div>
+              <div className="alert-sub">From <Code>{confirm.from}</Code> to <Code>{confirm.to}</Code>.</div>
+            </Alert>
+          )}
+          {notice && <Alert tone="danger">{notice}</Alert>}
+          <div className="publish-actions">
+            <Button variant="primary" loading={busy === 'publish' || running} disabled={!me.signIn || running} onClick={() => act('publish', 'api/publish')}>Publish</Button>
+            {p.canRollback && run?.step === 'done' && !run.ok && (
+              <Button loading={busy === 'rollback'} onClick={() => act('rollback', 'api/publish/rollback')}>Roll back to {p.lastGood.label}</Button>
+            )}
+          </div>
+          {run && (
+            <div aria-live="polite">
+              {running && <div className="hint">{RUN_STEP[run.step]}: revision <Code>{run.label}</Code>…</div>}
+              {run.step === 'done' && run.ok && <Alert tone="success">{run.kind === 'rollback' ? 'Rolled back.' : 'Published.'} The portal runs revision <Code>{run.label}</Code>.</Alert>}
+              {run.step === 'done' && !run.ok && run.error && <Alert tone="danger">{run.error}</Alert>}
+              {run.checks && <CheckList checks={run.checks} />}
+            </div>
+          )}
+        </div>
+      )}</Loaded>
+      <hr className="rule" />
+      <Section title="Settings" description={files.data?.secret ? `In ${files.data.secret}. Secrets are never shown.` : undefined}>
+        <div className="stack">
+          <Loaded state={files} what="the settings" skeleton={<SkeletonLines rows={4} />}>{f => (
+            <dl className="kv">
+              {(f.settings || []).map(v => <React.Fragment key={v.name}><dt><Code>{v.name}</Code></dt><dd>{v.secret ? <Tag>In the Secret</Tag> : v.value}</dd></React.Fragment>)}
+            </dl>
+          )}</Loaded>
+          {files.data?.redirectUri && <div><p>Your SSO app must allow this redirect URI:</p><CopyField value={files.data.redirectUri} aria-label="Redirect URI" /></div>}
+        </div>
+      </Section>
+    </>
+  );
+};
+
+const deploySteps = (target, g, ctx) => {
+  const host = hostOf(g.publicUrl);
+  const files = g.files.map(f => <FileBlock key={f.name} file={f} secrets={ctx.secrets} />);
+  const commands = <Commands commands={g.commands} />;
+  const redirect = g.redirectUri && <><p>Your SSO app must allow this redirect URI:</p><CopyField value={g.redirectUri} aria-label="Redirect URI" /></>;
+  const check = { title: 'Check the deployment', body: <DeployCheck me={ctx.me} /> };
+  if (target === 'docker') return [
+    { title: 'Save portal.env on the host', text: 'It holds secrets. Keep it readable only by you.', body: files },
+    { title: 'Start the container', body: commands },
+    { title: 'Serve it over HTTPS', text: `Point ${host} at the host and terminate TLS in front of the container.`, body: redirect },
+    check,
+  ];
+  if (target === 'kubernetes') return [
+    { title: 'Save portal.yaml', text: 'If your cluster has no default IngressClass, set ingressClassName.', body: files },
+    { title: 'Apply it', body: commands },
+    { title: 'Serve it over HTTPS', text: `The Ingress serves ${host} with the TLS Secret named in the file.`, body: redirect },
+    check,
+  ];
+  return [
+    { title: 'Save both files on the server', body: files },
+    { title: 'Install and start the service', text: 'Use the download that matches the server: x64 or arm64.', body: commands },
+    { title: 'Serve it over HTTPS', text: `Put a reverse proxy in front of the service that terminates TLS for ${host}.`, body: redirect },
+    check,
+  ];
+};
+
+/* Scale: replicas and autoscaling, on Kubernetes only. Elsewhere scaling is more hosts behind a load
+   balancer, which the target's guide covers. */
+const ScaleSection = ({ replicas, setReplicas, doc }) => {
+  const [auto, setAuto] = useState(false);
+  const [opts, setOpts] = useState({ min: 2, max: 6, cpu: 70 });
+  const d = useDebounced(opts, 400);
+  const set = k => v => { if (v == null) return; setOpts(o => {
+    const n = { ...o, [k]: v };
+    if (k === 'min' && n.max < v) n.max = v;
+    if (k === 'max' && n.min > v) n.min = v;
+    return n;
+  }); };
+  return (
+    <Section title="Scale">
+      <div className="scale-grid">
+        <Card title="Replicas">
+          <NumberInput min={1} max={50} value={replicas} onChange={setReplicas} aria-label="Replicas" />
+          <div className="hint">Updates portal.yaml. Two keep it up while a node restarts.</div>
+        </Card>
+        <Card title="Autoscaling">
+          <Switch checked={auto} onChange={setAuto} aria-label="Autoscaling"
+            label={auto ? `${opts.min} to ${opts.max} replicas at ${opts.cpu}% CPU` : 'Off'} />
+          {auto && (
+            <div className="nums">
+              <NumberInput min={1} max={50} value={opts.min} onChange={set('min')} prefix="Min" aria-label="Minimum replicas" />
+              <NumberInput min={1} max={50} value={opts.max} onChange={set('max')} prefix="Max" aria-label="Maximum replicas" />
+              <NumberInput min={10} max={95} value={opts.cpu} onChange={set('cpu')} prefix="CPU" suffix="%" aria-label="Target CPU" />
+            </div>
+          )}
+          <div className="hint">Needs the Kubernetes metrics server.</div>
+        </Card>
+      </div>
+      {auto && <AutoscaleFiles opts={d} />}
+      <div className="section-foot"><ArrowLink external href={doc('deploy.html#scale')}>Read the guide</ArrowLink></div>
+    </Section>
+  );
+};
+
+const AutoscaleFiles = ({ opts }) => {
+  const gen = useFiles(`api/deploy?target=scale&min=${opts.min}&max=${opts.max}&cpu=${opts.cpu}`, 'scale');
+  return (
+    <div className="stack tight scale-files">
+      <Loaded state={gen} what="the autoscaling files" skeleton={<SkeletonLines rows={4} />}>{g => <>
+        {g.files.map(f => <FileBlock key={f.name} file={f} secrets={[]} />)}
+        <Commands commands={g.commands} />
+      </>}</Loaded>
+    </div>
+  );
+};
+
+// The target is the sub-route (#deploy/kubernetes); without one, the last target chosen in this browser.
+// A new sub-route keeps focus on the control and the scroll where it is.
+const DeployPage = ({ me, doc, sub, go }) => {
+  const phone = usePhone();
+  const target = isTarget(sub) ? sub : savedTarget();
+  useEffect(() => { if (isTarget(sub)) saveTarget(sub); }, [sub]);
+  const choose = t => { saveTarget(t); go('deploy', t); };
+  const [replicas, setReplicas] = useState(2);
+  const r = useDebounced(replicas, 400);
+  const gen = useFiles(target === 'cluster' ? null : `api/deploy?target=${target}${target === 'kubernetes' ? `&replicas=${r}` : ''}`, target);
+  const secrets = useMemo(() => (gen.data?.env || []).filter(e => e.secret).map(e => e.value), [gen.data]);
+
+  return (
+    <>
+      <PageHeader title="Deploy" description="Run the user portal on your infrastructure." />
+      {me.demoSignIn && !me.demoAtUrl && (
+        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="#demo">Go to Demo</Button>}>
+          <div>Sign-in uses the demo provider, which runs on this computer only.</div>
+          <div className="alert-sub">A deployed user portal cannot reach it. Switch back to your own provider on Demo before you deploy.</div>
+        </Alert>
+      )}
+      {!me.signIn && (
+        <Alert tone="warning" className="gap-below" action={<Button size="sm" href="setup#sso">Set up sign-in</Button>}>
+          Set up sign-in before you deploy. The user portal does not start without it.
+        </Alert>
+      )}
+      <Segmented aria-label="Target" className="deploy-target" value={target} onChange={choose} block={phone}
+        options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
+      {target === 'cluster' ? <ClusterDeploy me={me} /> : (
+      <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
+        <>
+          <Steps items={deploySteps(target, g, { secrets, me })} />
+          <div className="guide"><ArrowLink external href={doc(`deploy.html#${target}`)}>Read the guide</ArrowLink></div>
+        </>
+      )}</Loaded>)}
+      {target === 'kubernetes' && <><hr className="rule" /><ScaleSection replicas={replicas} setReplicas={setReplicas} doc={doc} /></>}
+    </>
+  );
+};
+
+/* ── Readiness checks (batched /v1/decisions noul checks with fallback) ── */
+const ReadinessSection = () => {
+  const [wsId, setWsId] = useState('');
+  const state = useApi(`api/readiness${wsId ? `?workspace=${encodeURIComponent(wsId)}` : ''}`);
+  const d = state.data;
+  const toneOf = c => (c.status === 'ready' ? 'success' : c.severity === 'danger' ? 'danger' : c.severity === 'warning' ? 'warning' : 'info');
+  return (
+    <Section title="Guardrail & onboarding readiness"
+      description="Evaluates workspace budget caps, guardrail policies, key expiration, and sign-in state."
+      actions={d?.workspaces?.length > 1 && (
+        <WorkspacePicker workspaces={d.workspaces} current={d.workspaces.find(w => w.id === d.workspace?.id) || d.workspaces[0]} onChange={setWsId} />
+      )}>
+      <Loaded state={state} what="readiness checks" skeleton={<SkeletonLines rows={4} />}>{r => (
+        <div className="stack">
+          <div className="decisions-row">
+            <Tag tone={r.overall === 'ready' ? 'success' : r.overall === 'blocked' ? 'danger' : 'warning'}>
+              {r.readyCount} of {r.totalCount} ready
+            </Tag>
+            <span className="readiness-meta">
+              {r.source === 'decisions'
+                ? 'Evaluated via /v1/decisions (batched noul checks)'
+                : 'Evaluated with local heuristics (configure Decisions in Settings to use /v1/decisions)'}
+            </span>
+          </div>
+          <div className="readiness-grid">
+            {r.checks.map(c => (
+              <article key={c.id} className="card readiness-item">
+                <div className="readiness-head">
+                  <span className="readiness-title">{c.label}</span>
+                  <Tag tone={toneOf(c)}>{c.badge}</Tag>
+                </div>
+                {c.remediation && <div className="readiness-sub">{c.remediation}</div>}
+                {c.probability != null && (
+                  <div className="readiness-meta">Confidence: {Math.round(c.probability * 100)}%</div>
+                )}
+              </article>
+            ))}
+          </div>
+        </div>
+      )}</Loaded>
+    </Section>
+  );
+};
+
+/* ── Decisions settings (configurable decision-model slug & gateway key) ── */
+const DecisionsSettingsSection = ({ setupInfo }) => {
+  const saved = setupInfo.data?.values?.decisions || { enabled: false, model: '', hasApiKey: false };
+  const [enabled, setEnabled] = useState(saved.enabled);
+  const [model, setModel] = useState(saved.model || '');
+  const [apiKey, setApiKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    setEnabled(saved.enabled);
+    setModel(saved.model || '');
+  }, [saved.enabled, saved.model]);
+  const saveDecisions = async () => {
+    setBusy(true); setNotice(null);
+    const r = await post('api/settings/decisions', { enabled, model: model.trim(), apiKey: apiKey.trim() });
+    setBusy(false);
+    if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
+    setApiKey('');
+    setNotice({ tone: 'success', text: enabled ? 'Saved Decisions settings. Redeploy the user portal to apply.' : 'Turned off /v1/decisions. Local fallbacks will be used.' });
+    setupInfo.reload();
+  };
+  return (
+    <Section title="Decisions API (/v1/decisions)"
+      description="Optional typed-judgment model for guided model selection, readiness checks, and question routing. Falls back cleanly when unavailable.">
+      <div className="decisions-form">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <Switch checked={enabled} onChange={setEnabled} label={enabled ? 'Enabled' : 'Disabled (using local fallbacks)'} aria-label="Enable Decisions API" />
+        {enabled && (
+          <>
+            <Field label="Decision model slug" help="For example @typesafe/jev-latest or @openai/gpt-6-luna.">
+              <Input value={model} mono onChange={setModel} placeholder="@typesafe/jev-latest" />
+            </Field>
+            <Field label="Gateway API key" help={saved.hasApiKey ? 'A key is saved. Leave empty to keep it.' : 'Used only to call /v1/decisions on your AI Gateway.'}>
+              <Input value={apiKey} type="password" mono onChange={setApiKey} placeholder={saved.hasApiKey ? 'Saved (leave empty to keep)' : 'sk-...'} />
+            </Field>
+          </>
+        )}
+        <div className="decisions-row">
+          <Button variant="primary" loading={busy} onClick={saveDecisions}>Save</Button>
+        </div>
+      </div>
+    </Section>
+  );
+};
+
+/* ── Sign-in length: the user portal and this console ───────────────────── */
+const SessionsSection = ({ setupInfo }) => {
+  const saved = setupInfo.data?.values?.sessions || { hours: 8, idleMinutes: 60 };
+  const [hours, setHours] = useState(String(saved.hours));
+  const [idle, setIdle] = useState(String(saved.idleMinutes));
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => { setHours(String(saved.hours)); setIdle(String(saved.idleMinutes)); }, [saved.hours, saved.idleMinutes]);
+  const save = async () => {
+    setBusy(true); setNotice(null);
+    const r = await post('api/settings/sessions', { hours: Number(hours), idleMinutes: Number(idle) });
+    setBusy(false);
+    if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
+    setNotice({ tone: 'success', text: 'Saved. Redeploy the user portal to apply it there.' });
+    setupInfo.reload();
+  };
+  return (
+    <Section title="Sign-in" description="How long people stay signed in to the user portal, and you to this console.">
+      <div className="decisions-form">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <Field label="Signed in for at most" help="Hours, up to 168 (a week).">
+          <Input value={hours} type="number" onChange={setHours} aria-label="Hours" />
+        </Field>
+        <Field label="Signed out after idle" help="Minutes without use. 0 keeps people signed in until the hours run out.">
+          <Input value={idle} type="number" onChange={setIdle} aria-label="Idle minutes" />
+        </Field>
+        <div className="decisions-row"><Button variant="primary" loading={busy} onClick={save}>Save</Button></div>
+      </div>
+    </Section>
+  );
+};
+
+/* ── Settings ───────────────────────────────────────────────────────────── */
+const SettingsPage = ({ me, setupInfo }) => (
+  <>
+    <PageHeader title="Settings" description="Your setup answers. Redeploy the user portal after a change." />
+    <Loaded state={setupInfo} what="your setup" skeleton={<SkeletonLines rows={8} />}>{s => (
+      <>
+        {me.workspacesError && <Alert tone="warning" className="gap-below">Could not list workspaces: {me.workspacesError}</Alert>}
+        <SetupSummary setup={s} edit={step => ({ href: `setup#${step}` })} />
+        <ReadinessSection />
+        <SessionsSection setupInfo={setupInfo} />
+        <DecisionsSettingsSection setupInfo={setupInfo} />
+        <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
+        <Terminal label="To start the console again">{me.startCommand}</Terminal>
+      </>
+    )}</Loaded>
+  </>
+);
+
+/* ── Keys (with a key admin account) ───────────────────────────────────── */
+// The console never sees a key's value: a new or rotated value is sealed to the user portal, and only the
+// person it belongs to sees it there, once.
+const daysFromNow = n => new Date(Date.now() + n * 86_400_000).toISOString();
+const timeOf = v => new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v));
+const whoOf = p => p.email || 'this person';
+const listOf = names => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${plural(names.length - 2, 'other')}`);
+const PersonCell = ({ p }) => (p.email
+  ? <><div className="person">{p.email}</div>{p.name && <div className="person-sub">{p.name}</div>}</>
+  : <><div className="person">Unknown person</div><div className="person-sub mono">{p.userId}</div></>);
+
+const WorkspacePicker = ({ workspaces, current, onChange }) => (workspaces.length < 2 ? null : (
+  <Dropdown label="Workspace" align="end" trigger={p => <MenuButton {...p}>{current.name}</MenuButton>}
+    items={workspaces.map(x => ({ key: x.id, label: x.name, selected: x.id === current.id, onSelect: () => onChange(x.id) }))} />
+));
+
+const NoKeyAdmin = () => (
+  <>
+    <PageHeader title="Keys" />
+    <Empty title="No key admin account" action={<Button href="setup#keyadmin">Add one</Button>}>
+      To make and change people's keys here, add a key admin account in setup.
+    </Empty>
+  </>
+);
+
+// A new service key: its name, the people who own it (by the label setup chose), and when it ends.
+const ENDS = [{ value: '', label: 'Never' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: '1 year' }];
+const ServiceKeyForm = ({ labelKeys, identifiers, busy, onMake, onCancel }) => {
+  const [f, setF] = useState({ name: '', owners: [], label: labelKeys[0], ends: '' });
+  const set = k => v => setF(x => ({ ...x, [k]: v }));
+  return (
+    <div className="sk-form">
+      <Field label="Name"><Input value={f.name} onChange={set('name')} placeholder="billing-service" width={320} onEnter={() => onMake(f)} /></Field>
+      <Field label="Owners" help={identifiers.length ? 'Email addresses, or identifiers from your list. They can show the key in the user portal whenever they need it.'
+        : 'Email addresses. They can show the key in the user portal whenever they need it.'}>
+        <TagInput value={f.owners} onChange={set('owners')} suggestions={identifiers} separators={[',', ' ', ';']} placeholder="name@example.com" />
+      </Field>
+      {labelKeys.length > 1 && <Field label="Label"><Segmented value={f.label} onChange={set('label')} options={labelKeys.map(k => ({ value: k, label: k }))} aria-label="Label" /></Field>}
+      <Field label="Ends"><Segmented value={f.ends} onChange={set('ends')} options={ENDS} aria-label="Ends" /></Field>
+      <div className="sk-form-actions">
+        <Button variant="primary" loading={busy} onClick={() => onMake(f)}>Make key</Button>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+      </div>
+    </div>
+  );
+};
+
+// The workspace is the sub-route (#keys/<workspace ID>), so a link can open one.
+const KeysPage = ({ sub, go, doc }) => {
+  const info = useApi(`api/keys${sub ? `?workspace=${encodeURIComponent(sub)}` : ''}`);
+  const [busy, setBusy] = useState(null);         // the key ID, user ID or 'all' being worked on
+  const [notice, setNotice] = useState(null);     // { tone, text, sub }
+  const [confirm, setConfirm] = useState(null);   // { revoke: row } | { all: n } | { handOff: service key }
+  const [making, setMaking] = useState(false);    // the new service key form is open
+  const d = info.data;
+
+  const act = async (id, path, body, done) => {
+    setBusy(id); setNotice(null); setConfirm(null);
+    const r = await post(`api/keys/${path}`, { workspaceId: d.workspace.id, ...body });
+    setBusy(null);
+    setNotice(r.ok ? done(r) : { tone: 'danger', text: r.error });
+    info.reload();
+  };
+  const rotate = k => act(k.id, 'rotate', { keyId: k.id }, r => ({ tone: 'success',
+    text: `Rotated ${k.name}. ${whoOf(k.person)} can see the new value once, in the user portal.`,
+    sub: r.oldWorksUntil ? `The old value keeps working until ${timeOf(r.oldWorksUntil)}.` : null }));
+  const expire = (k, days) => act(k.id, 'expire', { keyId: k.id, expiresAt: daysFromNow(days) }, r => ({ tone: 'success',
+    text: `${k.name} now ends on ${fmtDate(r.expiresAt, 'date')}.` }));
+  const revoke = k => act(k.id, 'revoke', { keyId: k.id }, () => ({ tone: 'success', text: `Revoked ${k.name}.` }));
+  const make = p => act(p.userId, 'create', { userId: p.userId, name: 'Personal key' }, () => ({ tone: 'success',
+    text: `Made a key for ${whoOf(p)}. They can see it once, in the user portal.` }));
+  const makeAll = () => act('all', 'create-missing', {}, r => (r.failed.length
+    ? { tone: 'warning', text: `Made ${plural(r.made, 'key')}. ${plural(r.failed.length, 'key')} could not be made.`,
+        sub: r.failed.slice(0, 5).map(f => `${f.email}: ${f.error}`).join(' ') }
+    : { tone: 'success', text: `Made ${plural(r.made, 'key')}. Each person can see theirs once, in the user portal.` }));
+
+  const makeService = async f => {
+    setBusy('new'); setNotice(null); setConfirm(null);
+    const r = await post('api/keys/service', { workspaceId: d.workspace.id, name: f.name.trim(), owners: f.owners, label: f.label,
+      expiresAt: f.ends ? daysFromNow(Number(f.ends)) : null });
+    setBusy(null);
+    if (r.ok) setMaking(false);
+    setNotice(r.ok ? { tone: 'success', text: `Made ${r.name}. ${listOf(r.people)} can show it in the user portal whenever they need it.` }
+      : { tone: 'danger', text: r.error });
+    if (r.ok || /was made/.test(r.error || '')) info.reload();
+  };
+  const handOff = k => act(k.id, 'hand-off', { keyId: k.id }, r => ({ tone: 'success',
+    text: `Handed off ${k.name}. ${listOf(r.people)} can show it in the user portal whenever they need it.`,
+    sub: r.oldWorksUntil ? `The old value keeps working until ${timeOf(r.oldWorksUntil)}.` : null }));
+  const serviceColumns = [
+    { key: 'key', title: 'Service key', render: k => <><div className="person">{k.name}</div><div className="key-mask">{k.key}</div></> },
+    { key: 'label', title: 'Label', render: k => <div className="tags breakable">{k.labels.map(l => <Tag key={l.key}>{l.key}: {l.value}</Tag>)}</div> },
+    { key: 'people', title: 'Seen by', render: k => (k.people.length
+        ? <div className="sk-people">{k.people.map(e => <div key={e}>{e}</div>)}{k.unknown.length > 0 && <div className="muted">Not matched: {k.unknown.join(', ')}</div>}</div>
+        : <Tag tone="warning">No one</Tag>) },
+    { key: 'handed', title: 'Value', render: k => (k.sealed ? <Status status="active" label="Handed off" /> : <span className="muted">Not handed off</span>) },
+    { key: 'actions', title: 'Actions', render: k => (
+      <Button size="sm" loading={busy === k.id} disabled={!k.people.length} onClick={() => { setNotice(null); setConfirm({ handOff: k }); }}
+        aria-label={`Hand off ${k.name}`}>Hand off</Button>) },
+  ];
+  const keyColumns = [
+    { key: 'person', title: 'Person', render: k => <PersonCell p={k.person} /> },
+    { key: 'key', title: 'Key', render: k => <><div className="person">{k.name}</div><div className="key-mask">{k.key}</div></> },
+    { key: 'ends', title: 'Ends', nowrap: true, render: k => (k.expires_at ? fmtDate(k.expires_at, 'date') : <span className="muted">Never</span>) },
+    { key: 'status', title: 'Status', render: k => <Status status={k.status} /> },
+    { key: 'actions', title: 'Actions', render: k => (
+      <Dropdown label={`Change ${k.name}`} align="end"
+        trigger={p => <Button size="sm" iconRight="chevron-down" loading={busy === k.id} aria-label={`Change ${k.name} for ${whoOf(k.person)}`} {...p}>Change</Button>}
+        items={[
+          { key: 'rotate', label: 'Rotate', description: 'A new value for its owner. The old one works 30 more minutes.', onSelect: () => rotate(k) },
+          'divider',
+          ...[7, 30, 90].map(n => ({ key: `e${n}`, label: `End in ${n} days`, onSelect: () => expire(k, n) })),
+          'divider',
+          { key: 'revoke', label: 'Revoke', tone: 'danger', onSelect: () => setConfirm({ revoke: k }) },
+        ]} />
+    ) },
+  ];
+  const waitingColumns = [
+    { key: 'person', title: 'Person', render: p => <PersonCell p={p} /> },
+    { key: 'actions', title: 'Actions', render: p => <Button size="sm" loading={busy === p.userId} onClick={() => make(p)} aria-label={`Make a key for ${whoOf(p)}`}>Make key</Button> },
+  ];
+
+  return (
+    <div className="keys">
+      <PageHeader title="Keys" description="API keys in this workspace. When you make or rotate one, its owners get the new value in the user portal. You never see it."
+        actions={d?.workspace && <WorkspacePicker workspaces={d.workspaces} current={d.workspace} onChange={id => { go('keys', id); setNotice(null); setConfirm(null); }} />} />
+      <Loaded state={info} what="the keys" skeleton={<SkeletonLines rows={6} />}>{data => {
+        if (!data.workspace) return <Empty title="No workspaces">The key admin account cannot see any AI Gateway workspace.</Empty>;
+        const keys = data.people.flatMap(p => p.keys.map(k => ({ ...k, person: p })));
+        const waiting = data.people.filter(p => p.source !== 'unknown' && !p.keys.length);
+        return <>
+          {notice && <Alert tone={notice.tone}><div>{notice.text}</div>{notice.sub && <div className="alert-sub">{notice.sub}</div>}</Alert>}
+          {confirm?.revoke && (
+            <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+              <Button size="sm" variant="danger" onClick={() => revoke(confirm.revoke)}>Revoke</Button></>}>
+              Revoke {confirm.revoke.name} for {whoOf(confirm.revoke.person)}? Anything using it stops working at once.
+            </Alert>
+          )}
+          <Table label={`Keys in ${data.workspace.name}`} columns={keyColumns} rows={keys} rowKey="id"
+            empty={<Empty title={`No personal keys in ${data.workspace.name}`}>Make one for someone below.</Empty>} />
+          {waiting.length > 0 && (
+            <Section title="No key yet" description="People in this workspace without a personal key."
+              actions={waiting.length > 1 && <Button size="sm" loading={busy === 'all'} onClick={() => setConfirm({ all: waiting.length })}>Make keys for all {waiting.length}</Button>}>
+              {confirm?.all && (
+                <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+                  <Button size="sm" variant="primary" onClick={makeAll}>Make {plural(confirm.all, 'key')}</Button></>}>
+                  Make a key for each of the {fmtNum(confirm.all)} people below?
+                </Alert>
+              )}
+              <Table label="People without a key" columns={waitingColumns} rows={waiting} rowKey="userId" />
+            </Section>
+          )}
+          <Section title="Service keys" description={data.serviceKeys
+              ? 'Make one for the people who own it, or hand one off to rotate it. Its owners can show its value in the user portal whenever they need it.'
+              : 'Hand service keys to the people who own them, by a label in each key\'s metadata.'}
+            actions={<>
+              {data.serviceKeys && !making && <Button size="sm" icon="plus" onClick={() => { setNotice(null); setConfirm(null); setMaking(true); }}>New service key</Button>}
+              <Button size="sm" href="setup#servicekeys">{data.serviceKeys ? 'Change labels' : 'Set up'}</Button>
+            </>}>
+            {making && <ServiceKeyForm labelKeys={data.labelKeys} identifiers={data.identifiers} busy={busy === 'new'} onMake={makeService} onCancel={() => setMaking(false)} />}
+            {confirm?.handOff && (
+              <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+                <Button size="sm" variant="primary" onClick={() => handOff(confirm.handOff)}>Rotate and hand off</Button></>}>
+                <div>Rotate {confirm.handOff.name} and hand it to {listOf(confirm.handOff.people)}?</div>
+                <div className="alert-sub">The old value works 30 more minutes, so update the services that use it. The new value replaces the key's description in Strata Cloud Manager.</div>
+              </Alert>
+            )}
+            {data.servicesError && <Alert tone="danger">{data.servicesError}</Alert>}
+            {data.serviceKeys && !data.servicesError && <Table label={`Service keys in ${data.workspace.name}`} columns={serviceColumns} rows={data.services} rowKey="id"
+              empty={<Empty title={`No labelled service keys in ${data.workspace.name}`}>Make one with New service key, or add an owner label to one in Strata Cloud Manager.</Empty>} />}
+          </Section>
+          <JwtSection doc={doc} go={go} />
+        </>;
+      }}</Loaded>
+    </div>
+  );
+};
+
+/* ── JWT: tokens from the identity provider in place of API keys ───────── */
+// The console copies the provider's public signing keys to AI Gateway, and keeps them current with Update.
+// Turning it on reveals the issuer and scope; turning it off asks first.
+const JwtSection = ({ doc, go }) => {
+  const info = useApi('api/keys/jwt');
+  const [form, setForm] = useState(null);       // { issuer, scope } while turning on
+  const [busy, setBusy] = useState(null);       // 'on' | 'off'
+  const [notice, setNotice] = useState(null);   // { tone, text }
+  const [askOff, setAskOff] = useState(false);
+  const d = info.data;
+  const send = async (body, done) => {
+    setBusy(body.enabled === false ? 'off' : 'on'); setNotice(null); setAskOff(false);
+    const r = await post('api/keys/jwt', body);
+    setBusy(null);
+    if (r.ok) { setForm(null); setNotice(done(r)); } else setNotice({ tone: 'danger', text: r.error });
+    info.reload();
+  };
+  const turnOn = () => send({ enabled: true, issuer: form.issuer, scope: form.scope }, r => ({ tone: 'success',
+    text: `JWT is on. AI Gateway now accepts tokens signed with ${plural(r.keys, 'key')} from your identity provider.` }));
+  const update = () => send({ enabled: true }, r => ({ tone: 'success', text: `Updated. AI Gateway holds your identity provider's ${plural(r.keys, 'signing key')}.` }));
+  const turnOff = () => send({ enabled: false }, () => ({ tone: 'success', text: 'JWT is off. Tokens AI Gateway already checked work until they expire.' }));
+  const toggle = on => {
+    setNotice(null);
+    if (on && !d.enabled) setForm({ issuer: d.issuer || '', scope: d.scope });
+    else if (!on && form) setForm(null);
+    else if (!on) setAskOff(true);
+  };
+  const org = d?.orgs?.length === 1 ? d.orgs[0] : d?.orgs?.join(', ');
+  // AI Gateway took the sign-in provider's tokens already, set up in Strata Cloud Manager: nothing for the console to copy.
+  const outside = d && !d.enabled && d.outside?.trusted;
+  return (
+    <Section title="JWT" description="People and apps call AI Gateway with tokens from your identity provider, in place of API keys."
+      actions={d && !d.error && !outside && <Switch checked={d.enabled || !!form} disabled={!!busy} onChange={toggle} aria-label="JWT" />}>
+      <Loaded state={info} what="JWT" skeleton={<SkeletonLines rows={2} />}>{d => <>
+        {d.error && <Alert tone="danger">{d.error}</Alert>}
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        {askOff && (
+          <Alert tone="warning" action={<><Button size="sm" onClick={() => setAskOff(false)}>Cancel</Button>
+            <Button size="sm" variant="danger" loading={busy === 'off'} onClick={turnOff}>Turn off</Button></>}>
+            <div>Turn off JWT?</div>
+            <div className="alert-sub">AI Gateway stops accepting new tokens from your identity provider. Tokens it already checked work until they expire. Keys someone else added in Strata Cloud Manager stay.</div>
+          </Alert>
+        )}
+        {form && (
+          <div className="jwt-form">
+            <Field label="Issuer" help={d.signInIssuer && form.issuer.replace(/\/+$/, '') !== d.signInIssuer
+              ? `People get tokens in the user portal only from your sign-in issuer, ${d.signInIssuer}. With another issuer, only apps use tokens.`
+              : 'Your sign-in issuer, so people get tokens in the user portal too.'}>
+              <Input value={form.issuer} mono onChange={issuer => setForm({ ...form, issuer })} placeholder="https://login.example.com" />
+            </Field>
+            <Field label="Scope" help="What the user portal asks your identity provider for. AI Gateway needs completions.write.">
+              <Input value={form.scope} mono onChange={scope => setForm({ ...form, scope })} width={360} />
+            </Field>
+            <div className="jwt-form-actions">
+              <Button variant="primary" loading={busy === 'on'} onClick={turnOn}>Turn on</Button>
+              <Button onClick={() => setForm(null)} disabled={busy === 'on'}>Cancel</Button>
+            </div>
+          </div>
+        )}
+        {d.forPeople && !d.deployed && <Alert tone="warning" action={<Button size="sm" onClick={() => go('deploy')}>Go to Deploy</Button>}>
+          Redeploy the user portal, then run the check on Deploy, so people get tokens there.</Alert>}
+        {outside && !form && <KeyValue rows={[
+          ['Issuer', <Code>{d.signInIssuer}</Code>],
+          ['Signing keys', d.outside.by === 'jwks_url' ? 'AI Gateway reads them from your provider\'s JWKS URL, set in Strata Cloud Manager.'
+            : `Someone added your provider's ${plural(d.outside.keys, 'signing key')} in Strata Cloud Manager.`],
+          ['User portal', <JwtLead lead={d.lead} onChange={info.reload} />],
+        ]} />}
+        {!d.enabled && !outside && !form && d.outside?.held > 0 && <Alert tone="warning">
+          AI Gateway holds {d.outside.held} of the {d.outside.keys} signing keys your sign-in provider publishes now, so it refuses some of its tokens. Turn on JWT to copy them all.</Alert>}
+        {!d.enabled && !form && d.outside?.error && <div className="hint">{d.outside.error}</div>}
+        {d.enabled && <>
+          {d.changed && <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'on'} onClick={update}>Update</Button>}>
+            <div>Your identity provider has new signing keys.</div>
+            <div className="alert-sub">Update, or AI Gateway refuses tokens signed with them.</div></Alert>}
+          {d.missing?.length > 0 && <Alert tone="danger" action={<Button size="sm" loading={busy === 'on'} onClick={update}>Update</Button>}>
+            AI Gateway no longer holds {plural(d.missing.length, 'key')} copied here. Someone may have changed them in Strata Cloud Manager.</Alert>}
+          {d.providerError && <Alert tone="warning">{d.providerError}</Alert>}
+          {d.gatewayError && <Alert tone="danger">{d.gatewayError}</Alert>}
+          <KeyValue rows={[
+            ['Issuer', <Code>{d.issuer}</Code>],
+            ['Signing keys', <>{plural(d.kids.length, 'key')} copied to AI Gateway{d.at ? ` on ${fmtDate(d.at, 'date')}` : ''}{' '}
+              {!d.changed && <Button size="sm" variant="ghost" loading={busy === 'on'} onClick={update}>Update</Button>}</>],
+            d.forPeople ? ['User portal', <JwtLead lead={d.lead} onChange={info.reload} />]
+              : ['People', `Use tokens from apps only. People get tokens in the user portal when the issuer is your sign-in issuer${d.signInIssuer ? `, ${d.signInIssuer}` : ''}.`],
+          ]} />
+        </>}
+        {(d.enabled || form || outside) && org && (
+          <div className="jwt-claims">
+            <h3>Claims your identity provider adds to its access tokens</h3>
+            <Table label="Claims" rows={[
+              { id: 'org', claim: 'organisation_id', value: <CopyCell value={org} small /> },
+              { id: 'email', claim: 'email_id', value: 'The person\'s email address' },
+              { id: 'scope', claim: 'scope or scopes', value: <>Includes <Code>completions.write</Code></> },
+            ]} columns={[
+              { key: 'claim', title: 'Claim', nowrap: true, render: r => <Code>{r.claim}</Code> },
+              { key: 'value', title: 'Value', render: r => r.value },
+            ]} />
+            <p className="jwt-note">Tokens must be RS256. Leave out workspace_slug for people: AI Gateway then lets each person into the workspaces they are a member of. <ArrowLink href={doc('install.html#jwt')} external>Steps for Okta and Keycloak</ArrowLink></p>
+          </div>
+        )}
+      </>}</Loaded>
+    </Section>
+  );
+};
+
+/* ── Demo: a Keycloak on this computer as the sign-in provider ─────────── */
+const DEMO_PHASES = {
+  checking: 'Checking Docker',
+  downloading: 'Downloading Keycloak, about 250 MB. This happens once.',
+  starting: 'Starting Keycloak. This takes about 20 seconds.',
+  waiting: 'Waiting for Keycloak to answer',
+  configuring: 'Setting up the realm, the client, the claims and the people',
+};
+const fmtWhen = t => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(t));
+const claimText = v => (Array.isArray(v) ? v.join(' ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+const DemoPage = ({ doc, go }) => {
+  const st = useApi('api/demo');
+  const sugg = useApi('api/demo/suggestions');
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const [adding, setAdding] = useState([]);
+  const [who, setWho] = useState(null);
+  const [tok, setTok] = useState(null);
+  const [events, setEvents] = useState(null);
+  const d = st.data;
+  // While Keycloak starts, ask how far it got.
+  useEffect(() => { if (!d?.phase) return undefined; const t = setTimeout(st.reload, 1500); return () => clearTimeout(t); }, [d]);
+  const act = async (what, path, body, done) => {
+    setBusy(what); setNotice(null);
+    const r = await post(path, body || {});
+    setBusy(null);
+    if (!r.ok) setNotice({ tone: 'danger', text: r.error });
+    else if (done) setNotice(done(r));
+    st.reload();
+    return r;
+  };
+  const refreshEvents = async () => { setBusy('events'); const r = await api('api/demo/events').catch(e => ({ error: e.message })); setBusy(null); setEvents(r); };
+  const getToken = async email => {
+    setBusy('token'); setTok(null);
+    const r = await post('api/demo/token', { email });
+    setBusy(null);
+    setTok(r);
+  };
+
+  return (
+    <>
+      <PageHeader title="Demo" description={`Try sign-in and JWT end to end with ${st.data?.mode === 'url' ? 'a demo Keycloak' : 'a Keycloak on this computer'}, before you connect your own identity provider.`} />
+      {notice && <Alert tone={notice.tone} className="gap-below">{notice.text}</Alert>}
+      <Loaded state={st} what="the demo" skeleton={<SkeletonLines rows={6} />}>{d => {
+        const up = d.running, atUrl = d.mode === 'url', made = atUrl ? !!d.provisionedAt : !!d.admin;
+        const members = (sugg.data?.emails || []).map(x => x.email);
+        const people = d.people.filter(p => !p.outsider).map(p => p.email);
+        const chosen = who && d.people.some(p => p.email === who) ? who : d.people.find(p => !p.outsider)?.email || d.people[0]?.email;
+        const steps = [
+          { key: 'start', state: up ? 'done' : 'current', title: 'Start the demo provider',
+            text: !up && !d.phase && (atUrl ? `Keycloak runs on its own at ${d.url}. The console sets up a demo realm in it for the user portal and AI Gateway.`
+              : 'Keycloak runs in Docker on this computer, open to this computer only. The console sets it up for the user portal and AI Gateway.'),
+            body: d.phase ? <div className="demo-phase" role="status"><Spinner /> {DEMO_PHASES[d.phase]}</div>
+              : d.docker === 'missing' ? <Alert tone="warning" action={<Button size="sm" href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener noreferrer">Get Docker</Button>}>Demo mode needs Docker. Install Docker Desktop, start it, then come back.</Alert>
+              : atUrl && d.keycloak === 'down' ? <Alert tone="warning" action={<Button size="sm" onClick={st.reload}>Check again</Button>}>Keycloak at {d.url} does not answer. Check that it runs, then check again.</Alert>
+              : d.docker === 'stopped' ? <Alert tone="warning" action={<Button size="sm" onClick={st.reload}>Check again</Button>}>Docker is installed but not running. Start it, then check again.</Alert>
+              : <div className="demo-stack">
+                  {!up && d.error && <Alert tone="danger">{d.error}</Alert>}
+                  {up && <KeyValue rows={[
+                    ['Issuer', <CopyField value={d.issuer} aria-label="Issuer" />],
+                    ['Client ID', <Code>{d.clientId}</Code>],
+                    ['Keycloak', <div className="demo-row"><ArrowLink href={d.adminUrl} external>Open Keycloak</ArrowLink>{d.admin && <><span className="muted">as</span><Code>admin</Code>
+                      <span className="muted">with the password</span><CopyButton text={d.admin.password} label="Copy the Keycloak admin password" /></>}</div>],
+                  ]} />}
+                  {confirm
+                    ? <Alert tone="warning" action={<><Button size="sm" onClick={() => setConfirm(false)}>Cancel</Button>
+                        <Button size="sm" variant="danger" loading={busy === 'remove'} onClick={() => act('remove', 'api/demo/remove', {}, r => (r.notes?.length ? { tone: 'warning', text: r.notes.join(' ') } : { tone: 'success', text: 'Removed the demo provider.' })).then(() => setConfirm(false))}>Remove</Button></>}>
+                        <div>Remove the demo provider?</div>
+                        <div className="alert-sub">{[d.jwt.on && 'JWT is turned off, so AI Gateway drops its keys.', d.signIn && (d.before ? `Sign-in goes back to ${d.before}.` : 'The user portal has no sign-in until you set one up.'), atUrl ? 'The demo realm and its people are deleted from Keycloak.' : 'The container and its people are deleted.'].filter(Boolean).join(' ')}</div>
+                      </Alert>
+                    : <div className="demo-row">
+                        {up ? !atUrl && <Button size="sm" loading={busy === 'stop'} onClick={() => act('stop', 'api/demo/stop')}>Stop</Button>
+                          : <Button variant="primary" loading={busy === 'start'} onClick={() => act('start', 'api/demo/start')}>{made ? 'Start again' : 'Start'}</Button>}
+                        {made && <Button size={up ? 'sm' : 'md'} variant="ghost" onClick={() => setConfirm(true)}>Remove</Button>}
+                      </div>}
+                </div> },
+          { key: 'people', state: up && people.length ? 'done' : up ? 'current' : 'todo', title: 'People',
+            text: 'Sign in as people from your workspaces. The outsider is in none, to show what happens then.',
+            body: d.people.length > 0 && <div className="demo-people">
+              <Table label="Demo people" rows={d.people} rowKey="email" columns={[
+                { key: 'email', title: 'Email', render: p => <>{p.email}{p.outsider && <>{' '}<Tag>In no workspace</Tag></>}</> },
+                { key: 'password', title: 'Password', render: p => <CopyCell value={p.password} label={`Copy the password for ${p.email}`} small /> },
+                { key: 'actions', title: 'Actions', render: p => !p.outsider && <Button size="sm" variant="ghost" aria-label={`Remove ${p.email}`} disabled={!!busy}
+                    onClick={() => act('people', 'api/demo/people', { emails: people.filter(e => e !== p.email) })}>Remove</Button> },
+              ]} />
+              <div className="demo-add">
+                <TagInput value={adding} onChange={setAdding} suggestions={members.filter(e => !people.includes(e))} separators={[',', ' ', ';']}
+                  placeholder={members.length ? 'Add people: type a name or email' : 'name@example.com'} aria-label="Add people" />
+                <Button loading={busy === 'people'} onClick={() => adding.length && act('people', 'api/demo/people', { emails: [...people, ...adding] }).then(r => { if (r.ok) setAdding([]); })}>Add</Button>
+              </div>
+            </div> },
+          { key: 'signin', state: d.signIn ? 'done' : up ? 'current' : 'todo', title: 'Sign in with it',
+            text: d.signIn ? 'The user portal signs people in with the demo provider.'
+              : d.otherSignIn ? `The user portal signs people in with ${d.otherSignIn}. Your settings are kept while you try the demo, and Back puts them back.`
+              : 'The user portal has no sign-in yet.',
+            body: up && <div className="demo-row">
+              {!d.signIn && <Button variant="primary" loading={busy === 'signin'} onClick={() => act('signin', 'api/demo/sign-in', { use: true })}>Use for sign-in</Button>}
+              {d.signIn && (d.local.running
+                ? <Button variant="primary" href={d.local.url} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
+                : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', 'api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)}
+              {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', 'api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
+            </div> },
+          { key: 'jwt', state: d.jwt.on ? 'done' : up && d.keyAdmin ? 'current' : 'todo', title: 'JWT',
+            text: !d.keyAdmin ? 'With a key admin, the console copies the demo provider\'s signing keys to AI Gateway, so its tokens work there.'
+              : d.jwt.on ? `AI Gateway accepts tokens from the demo provider. Each lasts ${d.tokenMinutes} minutes.`
+              : 'The console copies the demo provider\'s signing keys to your organisation in AI Gateway. The demo provider already adds the claims AI Gateway reads.',
+            body: <div className="demo-stack">
+              {!d.keyAdmin ? <div><Button size="sm" href="setup#keyadmin">Add a key admin</Button></div>
+                : d.jwt.other ? <Alert tone="warning" action={<Button size="sm" onClick={() => go('keys')}>Go to Keys</Button>}>JWT is on with {d.jwt.other}. Turning it on for the demo provider would take that provider's keys out of AI Gateway, so turn JWT off on Keys first.</Alert>
+                : up && !d.jwt.on ? <>
+                    <Alert tone="warning">
+                      <div>AI Gateway in your organisation then accepts tokens from the demo provider, for anyone in it, until you turn JWT off or remove the demo provider.</div>
+                      <div className="alert-sub">Use a test tenant if you can.</div>
+                    </Alert>
+                    <div><Button variant="primary" loading={busy === 'jwt'} onClick={() => act('jwt', 'api/demo/jwt', { enabled: true })}>Turn on JWT</Button></div>
+                  </>
+                : d.jwt.on ? <div className="demo-row"><Status status="active" label="On" /><Button size="sm" variant="ghost" loading={busy === 'jwt'} onClick={() => act('jwt', 'api/demo/jwt', { enabled: false })}>Turn off</Button></div>
+                : null}
+              {up && d.people.length > 0 && <div>
+                <div className="demo-row">
+                  <Dropdown label="Person" trigger={p => <MenuButton {...p}>{chosen}</MenuButton>}
+                    items={d.people.map(p => ({ key: p.email, label: p.email, selected: p.email === chosen, onSelect: () => { setWho(p.email); setTok(null); } }))} />
+                  <Button loading={busy === 'token'} onClick={() => getToken(chosen)}>Get a token</Button>
+                </div>
+                {tok && (!tok.ok ? <Alert tone="danger" className="demo-token">{tok.error}</Alert> : (
+                  <div className="demo-token">
+                    <Alert tone={tok.gateway.ok || tok.gateway.expected ? 'success' : tok.gateway.ok === null ? 'warning' : 'danger'}
+                      action={tok.gateway.code === 'unknown_key' && d.jwt.on && <Button size="sm" loading={busy === 'jwt'}
+                        onClick={() => act('jwt', 'api/demo/jwt', { enabled: true }, () => ({ tone: 'success', text: 'Updated the demo provider\'s keys in AI Gateway.' })).then(r => r.ok && getToken(tok.email))}>Update keys</Button>}>
+                      <div>{tok.gateway.text}</div>
+                      {tok.missing.length > 0 && <div className="alert-sub">{tok.missing.join(' ')}</div>}
+                    </Alert>
+                    <KeyValue rows={[
+                      ['Token', <span className="copy-cell"><code>{`${tok.token.slice(0, 20)}…${tok.token.slice(-12)}`}</code><CopyButton text={tok.token} label={`Copy the token for ${tok.email}`} /></span>],
+                      ['Header', <Code>{`${tok.header.alg} · kid ${tok.header.kid}`}</Code>],
+                      ...tok.claims.map(([k, v]) => [k, k === 'exp' || k === 'iat' ? `${v} (${fmtWhen(v * 1000)})` : <span className="mono">{claimText(v)}</span>]),
+                    ]} />
+                    <Terminal label="Try it" nowrap>{`TOKEN='${tok.token}'\ncurl ${d.gatewayUrl}/models -H "Authorization: Bearer $TOKEN"`}</Terminal>
+                  </div>
+                ))}
+              </div>}
+            </div> },
+          up && { key: 'events', state: 'todo', title: 'Sign-ins',
+            text: 'What the demo provider saw: each sign-in, token and error, newest first.',
+            body: <div className="demo-stack">
+              <div><Button size="sm" loading={busy === 'events'} onClick={refreshEvents}>{events ? 'Refresh' : 'Show'}</Button></div>
+              {events?.error && <Alert tone="danger">{events.error}</Alert>}
+              {events?.events && <Table label="Sign-ins" rows={events.events.map((e, i) => ({ ...e, id: i }))} columns={[
+                { key: 'at', title: 'When', nowrap: true, render: e => (e.at ? fmtWhen(e.at) : '') },
+                { key: 'type', title: 'What', render: e => <Code>{e.type}</Code> },
+                { key: 'who', title: 'Who', render: e => e.who || <span className="muted">Unknown</span> },
+                { key: 'error', title: 'Error', render: e => (e.error ? <Tag tone="danger">{e.error}</Tag> : <span className="muted">None</span>) },
+              ]} empty={<Empty title="No sign-ins yet">Sign in to the user portal, or get a token above.</Empty>} />}
+            </div> },
+        ];
+        return <>
+          {d.signIn && !atUrl && <Alert tone="info" className="gap-below">The demo provider runs on this computer, so only a user portal on this computer can use it. Go back to your provider before you deploy.</Alert>}
+          <Steps items={steps} />
+          <div className="guide"><ArrowLink external href={doc('install.html#demo')}>Read the guide</ArrowLink></div>
+        </>;
+      }}</Loaded>
+    </>
+  );
+};
+
+/* ── App ────────────────────────────────────────────────────────────────── */
+// Keys shows only when a key admin account is saved.
+const PAGES = { deploy: 'Deploy', keys: 'Keys', demo: 'Demo', settings: 'Settings' };
+const ICONS = { deploy: 'server', keys: 'key', demo: 'flask', settings: 'sliders' };
+const navFor = me => Object.entries(PAGES).filter(([k]) => k !== 'keys' || me?.keyAdmin).map(([key, label]) => ({ key, label, icon: ICONS[key], href: `#${key}` }));
+
+function App() {
+  const { me, error, reload } = useMe('api/admin/me');
+  const setupInfo = useApi('api/setup');
+  const nav = navFor(me);
+  const [page, sub, go] = useHashRoute(Object.keys(PAGES), 'deploy');
+  useEffect(() => { document.title = `${PAGES[page]} · Admin console`; }, [page]);
+  // The page is served only after setup, but setup can be reopened in another tab; send the admin back to it.
+  const unfinished = error === 'Finish setup first';
+  useEffect(() => { if (unfinished) window.location.href = 'setup'; }, [unfinished]);
+  const doc = path => docUrl(setupInfo.data?.docsBase, path);
+
+  if (me === null) return <NoAccess />;
+  if (error && !unfinished) {
+    return <Doorway title="Could not load the admin console" actions={<Button onClick={reload}>Try again</Button>}>{error}</Doorway>;
+  }
+  if (me === undefined || unfinished) return <BootSkeleton />;
+  return (
+    <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
+      foot={<><a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>
+        <a className="side-version" href={doc('changelog.html')} target="_blank" rel="noopener noreferrer" title="What changed in each release">Version {APP_VERSION}</a></>}>
+      <main id="main" className="page wrap column console">
+        <ViewOnlyNotice />
+        {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
+          : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
+          : page === 'demo' ? <DemoPage key="demo" doc={doc} go={go} />
+          : me.managed ? <PublishPage key="publish" me={me} /> : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
+      </main>
+    </AppShell>
+  );
+}
+
+sessionReady.then(() => mount(<App />));
+</script>
+</body></html>

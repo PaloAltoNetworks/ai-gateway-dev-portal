@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject } from '../config.js';
-import { createApp } from '../server.js';
-import { PORTAL_ROUTES, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, allowedCall } from '../gateway.js';
-import { newDeliveryKey, checkDeliveryKey, deliveryFingerprint, sealForDescription, openSealed, isSealed, sealId, DESCRIPTION_MAX } from '../seal.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject } from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
+import { PORTAL_ROUTES, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, allowedCall } from '../src/shared/gateway.js';
+import { newDeliveryKey, checkDeliveryKey, deliveryFingerprint, sealForDescription, openSealed, isSealed, sealId, DESCRIPTION_MAX } from '../src/shared/seal.js';
 
 const TOKEN = 'keys-test-token-0123456789abcdef0123456789ab';
 const SECRET = 'test-secret-test-secret-test-secret';

@@ -15,10 +15,10 @@ import {
   evaluateReadiness,
   routeAssistantQuestion,
   READINESS_CHECKS,
-} from '../decisions.js';
-import { createApp } from '../server.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig, saveConfig, configToEnv, deployFiles } from '../config.js';
+} from '../src/shared/decisions.js';
+import { createApp } from '../src/portal/server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig, saveConfig, configToEnv, deployFiles } from '../src/console/config.js';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
 
 const listen = server => new Promise(r => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));

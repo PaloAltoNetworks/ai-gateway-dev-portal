@@ -4,8 +4,8 @@
 // Tokens are on: the stub's signing keys are already in the mock organisation, as the console's JWT switch
 // would put them, and GATEWAY_URL defaults to the mock's AI Gateway, which checks tokens as the real one does.
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
-import { createApp } from '../server.js';
-import { newDeliveryKey, sealForDescription, serviceSeal } from '../seal.js';
+import { createApp } from '../src/portal/server.js';
+import { newDeliveryKey, sealForDescription, serviceSeal } from '../src/shared/seal.js';
 
 const mock = await startMockMgmtPlane({ port: 4010 });
 const idp = await startStubIdp({ port: 4011, email: (process.env.DEV_LOGIN_EMAIL || 'sarah.chen@example.com').toLowerCase() });

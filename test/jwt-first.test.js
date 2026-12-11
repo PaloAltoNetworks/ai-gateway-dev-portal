@@ -9,9 +9,9 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject, jwtLead } from '../config.js';
-import { createApp } from '../server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject, jwtLead } from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
 
 const TOKEN = 'jwt-first-test-token-0123456789abcdef0123456';
 const SECRET = 'test-secret-test-secret-test-secret';

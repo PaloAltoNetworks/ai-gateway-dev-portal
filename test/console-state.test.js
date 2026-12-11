@@ -4,10 +4,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { kubeClient, portalSink, unb64 } from '../kube.js';
-import { openKubeState, openState, sealState, stateKey } from '../console-state.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig } from '../config.js';
+import { kubeClient, portalSink, unb64 } from '../src/cluster/kube.js';
+import { openKubeState, openState, sealState, stateKey } from '../src/console/console-state.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig } from '../src/console/config.js';
 
 const KEY = crypto.randomBytes(32).toString('base64');
 const PROXY = 'test-proxy-secret-0123456789abcdef0123456789';
@@ -49,7 +49,7 @@ test('startup says plainly what is missing: the Secret, or the permission to get
   await assert.rejects(openKubeState({ kube: client(), key: 'short', log: quiet }), /AIUP_STATE_KEY must be 32 bytes/);
 });
 
-// Startup checks both Secrets, as main.js does: openKubeState for the setup, then portalSink().check() for the portal's
+// Startup checks both Secrets, as src/main.js does: openKubeState for the setup, then portalSink().check() for the portal's
 // settings. A Role that misses one verb on one Secret stops the console with a message that names the verb, the
 // Secret, its namespace and what Kubernetes said, and nothing is written. The console never falls back.
 test('startup fails closed for each of the two Secrets, naming the missing verb and the Secret', async () => {
@@ -156,7 +156,7 @@ test('a lost permission at save time is a clear error too, never a silent fallba
 });
 
 const run = async (args, env = {}) => {
-  const p = Bun.spawn(['bun', 'main.js', 'admin', ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, AIUP_NO_OPEN: '1', ...env } });
+  const p = Bun.spawn(['bun', 'src/main.js', 'admin', ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, AIUP_NO_OPEN: '1', ...env } });
   return { code: await p.exited, err: await new Response(p.stderr).text() };
 };
 

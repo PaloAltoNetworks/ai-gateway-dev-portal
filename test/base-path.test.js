@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
-import { createApp } from '../server.js';
-import { createAdminConsole } from '../admin.js';
-import { basePathOf, portalAddress, deployFiles, emptyConfig } from '../config.js';
+import { createApp } from '../src/portal/server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { basePathOf, portalAddress, deployFiles, emptyConfig } from '../src/console/config.js';
 
 const SECRET = 'test-secret-test-secret-test-secret';
 const TOKEN = 'test-admin-token-0123456789abcdef0123456789';
@@ -151,7 +151,7 @@ test('Kubernetes files serve the portal at its path', () => {
 });
 
 test('the pages reach their own app only by relative addresses, so they work under any path', () => {
-  const dirPublic = new URL('../public/', import.meta.url);
+  const dirPublic = new URL('../src/ui/', import.meta.url);
   for (const name of fs.readdirSync(dirPublic).filter(n => /\.(html|jsx|css)$/.test(n))) {
     const text = fs.readFileSync(new URL(name, dirPublic), 'utf8');
     // A quote, backtick or url( straight before a slash and a letter, # or ?: an absolute path. And going to '/'.

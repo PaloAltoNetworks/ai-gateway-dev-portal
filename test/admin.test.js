@@ -8,13 +8,13 @@ import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { loadConfig, saveConfig, emptyConfig, envObject } from '../config.js';
-import { createApp } from '../server.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { loadConfig, saveConfig, emptyConfig, envObject } from '../src/console/config.js';
+import { createApp } from '../src/portal/server.js';
 import pkg from '../package.json' with { type: 'json' };
 
-const sharedJsx = fs.readFileSync(new URL('../public/shared.jsx', import.meta.url), 'utf8');
-const consoleJsx = fs.readFileSync(new URL('../public/console.jsx', import.meta.url), 'utf8');
+const sharedJsx = fs.readFileSync(new URL('../src/ui/shared.jsx', import.meta.url), 'utf8');
+const consoleJsx = fs.readFileSync(new URL('../src/ui/console.jsx', import.meta.url), 'utf8');
 // A name each file declares at the top level, to find it in the compiled page whatever the UI calls things.
 const firstConst = src => src.match(/^const (\w+) =/m)?.[1];
 const inlineScripts = html => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
@@ -597,7 +597,7 @@ test('the local user portal stops when the console closes', async () => {
 
 // The browser opener's command line never carries the launch code, which other users can read.
 test('the launch page holds the link, only this user can read it, and it goes away', async () => {
-  const { writeLaunchPage } = await import('../admin.js');
+  const { writeLaunchPage } = await import('../src/console/admin.js');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-launch-'));
   const link = 'http://127.0.0.1:4100/?k=launch-code-0123456789';
   const l = writeLaunchPage(d, link);

@@ -1,5 +1,5 @@
 // In-memory stand-in for the Prisma AIRS management APIs, for local dev and tests. It copies what
-// the live API does (see API-FINDINGS.md), including what it refuses:
+// the live API does (see dev/management-api.md), including what it refuses:
 //   POST /oauth2/access_token      SCM auth service (client_credentials, scope tsg_id:<id>)
 //   /ai_gw/v2/...                  control plane; API keys only with the type in the path
 //   /ai_gw/admin/v2/...            admin plane: the organisation's auth settings (JWT signing keys)

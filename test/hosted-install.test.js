@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { STATE_SECRET } from '../console-state.js';
-import { PORTAL_SECRET, PORTAL_KEY } from '../kube.js';
+import { STATE_SECRET } from '../src/console/console-state.js';
+import { PORTAL_SECRET, PORTAL_KEY } from '../src/cluster/kube.js';
 
 const root = path.resolve(import.meta.dir, '..');
 const read = f => Bun.YAML.parse(fs.readFileSync(path.join(root, f), 'utf8'));
