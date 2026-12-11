@@ -44,6 +44,7 @@ on:
       - 'Dockerfile'
       - '.github/workflows/release.yml'
       - '.github/scripts/scan-image.mjs'
+      - '.github/scripts/verify-release.sh'
       - '.github/vulnerability-exceptions.json'
   # A manual run from another branch tests and builds, but publishes nothing: the release and the image
   # jobs run only for main, since they become releases/latest and :latest for every new install.
@@ -61,6 +62,9 @@ concurrency:
 env:
   IMAGE: ghcr.io/paloaltonetworks/ai-user-portal
   BUN_VERSION: 1.4.5
+  # Verifies the release as a consumer would, before and after publishing (.github/scripts/verify-release.sh).
+  COSIGN_VERSION: 3.1.6
+  COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
   # Same Trivy as ci.yml.
   TRIVY_VERSION: 0.76.2
   TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
@@ -223,6 +227,7 @@ jobs:
           cat SHA256SUMS
       # One attestation that names every file of the release.
       - name: Attest the binaries and SHA256SUMS
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -235,6 +240,26 @@ jobs:
             dist/ai-user-portal-namespace.yaml
             dist/ai-user-portal-kustomize.tar.gz
             dist/SHA256SUMS
+      # The attestation as a release asset next to each file, <file>.sigstore.json, so verifying needs only the
+      # release download and cosign: no GitHub login, no GitHub API. One attestation names every file.
+      - name: Sigstore bundles
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        working-directory: dist
+        run: for f in ai-user-portal-* SHA256SUMS; do cp "$BUNDLE" "$f.sigstore.json"; done
+      - name: Install cosign
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The commands docs/install.html#verify gives, on the files about to be published. Nothing is published if they fail.
+      - name: Verify as a consumer would
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          CERT_REF: ${{ github.ref }}
+          CERT_TRIGGER: ${{ github.event_name }}
+        run: .github/scripts/verify-release.sh dist "$IMAGE@$DIGEST"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -247,7 +272,39 @@ jobs:
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
-            dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS
+            dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS \
+            dist/*.sigstore.json
+
+  # The published release, downloaded without a token the way anyone would, verifies with the documented commands.
+  published:
+    needs: [test, image, release]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cosign
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Download the release without a token
+        run: |
+          mkdir rel && cd rel
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
+          for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml namespace.yaml kustomize.tar.gz; do
+            curl -fsSLO "$base/ai-user-portal-$f" && curl -fsSLO "$base/ai-user-portal-$f.sigstore.json"
+          done
+          curl -fsSLO "$base/SHA256SUMS" && curl -fsSLO "$base/SHA256SUMS.sigstore.json"
+      - name: Verify as a consumer would
+        env:
+          CERT_REF: ${{ github.ref }}
+          CERT_TRIGGER: ${{ github.event_name }}
+        run: .github/scripts/verify-release.sh rel "$IMAGE@$DIGEST"
 
   image:
     needs: [test, approve]

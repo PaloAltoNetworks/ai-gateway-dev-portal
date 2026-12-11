@@ -147,12 +147,21 @@
 </table></div>
 
 <h3 id="verify">Check the download</h3>
-<p>The installer checks the binary against the release's <code>SHA256SUMS</code>. GitHub also signs each release's binaries, <code>SHA256SUMS</code> and image with a build attestation, which proves the release workflow of this repository built them. To check it, use the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a>:</p>
-<div class="code"><pre>gh attestation verify ~/.ai-user-portal/bin/ai-user-portal \
-  --repo PaloAltoNetworks/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
-<p>For the image, name the tag you run:</p>
-<div class="code"><pre>gh attestation verify oci://ghcr.io/paloaltonetworks/ai-user-portal:latest \
-  --repo PaloAltoNetworks/ai-user-portal</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>The installer checks the binary against the release's <code>SHA256SUMS</code>. Each release also carries signed build provenance, which proves that the release workflow of this repository built the files and the image from <code>main</code>. Every file has its Sigstore bundle next to it in the release, <code>&lt;file&gt;.sigstore.json</code>, so you can check it with <a href="https://docs.sigstore.dev/cosign/system_config/installation/" target="_blank" rel="noopener">cosign</a> 3 or later, with no GitHub account. These are the identity flags:</p>
+<div class="code"><pre>ID=(--type https://slsa.dev/provenance/v1
+  --certificate-identity https://github.com/PaloAltoNetworks/ai-user-portal/.github/workflows/release.yml@refs/heads/main
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-github-workflow-repository PaloAltoNetworks/ai-user-portal
+  --certificate-github-workflow-ref refs/heads/main
+  --certificate-github-workflow-trigger push)</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>A file from the release, such as the hosted install file or <code>SHA256SUMS</code>:</p>
+<div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download
+curl -fsSLO $BASE/ai-user-portal-hosted.yaml -fsSLO $BASE/ai-user-portal-hosted.yaml.sigstore.json
+cosign verify-blob-attestation "${ID[@]}" \
+  --bundle ai-user-portal-hosted.yaml.sigstore.json ai-user-portal-hosted.yaml</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>The image, by the digest the install file pins:</p>
+<div class="code"><pre>cosign verify-attestation "${ID[@]}" ghcr.io/paloaltonetworks/ai-user-portal@sha256:&lt;digest&gt;</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>Pin the digest, not the tag: a tag can be moved, a digest cannot. Each release runs these commands on its own files before it is published, and again on the published downloads. With the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> signed in, <code>gh attestation verify FILE --repo PaloAltoNetworks/ai-user-portal</code> checks the same provenance.</p>
 
 <h3 id="headless">Without a browser</h3>
 <p><code>up</code> takes the console's steps from the terminal, with the same checks. Save the service account in a file, as Strata Cloud Manager shows it:</p>
