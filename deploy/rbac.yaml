@@ -1,0 +1,67 @@
+# AI User Portal, hosted: the permissions file. Whoever owns RBAC in the cluster applies it once, usually the
+# platform team. The app team's install file (ai-user-portal-hosted.yaml) holds everything else and needs no
+# permission to create Roles.
+#
+#   aiup-console         get, update and patch on the two Secrets the install creates empty, by name. Nothing else.
+#   aiup-portal-reveals  get and update on the Show key ConfigMap, by name. Nothing else.
+#
+# The bindings name the two service accounts that the install file creates, so the files can be applied in either
+# order. The subjects have no namespace on purpose: Kubernetes takes the binding's own, so a kustomization that sets
+# namespace moves them with it.
+#
+# On upgrade, compare this file with the one you applied. If it has not changed, there is nothing to do.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-user-portal
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["aiup-console-state", "aiup-portal-config"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+subjects:
+  - kind: ServiceAccount
+    name: aiup-console
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiup-console
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiup-portal-reveals
+  namespace: ai-user-portal
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["aiup-portal-reveals"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiup-portal-reveals
+  namespace: ai-user-portal
+subjects:
+  - kind: ServiceAccount
+    name: aiup-portal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiup-portal-reveals

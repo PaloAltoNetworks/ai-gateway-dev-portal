@@ -1,22 +1,20 @@
 # AI User Portal, hosted: the admin console and the user portal in one namespace, as two Deployments with two
-# service accounts. Install it once from a terminal; after that, people use the console's pages only.
+# service accounts. Install it once from a terminal or CI; after that, people use the console's pages only.
 #
-#   The console (control plane) holds the setup's credentials. Its Role allows get, update and patch on two
-#   Secrets, by name, and nothing else: it cannot create workloads, choose images or reach other namespaces.
+#   The console (control plane) holds the setup's credentials. It may get, update and patch two Secrets, by name,
+#   and nothing else: it cannot create workloads, choose images or reach other namespaces.
 #   The user portal (data plane) mounts one of those Secrets, read-only, and holds only what it needs to run.
+#
+# Two files. This one has no Roles or RoleBindings, so a deploy identity with only workload permissions (Kubernetes'
+# edit role, GKE's container.developer) can apply it on every upgrade. Their permissions are in
+# ai-user-portal-rbac.yaml, which whoever owns RBAC applies once. Until it is applied, the console stops at startup
+# and says which permission is missing.
 #
 # Use the copy attached to each release (ai-user-portal-hosted.yaml): it pins the image by digest. This copy in
 # the repository has the placeholder IMAGE_DIGEST, which Kubernetes refuses as an image name.
 #
 # Before applying, set the console's address in the ConfigMap aiup-install, and create the Secret aiup-console-env
-# (docs/deploy.html#hosted). To use another namespace, run kubectl apply -k with a kustomization that sets namespace:
-# it also fixes the RoleBindings.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: ai-user-portal
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
+# (docs/deploy.html#hosted). To use another namespace, run kubectl apply -k with a kustomization that sets namespace.
 ---
 # Where people open the console (through your proxy that signs them in), and the path it is served under, if any.
 apiVersion: v1
@@ -51,31 +49,6 @@ metadata:
   name: aiup-console
   namespace: ai-user-portal
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: aiup-console
-  namespace: ai-user-portal
-rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames: ["aiup-console-state", "aiup-portal-config"]
-    verbs: ["get", "update", "patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: aiup-console
-  namespace: ai-user-portal
-subjects:
-  - kind: ServiceAccount
-    name: aiup-console
-    namespace: ai-user-portal
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: aiup-console
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -83,37 +56,13 @@ metadata:
   namespace: ai-user-portal
 ---
 # Show key opens each key's value once. The portal records what it has shown in this ConfigMap, so every replica
-# knows. Do not delete it: keys shown before would show again. Its Role allows that one ConfigMap and nothing else.
+# knows. Do not delete it: keys shown before would show again. Its Role, in the permissions file, allows that one
+# ConfigMap and nothing else.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: aiup-portal-reveals
   namespace: ai-user-portal
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: aiup-portal-reveals
-  namespace: ai-user-portal
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    resourceNames: ["aiup-portal-reveals"]
-    verbs: ["get", "update"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: aiup-portal-reveals
-  namespace: ai-user-portal
-subjects:
-  - kind: ServiceAccount
-    name: aiup-portal
-    namespace: ai-user-portal
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: aiup-portal-reveals
 ---
 apiVersion: apps/v1
 kind: Deployment

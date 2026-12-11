@@ -4,7 +4,7 @@ FROM oven/bun:1.4-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033d
 WORKDIR /src
 COPY package.json main.js server.js gateway.js config.js admin.js seal.js reveals.js demo-idp.js scan.js plan.js onboard.js headless.js decisions.js portal-config.js portal-runtime.js console-state.js kube.js publish.js kubeconfig.js modeb.js ./
 COPY public ./public
-COPY deploy/hosted.yaml ./deploy/hosted.yaml
+COPY deploy/hosted.yaml deploy/rbac.yaml ./deploy/
 RUN bun build main.js --compile --minify --outfile /portal
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf

@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-28-0">
+<div class="when"><a href="#v1-28-0">1.28.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>The hosted install is now two files, so a deploy pipeline without permission to create Roles can install and upgrade it.</p>
+<ul><li><strong>The single install file is split.</strong> <code>ai-user-portal-rbac.yaml</code> has the two Roles, the two RoleBindings and the namespace. Whoever owns RBAC in the cluster applies it once. <code>ai-user-portal-hosted.yaml</code> has everything else, and Kubernetes' <code>edit</code> role or GKE's <code>container.developer</code> is enough to apply it, from CI on every upgrade.</li><li><strong>Upgrading from 1.26 or 1.27.</strong> Your Roles and RoleBindings stay in place: applying the new install file does not remove them. Hand the permissions file to your platform team to keep from now on. On later upgrades they compare it with the copy they applied, and an unchanged file means nothing to do.</li><li><strong>Another namespace works.</strong> The RoleBindings no longer name a namespace for their service accounts, so a kustomization that sets <code>namespace</code> moves them too. Before, they still pointed at <code>ai-user-portal</code>, and the console stopped at startup.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-27-1">
 <div class="when"><a href="#v1-27-1">1.27.1</a><span>11 December 2026</span></div>
 <div class="notes">

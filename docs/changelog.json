@@ -2,8 +2,23 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.27.1",
+  "current_version": "1.28.0",
   "entries": [
+    {
+      "version": "1.28.0",
+      "date": "2026-12-11",
+      "summary": "The hosted install is now two files, so a deploy pipeline without permission to create Roles can install and upgrade it.",
+      "sections": {
+        "Changes": [
+          "**The single install file is split.** `ai-user-portal-rbac.yaml` has the two Roles, the two RoleBindings and the namespace. Whoever owns RBAC in the cluster applies it once. `ai-user-portal-hosted.yaml` has everything else, and Kubernetes' `edit` role or GKE's `container.developer` is enough to apply it, from CI on every upgrade.",
+          "**Upgrading from 1.26 or 1.27.** Your Roles and RoleBindings stay in place: applying the new install file does not remove them. Hand the permissions file to your platform team to keep from now on. On later upgrades they compare it with the copy they applied, and an unchanged file means nothing to do.",
+          "**Another namespace works.** The RoleBindings no longer name a namespace for their service accounts, so a kustomization that sets `namespace` moves them too. Before, they still pointed at `ai-user-portal`, and the console stopped at startup."
+        ]
+      },
+      "markdown": "The hosted install is now two files, so a deploy pipeline without permission to create Roles can install and upgrade it.\n\n- **The single install file is split.** `ai-user-portal-rbac.yaml` has the two Roles, the two RoleBindings and the namespace. Whoever owns RBAC in the cluster applies it once. `ai-user-portal-hosted.yaml` has everything else, and Kubernetes' `edit` role or GKE's `container.developer` is enough to apply it, from CI on every upgrade.\n- **Upgrading from 1.26 or 1.27.** Your Roles and RoleBindings stay in place: applying the new install file does not remove them. Hand the permissions file to your platform team to keep from now on. On later upgrades they compare it with the copy they applied, and an unchanged file means nothing to do.\n- **Another namespace works.** The RoleBindings no longer name a namespace for their service accounts, so a kustomization that sets `namespace` moves them too. Before, they still pointed at `ai-user-portal`, and the console stopped at startup.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-28-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.28.0"
+    },
     {
       "version": "1.27.1",
       "date": "2026-12-11",
