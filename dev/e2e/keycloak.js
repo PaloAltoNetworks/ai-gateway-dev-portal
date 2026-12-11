@@ -6,14 +6,14 @@
 //   docker run -d --name aiup-keycloak -p 127.0.0.1:8080:8080 \
 //     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
 //     -v "$PWD/dev/keycloak:/opt/keycloak/data/import:ro" quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm
-//   SCM_CREDS_FILE=<file> GATEWAY_URL=https://<gateway>/v1 WORKSPACE=<workspace name> bun dev/e2e-keycloak.js
+//   SCM_CREDS_FILE=<file> GATEWAY_URL=https://<gateway>/v1 WORKSPACE=<workspace name> bun dev/e2e/keycloak.js
 //
 // SCM_CREDS_FILE holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
+import { createAdminConsole } from '../../src/console/admin.js';
 
 const env = process.env;
 for (const v of ['SCM_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }

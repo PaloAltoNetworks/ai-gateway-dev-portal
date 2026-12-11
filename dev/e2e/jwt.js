@@ -12,7 +12,7 @@
 //     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
 //     -v "$PWD/dev/keycloak:/opt/keycloak/data/import:ro" quay.io/keycloak/keycloak:26.0.7 start-dev --import-realm
 //   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> GATEWAY_URL=https://<gateway>/v1 WORKSPACE=<name> \
-//     [MEMBER_EMAIL=<a member of that workspace>] [SELF_GATEWAY_URL=http://127.0.0.1:8787/v1] bun dev/e2e-jwt.js
+//     [MEMBER_EMAIL=<a member of that workspace>] [SELF_GATEWAY_URL=http://127.0.0.1:8787/v1] bun dev/e2e/jwt.js
 // Without MEMBER_EMAIL, the first person synced into the workspace signs in.
 //
 // Each creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
@@ -20,8 +20,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
-import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, CONSOLE_ROUTES } from '../src/shared/gateway.js';
+import { createAdminConsole } from '../../src/console/admin.js';
+import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, CONSOLE_ROUTES } from '../../src/shared/gateway.js';
 
 const env = process.env;
 for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }

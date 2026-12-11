@@ -5,7 +5,7 @@
 // organisation's signing keys as they were, and deletes the container. Prints no secrets, tokens or hostnames.
 //
 //   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> GATEWAY_URL=https://<gateway>/v1 WORKSPACE=<name> \
-//     MEMBER_EMAIL=<a member of that workspace> bun dev/e2e-demo.js
+//     MEMBER_EMAIL=<a member of that workspace> bun dev/e2e/demo.js
 //
 // Each creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
 // Needs Docker running. The first run downloads Keycloak (about 250 MB).
@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
-import { DEMO_CONTAINER, OUTSIDER } from '../src/console/demo-idp.js';
+import { createAdminConsole } from '../../src/console/admin.js';
+import { DEMO_CONTAINER, OUTSIDER } from '../../src/console/demo-idp.js';
 
 const env = process.env;
 for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE', 'MEMBER_EMAIL']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }

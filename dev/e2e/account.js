@@ -3,16 +3,16 @@
 // that the new account reads AI Gateway but may not change a key, that the deploy files carry it and never the
 // Superuser, and that checking again keeps it. At the end it deletes the account it made. Prints no secrets or IDs.
 //
-//   KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e-account.js
+//   KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e/account.js
 //
 // The creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
-import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, ONBOARD_ROUTES } from '../src/shared/gateway.js';
-import { loadConfig, configToEnv } from '../src/console/config.js';
+import { createAdminConsole } from '../../src/console/admin.js';
+import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, ONBOARD_ROUTES } from '../../src/shared/gateway.js';
+import { loadConfig, configToEnv } from '../../src/console/config.js';
 
 const env = process.env;
 if (!env.KEY_ADMIN_CREDS_FILE) { console.error('Set KEY_ADMIN_CREDS_FILE.'); process.exit(2); }

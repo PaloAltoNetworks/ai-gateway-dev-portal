@@ -3,7 +3,7 @@
 // no secret from the organisation's auth settings reached the browser. Prints counts and kinds, never names,
 // hosts or IDs.
 //
-//   SCM_CREDS_FILE=<View Only> bun dev/e2e-scan.js
+//   SCM_CREDS_FILE=<View Only> bun dev/e2e/scan.js
 //
 // The creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
 // EXPECT_TRACK=ready|finish-sync|demo|activate-cie fails the run when the scan picks another track.
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
+import { createAdminConsole } from '../../src/console/admin.js';
 
 const env = process.env;
 if (!env.SCM_CREDS_FILE) { console.error('Set SCM_CREDS_FILE.'); process.exit(2); }

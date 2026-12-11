@@ -1,18 +1,5 @@
-// Copy buttons, the sidebar, and old anchors from earlier releases. The site works without it.
+// Copy buttons and the sidebar. The site works without it.
 (() => {
-  // Links from earlier releases of the apps point to anchors that moved.
-  const LEGACY = {
-    'install.html': { run: 'install', 'what-it-does': 'install', config: 'install', manual: 'install', uninstall: 'update' },
-    'deploy.html': { overview: 'docker', tls: 'reference', update: 'reference', troubleshooting: 'install.html#troubleshooting' },
-    'architecture.html': { 'flow-request': 'topology' },
-  };
-  const here = location.pathname.split('/').pop() || 'index.html';
-  const to = (LEGACY[here] || {})[location.hash.slice(1)];
-  if (to) {
-    if (to.includes('.html')) location.replace(to);
-    else history.replaceState(null, '', '#' + to);
-  }
-
   const flash = (btn, label, text) => {
     btn.classList.add('done');
     if (label) label.textContent = text;
@@ -20,8 +7,6 @@
   };
 
   const ready = () => {
-    if (to && !to.includes('.html')) document.getElementById(to)?.scrollIntoView();
-
     // The install command: the button carries the exact text.
     for (const btn of document.querySelectorAll('.copy[data-copy]')) {
       btn.addEventListener('click', async () => {

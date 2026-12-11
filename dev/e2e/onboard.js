@@ -6,8 +6,8 @@
 // if a step fails. Disconnecting removes every synced person until the sync brings them back, so run it only on
 // a tenant you may change. Prints counts and kinds, never names, hosts or IDs.
 //
-//   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e-onboard.js
-//   RESTORE=1 ... bun dev/e2e-onboard.js     restores from the saved state and stops
+//   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e/onboard.js
+//   RESTORE=1 ... bun dev/e2e/onboard.js     restores from the saved state and stops
 //
 // Each creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>". The
 // state before the run is saved (mode 600) to SAVE_FILE, by default in the temp folder.
@@ -15,8 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
-import { DEFAULT_ENDPOINTS } from '../src/shared/gateway.js';
+import { createAdminConsole } from '../../src/console/admin.js';
+import { DEFAULT_ENDPOINTS } from '../../src/shared/gateway.js';
 
 const env = process.env;
 if (!env.SCM_CREDS_FILE || !env.KEY_ADMIN_CREDS_FILE) { console.error('Set SCM_CREDS_FILE and KEY_ADMIN_CREDS_FILE.'); process.exit(2); }

@@ -14,15 +14,15 @@
 // removes the demo, and the run connects the saved directory and mappings again. Prints counts and kinds, never
 // names, hosts or IDs.
 //
-//   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e-demo-tenant.js
-//   FULL=1 GATEWAY_URL=<gateway>/v1 ... bun dev/e2e-demo-tenant.js
+//   SCM_CREDS_FILE=<View Only> KEY_ADMIN_CREDS_FILE=<Superuser> bun dev/e2e/demo-tenant.js
+//   FULL=1 GATEWAY_URL=<gateway>/v1 ... bun dev/e2e/demo-tenant.js
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../src/console/admin.js';
-import { createGateway, gatewayConfigFromEnv, ONBOARD_ROUTES, DEFAULT_ENDPOINTS } from '../src/shared/gateway.js';
-import { DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, ensureDirectory, syncRoster, directoryCache } from '../src/console/onboard.js';
+import { createAdminConsole } from '../../src/console/admin.js';
+import { createGateway, gatewayConfigFromEnv, ONBOARD_ROUTES, DEFAULT_ENDPOINTS } from '../../src/shared/gateway.js';
+import { DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, ensureDirectory, syncRoster, directoryCache } from '../../src/console/onboard.js';
 
 const env = process.env;
 if (!env.SCM_CREDS_FILE || !env.KEY_ADMIN_CREDS_FILE) { console.error('Set SCM_CREDS_FILE and KEY_ADMIN_CREDS_FILE.'); process.exit(2); }
