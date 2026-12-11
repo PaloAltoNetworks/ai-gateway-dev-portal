@@ -81,6 +81,10 @@ export const emptyConfig = () => ({
   steps: {},
   setupDone: false,
   deploy: { lastCheck: null },
+  // Managed modes (the console writes the portal's settings Secret itself): what the portal runs now (live: revision,
+  // label, at, by), and the last revision whose checks all passed (lastGood, with its settings, for rollback). Only the
+  // revision labels ever reach a browser.
+  publish: { live: null, lastGood: null },
 });
 
 // Missing file: an empty setup. Known sections are merged over the defaults, so an older file still loads.
@@ -273,6 +277,10 @@ export const outsideJwt = cfg => !!(cfg.sso?.issuer && cfg.jwt?.trusted?.issuer 
 export const jwtForPeople = cfg => consoleJwt(cfg) || outsideJwt(cfg);
 export const JWT_LEADS = ['tokens', 'both'];
 export const jwtLead = cfg => (!jwtForPeople(cfg) ? null : JWT_LEADS.includes(cfg.jwt.lead) ? cfg.jwt.lead : outsideJwt(cfg) ? 'tokens' : 'both');
+
+// The settings a managed portal reads from its file (portal-config.js): the same variables, without NODE_ENV,
+// which the portal sets itself in file mode, and without empty ones.
+export const portalSettings = cfg => Object.fromEntries(configToEnv(cfg).filter(v => v.name !== 'NODE_ENV' && v.value !== '').map(v => [v.name, v.value]));
 
 // The same, as an env object for createApp(). Unset values are left out, as they would be in a real environment.
 export const envObject = cfg => Object.fromEntries(configToEnv(cfg).filter(v => v.value !== '').map(v => [v.name, v.value]));
