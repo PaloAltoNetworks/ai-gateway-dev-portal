@@ -92,3 +92,31 @@ test('Dependabot\'s version commit is made through the API, so GitHub signs it',
   assert.match(r.query, /createCommitOnBranch/);
   assert.equal(r.variables.i.expectedHeadOid, 'a'.repeat(40));
 });
+
+test('every attestation is tried three times, because the transparency log sometimes answers 500', () => {
+  const jobs = Bun.YAML.parse(read('.github/workflows/release.yml')).jobs;
+  let attestations = 0;
+  for (const [job, { steps = [] }] of Object.entries(jobs)) {
+    const attest = steps.filter(s => /^actions\/attest(-build-provenance)?@/.test(s.uses || ''));
+    if (!attest.length) continue;
+    assert.equal(attest.length % 3, 0, `${job}: attest steps come in threes`);
+    for (let i = 0; i < attest.length; i += 3) {
+      const [first, second, last] = attest.slice(i, i + 3);
+      attestations++;
+      assert.ok(first.id && first['continue-on-error'] === true && !first.if, `${job}: ${first.name} may fail once`);
+      assert.equal(second.id, `${first.id}-retry`, `${job}: ${first.name}`);
+      assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`);
+      assert.equal(second['continue-on-error'], true);
+      assert.equal(last.id, `${first.id}-last`, `${job}: ${first.name}`);
+      assert.equal(last.if, `steps.${second.id}.outcome == 'failure'`);
+      assert.ok(!last['continue-on-error'], `${job}: ${first.name}: the last try fails the job`);
+      for (const s of [second, last]) assert.deepEqual([s.uses, s.with], [first.uses, first.with], `${job}: ${s.name} repeats the first try`);
+      // A wait before each retry, and every later use of the bundle takes whichever try made it.
+      for (const s of [second, last]) assert.ok(steps[steps.indexOf(s) - 1].run?.startsWith('sleep '), `${job}: no wait before ${s.name}`);
+      for (const s of steps) for (const v of Object.values(s.env || {})) {
+        if (String(v).includes(`steps.${first.id}.outputs.bundle-path`)) assert.ok(String(v).includes(`steps.${last.id}.outputs.bundle-path`), `${job}: ${s.name} reads only the first try's bundle`);
+      }
+    }
+  }
+  assert.equal(attestations, 4, 'the binaries, their SBOM, the image and its SBOM');
+});
