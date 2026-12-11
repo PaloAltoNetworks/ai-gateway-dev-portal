@@ -102,6 +102,24 @@ test('mapGroup: checks the group, does nothing twice, and never moves a mapped g
   await rejects(mapGroup(fake({ noMappingId: true }), { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [] }), /did not say which mapping/);
 });
 
+test('mapGroup: waits for AI Gateway to learn of a new workspace, then gives up with a sentence', async () => {
+  const groups = [{ unique_identifier: 'g1', name: 'Data' }];
+  const notYet = () => Object.assign(new Error('Strata Cloud Manager rejected the request.'), { status: 404, detail: 'Workspace not found' });
+  const late = fake();
+  let calls = 0;
+  late.onboard.addMapping = async () => { if (++calls < 3) throw notYet(); return { id: 'map-late' }; };
+  const slept = [];
+  assert.deepEqual(await mapGroup(late, { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [], pollMs: 5, sleep: async ms => slept.push(ms) }),
+    { changed: true, id: 'map-late', group: 'Data' });
+  assert.deepEqual(slept, [5, 5]);
+  const never = fake();
+  never.onboard.addMapping = async () => { throw notYet(); };
+  await rejects(mapGroup(never, { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [], waitMs: 0, sleep: async () => {} }), /does not know the workspace for the Data group/);
+  const other = fake();
+  other.onboard.addMapping = async () => { throw Object.assign(new Error('x'), { status: 409, detail: 'This group is already mapped to another workspace' }); };
+  await assert.rejects(mapGroup(other, { groupId: 'g1', workspaceId: 'w1' }, { groups, mappings: [], sleep: async () => assert.fail('no wait') }), e => e.status === 409);
+});
+
 // A status that reports `before` until the sync was forced, then each of `after` in turn.
 const statuses = (before, ...after) => {
   const t = {};

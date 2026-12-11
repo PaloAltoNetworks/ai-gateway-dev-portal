@@ -50,7 +50,9 @@ export async function ensureWorkspace(g, name, description = 'Made by AI User Po
 
 // Map one group of the connected directory to one workspace. AI Gateway takes any group ID, even one that does not
 // exist, so the group is checked against the directory first.
-export async function mapGroup(g, { groupId, workspaceId }, { groups, mappings } = {}) {
+// AI Gateway learns of a new workspace a few seconds after Strata Cloud Manager makes it, and until then answers
+// 404 "Workspace not found". So that answer is tried again for up to waitMs before setup gives up.
+export async function mapGroup(g, { groupId, workspaceId }, { groups, mappings, waitMs = 60_000, pollMs = 3_000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   groups ??= await g.tenant.syncGroups();
   mappings ??= await g.tenant.mappings();
   const group = groups.find(x => x.unique_identifier === groupId);
@@ -58,7 +60,16 @@ export async function mapGroup(g, { groupId, workspaceId }, { groups, mappings }
   const have = mappings.find(m => m.group?.unique_identifier === groupId);
   if (have?.workspace?.id === workspaceId) return { changed: false, id: have.id, group: group.name };
   if (have) refuse(`The ${group.name} group is already mapped to ${have.workspace?.name || 'another workspace'}. A group maps to one workspace.`);
-  const m = await g.onboard.addMapping(groupId, workspaceId);
+  const until = Date.now() + waitMs;
+  let m;
+  for (;;) {
+    try { m = await g.onboard.addMapping(groupId, workspaceId); break; }
+    catch (err) {
+      if (err?.status !== 404 || !/workspace not found/i.test(err.detail || '')) throw err;
+      if (Date.now() >= until) refuse(`AI Gateway does not know the workspace for the ${group.name} group yet. Wait a minute, then try again.`);
+      await sleep(pollMs);
+    }
+  }
   if (!m?.id) refuse(`AI Gateway did not say which mapping it made for the ${group.name} group. Scan again.`);
   return { changed: true, id: m.id, group: group.name };
 }
