@@ -9,14 +9,9 @@
 # order. The subjects have no namespace on purpose: Kubernetes takes the binding's own, so a kustomization that sets
 # namespace moves them with it.
 #
+# It creates no namespace: the namespace must exist (ai-user-portal-namespace.yaml makes a new one).
+#
 # On upgrade, compare this file with the one you applied. If it has not changed, there is nothing to do.
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: ai-user-portal
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

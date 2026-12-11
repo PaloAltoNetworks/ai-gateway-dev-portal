@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-28-1">
+<div class="when"><a href="#v1-28-1">1.28.1</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>Installing into a namespace that already exists leaves that namespace as it is.</p>
+<ul><li><strong>No namespace in the install or permissions files.</strong> Before, a kustomization that set <code>namespace</code> renamed the install's Namespace object to yours, and applying it added the restricted Pod Security label to your namespace. Other apps' pods that did not meet that profile were then rejected. Now neither file touches the namespace.</li><li><strong>A new namespace is optional.</strong> <code>ai-user-portal-namespace.yaml</code> makes <code>ai-user-portal</code> with the restricted Pod Security profile. Apply it only for a namespace of the portal's own.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-28-0">
 <div class="when"><a href="#v1-28-0">1.28.0</a><span>11 December 2026</span></div>
 <div class="notes">

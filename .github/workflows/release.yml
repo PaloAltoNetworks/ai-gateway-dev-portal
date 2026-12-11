@@ -162,9 +162,11 @@ jobs:
           # The header comment names the placeholder; only an image reference left unrendered is an error.
           if grep -q '@IMAGE_DIGEST' dist/ai-user-portal-hosted.yaml; then echo "::error::An image in the install file still has @IMAGE_DIGEST."; exit 1; fi
           grep -n 'image:' dist/ai-user-portal-hosted.yaml
-      # The permissions file has no image; it goes out as it is, for whoever owns RBAC in the cluster.
-      - name: Permissions file
-        run: cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml
+      # The permissions file and the optional namespace have no image; they go out as they are.
+      - name: Permissions and namespace files
+        run: |
+          cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml
+          cp deploy/namespace.yaml dist/ai-user-portal-namespace.yaml
       - name: Checksums
         working-directory: dist
         run: |
@@ -181,6 +183,7 @@ jobs:
             dist/ai-user-portal-darwin-x64
             dist/ai-user-portal-hosted.yaml
             dist/ai-user-portal-rbac.yaml
+            dist/ai-user-portal-namespace.yaml
             dist/SHA256SUMS
       - name: Publish the release
         env:
@@ -191,7 +194,8 @@ jobs:
           gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
-            dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml dist/SHA256SUMS
+            dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
+            dist/ai-user-portal-namespace.yaml dist/SHA256SUMS
 
   image:
     needs: test

@@ -13,8 +13,11 @@
 # Use the copy attached to each release (ai-user-portal-hosted.yaml): it pins the image by digest. This copy in
 # the repository has the placeholder IMAGE_DIGEST, which Kubernetes refuses as an image name.
 #
+# It creates no namespace and changes nothing about the one it goes into: the namespace must exist. To use one other
+# than ai-user-portal, run kubectl apply -k with a kustomization that sets namespace.
+#
 # Before applying, set the console's address in the ConfigMap aiup-install, and create the Secret aiup-console-env
-# (docs/deploy.html#hosted). To use another namespace, run kubectl apply -k with a kustomization that sets namespace.
+# (docs/deploy.html#hosted).
 ---
 # Where people open the console (through your proxy that signs them in), and the path it is served under, if any.
 apiVersion: v1

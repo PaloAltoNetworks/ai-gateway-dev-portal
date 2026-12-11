@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.1 · 11 December 2026
+
+Installing into a namespace that already exists leaves that namespace as it is.
+
+- **No namespace in the install or permissions files.** Before, a kustomization that set `namespace` renamed the install's Namespace object to yours, and applying it added the restricted Pod Security label to your namespace. Other apps' pods that did not meet that profile were then rejected. Now neither file touches the namespace.
+- **A new namespace is optional.** `ai-user-portal-namespace.yaml` makes `ai-user-portal` with the restricted Pod Security profile. Apply it only for a namespace of the portal's own.
+
 ## 1.28.0 · 11 December 2026
 
 The hosted install is now two files, so a deploy pipeline without permission to create Roles can install and upgrade it.
