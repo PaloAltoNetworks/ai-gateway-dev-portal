@@ -105,3 +105,16 @@ test('admin Deploy has no Try it on this machine flow, and Keys has no stale-fil
   assert.ok(!adminHtml.includes('useLocalPortal') && !adminHtml.includes('LocalPanel'), 'admin.html still defines local-try components');
   assert.ok(!adminHtml.includes('People cannot see the keys you make until the user portal runs its latest files'), 'Keys still renders the stale-files warning banner');
 });
+
+test('the admin console shows its own version at the foot of the sidebar', async () => {
+  const pkg = JSON.parse(read('../package.json'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-pages-'));
+  const configPath = path.join(dir, 'config.json');
+  saveConfig(configPath, { ...emptyConfig(), setupDone: true });
+  const base = await listen(createAdminConsole({ configPath, token: 'test-pages-token-0123456789abcdef0125' }));
+  const html = await (await fetch(base + '/')).text();
+  assert.ok(!html.includes('@app-version'), 'the version marker is still in the page');
+  assert.match(html, new RegExp(`APP_VERSION = ${JSON.stringify(pkg.version).replace(/\./g, '\\.')}`));
+  assert.ok(html.includes('side-version'));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
