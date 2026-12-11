@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { kubeClient, unb64 } from '../kube.js';
+import { kubeClient, portalSink, unb64 } from '../kube.js';
 import { openKubeState, openState, sealState, stateKey } from '../console-state.js';
 import { createAdminConsole } from '../admin.js';
 import { emptyConfig } from '../config.js';
@@ -47,6 +47,28 @@ test('startup says plainly what is missing: the Secret, or the permission to get
     } finally { await k.close(); }
   }
   await assert.rejects(openKubeState({ kube: client(), key: 'short', log: quiet }), /AIUP_STATE_KEY must be 32 bytes/);
+});
+
+// Startup checks both Secrets, as main.js does: openKubeState for the setup, then portalSink().check() for the portal's
+// settings. A Role that misses one verb on one Secret stops the console with a message that names the verb, the
+// Secret, its namespace and what Kubernetes said, and nothing is written. The console never falls back.
+test('startup fails closed for each of the two Secrets, naming the missing verb and the Secret', async () => {
+  const startup = async kube => {
+    await openKubeState({ kube, key: KEY, log: quiet });
+    await portalSink({ kube, serviceUrl: 'http://aiup-portal' }).check();
+  };
+  for (const secret of ['aiup-console-state', 'aiup-portal-config']) for (const verb of ['get', 'update', 'patch']) {
+    const k = await startFakeKube({ namespace: 'team-ai', secrets: { 'aiup-console-state': {}, 'aiup-portal-config': {} }, allow: (v, ns, name) => !(v === verb && name === secret) });
+    try {
+      await assert.rejects(startup(kubeClient({ base: k.base, namespace: 'team-ai', token: () => 't' })), err => {
+        assert.equal(err.status, 403);
+        assert.match(err.message, new RegExp(`^The console's service account may not ${verb} Secret ${secret} in namespace team-ai\\. Its Role must allow get, update and patch on that Secret by name\\. Kubernetes said: .*cannot ${verb}`));
+        return true;
+      }, `${verb} on ${secret}`);
+      // The checks are dry runs: neither Secret was written.
+      assert.deepEqual(['aiup-console-state', 'aiup-portal-config'].map(n => k.secret(n).metadata.resourceVersion), ['101', '102']);
+    } finally { await k.close(); }
+  }
 });
 
 test('saves are sealed into the Secret, and a new console (a restarted pod) reads the whole setup back', async () => {
