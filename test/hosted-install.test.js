@@ -95,7 +95,48 @@ test('with a kustomization that sets namespace, every object and binding moves t
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the release attaches the install, permissions and namespace files', () => {
+// The kustomize base (release.yml builds it from the rendered file): an overlay is namespace: and a two-literal
+// generator, with no patches, and the image stays pinned by digest.
+test('the kustomize base takes a namespace and the console\'s address without patches', { skip: !Bun.which('kubectl') && 'kubectl is not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-base-'));
+  const sh = async (cmd, args) => {
+    const p = Bun.spawn([cmd, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    const out = await new Response(p.stdout).text();
+    assert.equal(await p.exited, 0, await new Response(p.stderr).text());
+    return out;
+  };
+  try {
+    const digest = `sha256:${'ef'.repeat(32)}`;
+    fs.writeFileSync(path.join(dir, 'rendered.yaml'), fs.readFileSync(path.join(root, 'deploy/hosted.yaml'), 'utf8').replaceAll('@IMAGE_DIGEST', `:v9.9.9@${digest}`));
+    await sh('node', ['.github/scripts/kustomize-base.mjs', path.join(dir, 'rendered.yaml'), path.join(dir, 'base')]);
+    // The base alone builds, with the install's defaults.
+    const alone = Bun.YAML.parse(await sh('kubectl', ['kustomize', path.join(dir, 'base')]));
+    assert.equal(alone.length, app.length);
+    assert.ok(alone.every(o => o.metadata.namespace === 'ai-user-portal'));
+    fs.mkdirSync(path.join(dir, 'overlay'));
+    fs.writeFileSync(path.join(dir, 'overlay/kustomization.yaml'), `namespace: team-ai
+resources: [../base]
+configMapGenerator:
+  - name: aiup-install
+    behavior: merge
+    literals:
+      - AIUP_PUBLIC_ORIGIN=https://tools.example.com
+      - AIUP_BASE_PATH=/portal/admin
+`);
+    const objs = Bun.YAML.parse(await sh('kubectl', ['kustomize', path.join(dir, 'overlay')]));
+    assert.ok(!objs.some(o => o.kind === 'Namespace' || o.kind === 'Role' || o.kind === 'RoleBinding'));
+    assert.ok(objs.every(o => o.metadata.namespace === 'team-ai'), 'every object moves');
+    const cms = objs.filter(o => o.kind === 'ConfigMap' && o.metadata.name.startsWith('aiup-install'));
+    assert.equal(cms.length, 1);
+    assert.deepEqual(cms[0].data, { AIUP_PUBLIC_ORIGIN: 'https://tools.example.com', AIUP_BASE_PATH: '/portal/admin' });
+    const con = objs.find(o => o.kind === 'Deployment' && o.metadata.name === 'aiup-console').spec.template.spec.containers[0];
+    assert.ok(con.envFrom.some(e => e.configMapRef?.name === cms[0].metadata.name), 'the console reads the generated ConfigMap');
+    const images = objs.filter(o => o.kind === 'Deployment').map(d => d.spec.template.spec.containers[0].image);
+    assert.deepEqual(images, Array(2).fill(`ghcr.io/paloaltonetworks/ai-user-portal:v9.9.9@${digest}`));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the release attaches the install, permissions and namespace files, and the kustomize base', () => {
   const release = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
   assert.ok(release.includes('cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml'));
   assert.ok(release.includes('cp deploy/namespace.yaml dist/ai-user-portal-namespace.yaml'));
@@ -103,6 +144,10 @@ test('the release attaches the install, permissions and namespace files', () => 
   assert.match(release, /gh release create[\s\S]*dist\/ai-user-portal-hosted\.yaml dist\/ai-user-portal-rbac\.yaml/);
   assert.match(release, /subject-path:[\s\S]*dist\/ai-user-portal-rbac\.yaml/);
   assert.ok(release.includes("- 'deploy/**'"));
+  assert.ok(release.includes('node .github/scripts/kustomize-base.mjs dist/ai-user-portal-hosted.yaml dist/kustomize'));
+  assert.ok(release.includes('kubectl kustomize dist/kustomize'));
+  assert.match(release, /gh release create[\s\S]*dist\/ai-user-portal-kustomize\.tar\.gz/);
+  assert.match(release, /subject-path:[\s\S]*dist\/ai-user-portal-kustomize\.tar\.gz/);
 });
 
 test('both Secrets are created empty, so the console never needs create', () => {

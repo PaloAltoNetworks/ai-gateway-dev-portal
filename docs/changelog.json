@@ -2,8 +2,22 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.29.0",
+  "current_version": "1.30.0",
   "entries": [
+    {
+      "version": "1.30.0",
+      "date": "2026-12-11",
+      "summary": "The hosted install comes as a kustomize base.",
+      "sections": {
+        "Changes": [
+          "**`ai-user-portal-kustomize.tar.gz` on each release.** It has the install file with the image pinned by digest, and a `kustomization.yaml` that generates the ConfigMap `aiup-install`. Your overlay is `namespace:` and a `configMapGenerator` with `behavior: merge` and two literals, `AIUP_PUBLIC_ORIGIN` and `AIUP_BASE_PATH`, with no patches.",
+          "**The console restarts when its address changes.** kustomize adds a hash of the values to the ConfigMap's name, so a new address rolls out on its own."
+        ]
+      },
+      "markdown": "The hosted install comes as a kustomize base.\n\n- **`ai-user-portal-kustomize.tar.gz` on each release.** It has the install file with the image pinned by digest, and a `kustomization.yaml` that generates the ConfigMap `aiup-install`. Your overlay is `namespace:` and a `configMapGenerator` with `behavior: merge` and two literals, `AIUP_PUBLIC_ORIGIN` and `AIUP_BASE_PATH`, with no patches.\n- **The console restarts when its address changes.** kustomize adds a hash of the values to the ConfigMap's name, so a new address rolls out on its own.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-30-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.30.0"
+    },
     {
       "version": "1.29.0",
       "date": "2026-12-11",

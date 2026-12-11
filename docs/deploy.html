@@ -170,7 +170,20 @@ kubectl -n ai-user-portal create secret generic aiup-console-env \
 <p class="note">The console can point the portal at a different sign-in provider, which would take over sign-in. Only editors can publish, a new provider needs their confirmation, and every publish goes to the console's log with who published it. Give the editor role only to people you would trust with sign-in.</p>
 <p>The portal's settings Secret is a plain Kubernetes Secret, protected by your cluster's encryption at rest. The console's setup is also sealed with <code>AIUP_STATE_KEY</code>, so reading its Secret alone gives nothing. Applying the file again keeps both Secrets' contents. Do not use <code>kubectl replace</code> or <code>--prune</code> on them.</p>
 <p>The NetworkPolicy keeps everything but your proxy away from the console. It never admits pods from every namespace, so who can label pods elsewhere in the cluster does not matter. Some clusters accept a NetworkPolicy and enforce nothing, so the proxy secret is what really guards the console.</p>
-<p>To install into another namespace, apply the install file and the permissions file through a kustomization that sets <code>namespace</code>. The RoleBindings follow it, and the namespace itself is left as it is.</p>
+<h3 id="kustomize">With kustomize, or into another namespace</h3>
+<p>Each release has <code>ai-user-portal-kustomize.tar.gz</code>, the install file as a kustomize base, with the image pinned by digest. Your overlay sets the namespace and the console's address, with no patches.</p>
+<div class="code"><pre>mkdir -p ai-user-portal/base
+curl -fsSL "$BASE/ai-user-portal-kustomize.tar.gz" | tar -xz -C ai-user-portal/base</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>Then <code>ai-user-portal/kustomization.yaml</code>:</p>
+<div class="code"><pre>namespace: team-ai
+resources: [base]
+configMapGenerator:
+  - name: aiup-install
+    behavior: merge
+    literals:
+      - AIUP_PUBLIC_ORIGIN=https://admin.example.com
+      - AIUP_BASE_PATH=</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>Apply it with <code>kubectl apply -k ai-user-portal</code>. When you change the address, the console restarts with it. The permissions file is not in the base. Whoever owns RBAC applies it through a kustomization of their own with the same <code>namespace</code>, and the RoleBindings follow it. Neither file changes the namespace itself.</p>
 
 <h2 id="files">Files</h2>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>
