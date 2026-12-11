@@ -31,9 +31,11 @@ import adminHtml from './public/admin.html' with { type: 'text' };
 import appCss from './public/app.css' with { type: 'text' };
 import sharedJsx from './public/shared.jsx' with { type: 'text' };
 import consoleJsx from './public/console.jsx' with { type: 'text' };
+import pkg from './package.json' with { type: 'json' };
 
 export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-user-portal/';
-const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx);
+const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx)
+  .replace("'@app-version'", () => JSON.stringify(pkg.version));
 const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title></head><body style="font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#0B0B0D;background:#FAFAFA">${body}</body></html>`;

@@ -132,6 +132,7 @@
 <script type="text/babel">
 /* @shared */
 /* @console */
+const APP_VERSION = '@app-version';
 
 /* The admin console runs on this computer (127.0.0.1, session token from the terminal link), so there is
    no sign-in. Deploy generates the user portal's files from the saved setup; Settings shows that setup
@@ -985,7 +986,8 @@ function App() {
   if (me === undefined || unfinished) return <BootSkeleton />;
   return (
     <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
-      foot={<a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>}>
+      foot={<><a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>
+        <a className="side-version" href={doc('changelog.html')} target="_blank" rel="noopener noreferrer" title="What changed in each release">Version {APP_VERSION}</a></>}>
       <main id="main" className="page wrap column console">
         <ViewOnlyNotice />
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />

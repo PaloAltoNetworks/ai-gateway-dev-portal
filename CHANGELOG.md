@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.0 · 11 December 2026
+
+The admin console shows its version.
+
+- **The version at the foot of the sidebar.** Under Docs, the admin console says which version of AI User Portal it is. Click it for what changed in each release.
+
 ## 1.21.3 · 11 December 2026
 
 A fix to setup.
