@@ -4,7 +4,7 @@
 
 A fix to the demo tenant's setup.
 
-- **Setup waits for new workspaces before mapping groups.** AI Gateway learns about a workspace a few seconds after Strata Cloud Manager creates it. If setup tried to map a group to a workspace it had just created, AI Gateway answered "Workspace not found" and the build stopped. Setup now tries the mapping again for up to a minute.
+- **Setup waits for new workspaces before mapping groups.** AI Gateway learns about a workspace a few seconds after Strata Cloud Manager creates it. If setup tried to map a group to a workspace right after creating it, AI Gateway answered "Workspace not found" and the build stopped. Setup now tries the mapping again for up to a minute.
 
 ## 1.21.1 · 10 December 2026
 
