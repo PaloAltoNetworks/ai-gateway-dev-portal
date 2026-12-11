@@ -92,3 +92,17 @@ test('the portal mounts its settings Secret read-only as a whole volume, and rea
   // The portal's service account is never the console's, and the portal never sees the console's state.
   assert.ok(!JSON.stringify(s).includes(STATE_SECRET) && !JSON.stringify(s).includes('aiup-console-env'));
 });
+
+test('the release render pins every image and leaves no placeholder, as release.yml checks it', async () => {
+  const digest = `sha256:${'cd'.repeat(32)}`;
+  const p = Bun.spawn(['sh', '-c', `sed "s|@IMAGE_DIGEST|:v9.9.9@${digest}|g" deploy/hosted.yaml`], { cwd: root, stdout: 'pipe' });
+  const out = await new Response(p.stdout).text();
+  assert.equal(await p.exited, 0);
+  // The same check release.yml runs on the rendered file.
+  const check = Bun.spawn(['sh', '-c', "grep -q '@IMAGE_DIGEST'"], { stdin: new Blob([out]) });
+  assert.notEqual(await check.exited, 0, 'release.yml would refuse this file');
+  const images = Bun.YAML.parse(out).filter(d => d.kind === 'Deployment').flatMap(d => d.spec.template.spec.containers.map(c => c.image));
+  assert.deepEqual(images, Array(2).fill(`ghcr.io/paloaltonetworks/ai-user-portal:v9.9.9@${digest}`));
+  const release = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
+  assert.ok(release.includes("grep -q '@IMAGE_DIGEST' dist/ai-user-portal-hosted.yaml"));
+});

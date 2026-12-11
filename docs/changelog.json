@@ -2,8 +2,21 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.27.0",
+  "current_version": "1.27.1",
   "entries": [
+    {
+      "version": "1.27.1",
+      "date": "2026-12-11",
+      "summary": "A fix to releases.",
+      "sections": {
+        "Changes": [
+          "**The hosted install file is attached to the release again.** The 1.26.0 and 1.27.0 releases stopped before publishing, because a check mistook a comment in the file for an image that was not pinned. Their images were published. This release carries everything from both."
+        ]
+      },
+      "markdown": "A fix to releases.\n\n- **The hosted install file is attached to the release again.** The 1.26.0 and 1.27.0 releases stopped before publishing, because a check mistook a comment in the file for an image that was not pinned. Their images were published. This release carries everything from both.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-27-1",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.27.1"
+    },
     {
       "version": "1.27.0",
       "date": "2026-12-11",
