@@ -28,6 +28,8 @@ on:
       - 'decisions.js'
       - 'portal-config.js'
       - 'portal-runtime.js'
+      - 'console-state.js'
+      - 'kube.js'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'

@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-24-0">
+<div class="when"><a href="#v1-24-0">1.24.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>The admin console can run in Kubernetes and keep its setup in a sealed Secret.</p>
+<ul><li><strong>Hosted mode.</strong> <code>ai-user-portal admin --hosted</code> keeps the setup in the Kubernetes Secret <code>aiup-console-state</code> instead of a file, sealed with <code>AIUP_STATE_KEY</code>. Someone who can read the Secret, but does not have the key, gets nothing. Restarting the console keeps the whole setup.</li><li><strong>Hosted mode fails closed.</strong> It needs proxy mode (<code>--public-origin</code> and <code>AIUP_PROXY_SECRET</code>) and the key. A missing Secret, or a missing permission to read, update or patch it, stops the console at startup with a message that names what is missing. The console never falls back to a file.</li><li><strong>No lost changes.</strong> Each save names the version of the Secret it read. If two editors save at once, the second is told that someone else changed the setup, and sees their change instead of overwriting it.</li><li><strong>The audit log goes to standard output in hosted mode,</strong> where the cluster's logging collects it.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-23-0">
 <div class="when"><a href="#v1-23-0">1.23.0</a><span>11 December 2026</span></div>
 <div class="notes">

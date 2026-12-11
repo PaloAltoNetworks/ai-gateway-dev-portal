@@ -18,6 +18,8 @@
 !decisions.js
 !portal-config.js
 !portal-runtime.js
+!console-state.js
+!kube.js
 !public/*.html
 !public/*.jsx
 !public/*.css
