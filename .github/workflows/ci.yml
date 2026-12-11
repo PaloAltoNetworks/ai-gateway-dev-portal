@@ -122,6 +122,7 @@ jobs:
           echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
           tar -xzf trivy.tar.gz trivy
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # Fails on HIGH or CRITICAL vulnerabilities that have a fix. Unfixed ones are left out of the report.
+      # Fails on any CRITICAL vulnerability and on any HIGH one that has a fix, less the reviewed exceptions in
+      # .github/vulnerability-exceptions.json. release.yml runs the same scan before it publishes.
       - name: Scan the image
-        run: trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress ai-user-portal:ci
+        run: node .github/scripts/scan-image.mjs ai-user-portal:ci
