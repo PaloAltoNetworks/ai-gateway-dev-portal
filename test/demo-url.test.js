@@ -9,9 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { DEMO_REALM, DEMO_CLIENT, OUTSIDER, keycloakAt, keycloakFromEnv } from '../demo-idp.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { DEMO_REALM, DEMO_CLIENT, OUTSIDER, keycloakAt, keycloakFromEnv } from '../src/console/demo-idp.js';
 
 const TOKEN = 'test-demo-url-token-0123456789abcdef0123456789';
 const KC_PASSWORD = 'test-keycloak-admin-password';

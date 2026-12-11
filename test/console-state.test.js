@@ -4,10 +4,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { kubeClient, portalSink, unb64 } from '../kube.js';
-import { openKubeState, openState, sealState, stateKey } from '../console-state.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig } from '../config.js';
+import { kubeClient, portalSink, unb64 } from '../src/cluster/kube.js';
+import { openKubeState, openState, sealState, stateKey } from '../src/console/console-state.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig } from '../src/console/config.js';
 
 const KEY = crypto.randomBytes(32).toString('base64');
 const PROXY = 'test-proxy-secret-0123456789abcdef0123456789';
@@ -156,7 +156,7 @@ test('a lost permission at save time is a clear error too, never a silent fallba
 });
 
 const run = async (args, env = {}) => {
-  const p = Bun.spawn(['bun', 'main.js', 'admin', ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, AIUP_NO_OPEN: '1', ...env } });
+  const p = Bun.spawn(['bun', 'src/main.js', 'admin', ...args], { stdout: 'pipe', stderr: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, AIUP_NO_OPEN: '1', ...env } });
   return { code: await p.exited, err: await new Response(p.stderr).text() };
 };
 

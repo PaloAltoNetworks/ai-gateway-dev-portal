@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createApp } from '../server.js';
+import { createApp } from '../src/portal/server.js';
 
 const env = { ...process.env };
 if (!env.SCM_CLIENT_ID) {

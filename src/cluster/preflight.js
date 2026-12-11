@@ -8,8 +8,8 @@
 //
 // Exit codes: 0 both files; 3 the install file only (hand the permissions file to whoever owns RBAC); 1 not even the
 // install file; 2 the check could not run.
-import hostedYaml from './deploy/hosted.yaml' with { type: 'text' };
-import rbacYaml from './deploy/rbac.yaml' with { type: 'text' };
+import hostedYaml from '../../deploy/hosted.yaml' with { type: 'text' };
+import rbacYaml from '../../deploy/rbac.yaml' with { type: 'text' };
 
 export const APP_FILE = 'ai-user-portal-hosted.yaml';
 export const RBAC_FILE = 'ai-user-portal-rbac.yaml';

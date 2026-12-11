@@ -8,9 +8,9 @@
 // plan(): server-side dry run of every object, and what would change: create, update or unchanged, and for the
 // Secret, whether its settings change. Never a value. apply(): the same objects, applied with the console's field
 // manager, skipping the unchanged ones, so a later change re-applies only the Secret.
-import hostedYaml from './deploy/hosted.yaml' with { type: 'text' };
-import rbacYaml from './deploy/rbac.yaml' with { type: 'text' };
-import { IMAGE, basePathOf } from './config.js';
+import hostedYaml from '../../deploy/hosted.yaml' with { type: 'text' };
+import rbacYaml from '../../deploy/rbac.yaml' with { type: 'text' };
+import { IMAGE, basePathOf } from '../console/config.js';
 import { PORTAL_SECRET, PORTAL_KEY, b64, unb64 } from './kube.js';
 import { ClusterError } from './kubeconfig.js';
 import net from 'node:net';

@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject } from '../config.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject } from '../src/console/config.js';
 
 const TOKEN = 'portal-account-test-token-0123456789abcdef01234';
 let mock, dir, configPath, server, base, auth;

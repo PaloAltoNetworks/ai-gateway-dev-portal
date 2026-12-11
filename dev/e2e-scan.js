@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../admin.js';
+import { createAdminConsole } from '../src/console/admin.js';
 
 const env = process.env;
 if (!env.SCM_CREDS_FILE) { console.error('Set SCM_CREDS_FILE.'); process.exit(2); }

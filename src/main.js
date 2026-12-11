@@ -7,17 +7,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import pkg from './package.json' with { type: 'json' };
-import { createApp } from './server.js';
-import { createAdminConsole, DOCS_BASE, writeLaunchPage } from './admin.js';
-import { up, down, parseHeadlessArgs, Usage } from './headless.js';
-import { defaultConfigPath, moveOldConfig } from './config.js';
-import { createConfigRuntime } from './portal-runtime.js';
-import { CONFIG_KEYS } from './portal-config.js';
-import { openKubeState, STATE_SECRET } from './console-state.js';
-import { inClusterKube, portalSink, PORTAL_SECRET } from './kube.js';
-import { clusterClient, isName, loadKubeconfig } from './kubeconfig.js';
-import { preflight, report } from './preflight.js';
+import pkg from '../package.json' with { type: 'json' };
+import { createApp } from './portal/server.js';
+import { createAdminConsole, DOCS_BASE, writeLaunchPage } from './console/admin.js';
+import { up, down, parseHeadlessArgs, Usage } from './console/headless.js';
+import { defaultConfigPath, moveOldConfig } from './console/config.js';
+import { createConfigRuntime } from './portal/portal-runtime.js';
+import { CONFIG_KEYS } from './shared/portal-config.js';
+import { openKubeState, STATE_SECRET } from './console/console-state.js';
+import { inClusterKube, portalSink, PORTAL_SECRET } from './cluster/kube.js';
+import { clusterClient, isName, loadKubeconfig } from './cluster/kubeconfig.js';
+import { preflight, report } from './cluster/preflight.js';
 
 const HELP = `AI User Portal ${pkg.version}
 
@@ -97,7 +97,7 @@ Docs: ${DOCS_BASE}install.html
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
 const tilde = p => (p.startsWith(os.homedir() + '/') ? `~${p.slice(os.homedir().length)}` : p);
 // How to start this console again: the compiled binary's own path, or bun from a source checkout.
-const SELF = /\$bunfs|~BUN/.test(import.meta.url) ? process.execPath : 'bun main.js';
+const SELF = /\$bunfs|~BUN/.test(import.meta.url) ? process.execPath : 'bun src/main.js';
 
 function parseAdminArgs(args) {
   const o = { open: process.env.AIUP_NO_OPEN !== '1' };

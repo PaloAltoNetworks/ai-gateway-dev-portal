@@ -13,7 +13,7 @@
 // Secret's namespace and name bound in, so the sealed setup does not open if copied into another Secret.
 import crypto from 'node:crypto';
 import { emptyConfig, normalizeConfig } from './config.js';
-import { KubeError, b64, unb64 } from './kube.js';
+import { KubeError, b64, unb64 } from '../cluster/kube.js';
 
 export const STATE_SECRET = 'aiup-console-state';
 const DATA_KEY = 'state';

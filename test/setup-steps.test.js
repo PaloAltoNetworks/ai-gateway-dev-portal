@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { compilePage } from '../server.js';
+import { compilePage } from '../src/portal/server.js';
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
-const html = read('../public/setup.html').replace('/* @app-css */', () => read('../public/app.css'))
-  .replace('/* @shared */', () => read('../public/shared.jsx')).replace('/* @console */', () => read('../public/console.jsx'));
-const page = compilePage(html, 'public/setup.html')('n');
+const html = read('../src/ui/setup.html').replace('/* @app-css */', () => read('../src/ui/app.css'))
+  .replace('/* @shared */', () => read('../src/ui/shared.jsx')).replace('/* @console */', () => read('../src/ui/console.jsx'));
+const page = compilePage(html, 'src/ui/setup.html')('n');
 const code = [...page.matchAll(/<script nonce="n">\n([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
 
 // A React that only records what would render: function components are called with their props, so a

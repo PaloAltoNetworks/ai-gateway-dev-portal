@@ -4,7 +4,7 @@
 // The files are read on every request, so an edit shows on reload.
 import http from 'node:http';
 import fs from 'node:fs';
-import { compilePage, newNonce } from '../server.js';
+import { compilePage, newNonce } from '../src/portal/server.js';
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const csp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net`,
@@ -15,7 +15,7 @@ const port = Number(process.env.PORT) || 3030;
 http.createServer((req, res) => {
   if (req.url !== '/' && !req.url.startsWith('/?')) { res.writeHead(404).end(); return; }
   try {
-    const html = read('./kit.html').replace('/* @app-css */', () => read('../public/app.css')).replace('/* @shared */', () => read('../public/shared.jsx'));
+    const html = read('./kit.html').replace('/* @app-css */', () => read('../src/ui/app.css')).replace('/* @shared */', () => read('../src/ui/shared.jsx'));
     const nonce = newNonce();
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-security-policy': csp(nonce) });
     res.end(compilePage(html, 'dev/kit.html')(nonce));

@@ -22,30 +22,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'main.js'
-      - 'server.js'
-      - 'admin.js'
-      - 'gateway.js'
-      - 'config.js'
-      - 'seal.js'
-      - 'reveals.js'
-      - 'demo-idp.js'
-      - 'scan.js'
-      - 'plan.js'
-      - 'onboard.js'
-      - 'headless.js'
-      - 'decisions.js'
-      - 'portal-config.js'
-      - 'portal-runtime.js'
-      - 'console-state.js'
-      - 'kube.js'
-      - 'publish.js'
-      - 'kubeconfig.js'
-      - 'modeb.js'
-      - 'preflight.js'
+      - 'src/**'
       - 'deploy/**'
       - '.github/scripts/kustomize-base.mjs'
-      - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'
       - 'Dockerfile'
@@ -196,11 +175,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # main.js imports package.json, so the version compiled into the binary is the release version.
+      # src/main.js imports package.json, so the version compiled into the binary is the release version.
       - name: Write the version into package.json
         run: bun -e 'const p = await Bun.file("package.json").json(); p.version = process.env.VERSION.slice(1); await Bun.write("package.json", JSON.stringify(p, null, 2) + "\n")'
       - name: Build
-        run: bun build main.js --compile --minify --target=bun-${{ matrix.target }} --outfile "$OUT"
+        run: bun build src/main.js --compile --minify --target=bun-${{ matrix.target }} --outfile "$OUT"
       # Ad-hoc signature: Apple silicon refuses to run unsigned binaries.
       - name: Sign
         if: runner.os == 'macOS'
@@ -393,7 +372,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # The image compiles main.js too, so it reports the same version as the binaries.
+      # The image compiles src/main.js too, so it reports the same version as the binaries.
       - name: Write the version into package.json
         run: bun -e 'const p = await Bun.file("package.json").json(); p.version = process.env.VERSION.slice(1); await Bun.write("package.json", JSON.stringify(p, null, 2) + "\n")'
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -403,7 +382,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The version tag is the one the admin console's deploy files pull (config.js IMAGE), so keep it.
+      # The version tag is the one the admin console's deploy files pull (src/console/config.js IMAGE), so keep it.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

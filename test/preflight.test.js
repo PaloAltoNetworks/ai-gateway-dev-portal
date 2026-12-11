@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { preflight, requirements, installObjects, report, describe } from '../preflight.js';
+import { preflight, requirements, installObjects, report, describe } from '../src/cluster/preflight.js';
 
 const NS = 'team-ai';
 const RBAC = 'rbac.authorization.k8s.io';
@@ -101,7 +101,7 @@ contexts:
 after(() => { kube?.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const run = async args => {
-  const p = Bun.spawn(['bun', path.resolve(import.meta.dir, '../main.js'), 'preflight', ...args], { env: { ...process.env, KUBECONFIG: kubeconfig }, stdout: 'pipe', stderr: 'pipe' });
+  const p = Bun.spawn(['bun', path.resolve(import.meta.dir, '../src/main.js'), 'preflight', ...args], { env: { ...process.env, KUBECONFIG: kubeconfig }, stdout: 'pipe', stderr: 'pipe' });
   const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()];
   return { code: await p.exited, out, err };
 };

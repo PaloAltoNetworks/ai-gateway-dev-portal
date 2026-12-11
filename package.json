@@ -9,16 +9,16 @@
     "bun": ">=1.4"
   },
   "scripts": {
-    "start": "bun main.js",
-    "admin": "bun main.js admin",
+    "start": "bun src/main.js",
+    "admin": "bun src/main.js admin",
     "dev": "bun --no-env-file --watch dev/dev.js",
     "dev:admin": "bun --watch dev/admin-dev.js",
     "test": "bun test",
-    "build": "bun build main.js --compile --minify --outfile dist/ai-user-portal",
-    "build:darwin-arm64": "bun build main.js --compile --minify --target=bun-darwin-arm64 --outfile dist/ai-user-portal-darwin-arm64",
-    "build:darwin-x64": "bun build main.js --compile --minify --target=bun-darwin-x64 --outfile dist/ai-user-portal-darwin-x64",
-    "build:linux-x64": "bun build main.js --compile --minify --target=bun-linux-x64 --outfile dist/ai-user-portal-linux-x64",
-    "build:linux-arm64": "bun build main.js --compile --minify --target=bun-linux-arm64 --outfile dist/ai-user-portal-linux-arm64",
+    "build": "bun build src/main.js --compile --minify --outfile dist/ai-user-portal",
+    "build:darwin-arm64": "bun build src/main.js --compile --minify --target=bun-darwin-arm64 --outfile dist/ai-user-portal-darwin-arm64",
+    "build:darwin-x64": "bun build src/main.js --compile --minify --target=bun-darwin-x64 --outfile dist/ai-user-portal-darwin-x64",
+    "build:linux-x64": "bun build src/main.js --compile --minify --target=bun-linux-x64 --outfile dist/ai-user-portal-linux-x64",
+    "build:linux-arm64": "bun build src/main.js --compile --minify --target=bun-linux-arm64 --outfile dist/ai-user-portal-linux-arm64",
     "build:linux": "bun run build:linux-x64 && bun run build:linux-arm64",
     "build:all": "bun run build:darwin-arm64 && bun run build:darwin-x64 && bun run build:linux-x64 && bun run build:linux-arm64"
   }

@@ -20,8 +20,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../admin.js';
-import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, CONSOLE_ROUTES } from '../gateway.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, CONSOLE_ROUTES } from '../src/shared/gateway.js';
 
 const env = process.env;
 for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }

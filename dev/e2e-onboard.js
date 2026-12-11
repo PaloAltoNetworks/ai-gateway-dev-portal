@@ -15,8 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../admin.js';
-import { DEFAULT_ENDPOINTS } from '../gateway.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { DEFAULT_ENDPOINTS } from '../src/shared/gateway.js';
 
 const env = process.env;
 if (!env.SCM_CREDS_FILE || !env.KEY_ADMIN_CREDS_FILE) { console.error('Set SCM_CREDS_FILE and KEY_ADMIN_CREDS_FILE.'); process.exit(2); }

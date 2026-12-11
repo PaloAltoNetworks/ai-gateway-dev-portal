@@ -10,9 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig, envObject } from '../config.js';
-import { DEMO_IMAGE, DEMO_REALM, DEMO_CLIENT, OUTSIDER } from '../demo-idp.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig, envObject } from '../src/console/config.js';
+import { DEMO_IMAGE, DEMO_REALM, DEMO_CLIENT, OUTSIDER } from '../src/console/demo-idp.js';
 
 const TOKEN = 'test-demo-token-0123456789abcdef0123456789abc';
 let mock, idp, kc, dir, configPath, server, base, auth, issuer;
@@ -306,7 +306,7 @@ test('a fresh start after remove uses the downloaded image and new secrets', asy
 // The demo provider is addressed as 127.0.0.1, where Docker publishes it, never localhost, which
 // can reach another program on ::1 first. A saved localhost issuer moves over, and an old container is refused.
 test('a demo provider saved on localhost moves to 127.0.0.1, and its old container must start again', async () => {
-  const { runArgs } = await import('../demo-idp.js');
+  const { runArgs } = await import('../src/console/demo-idp.js');
   assert.ok(runArgs(8185).includes('KC_HOSTNAME=http://127.0.0.1:8185'));
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-demo-move-'));
   const p = path.join(d, 'config.json');

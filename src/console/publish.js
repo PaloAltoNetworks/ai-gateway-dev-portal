@@ -13,7 +13,7 @@
 //
 // No value ever leaves here except into the Secret: answers, the audit log and the console's log carry revision labels
 // and setting names only.
-import { ConfigFileError, parseConfigFile, SECRET_KEYS } from './portal-config.js';
+import { ConfigFileError, parseConfigFile, SECRET_KEYS } from '../shared/portal-config.js';
 import { portalSettings as portalSettingsOf } from './config.js';
 
 // sink: kube.js portalSink. cfg(): the setup. save(next): saves the setup (with structuredClone'd input). audit(event,

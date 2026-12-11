@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../admin.js';
-import { DEMO_CONTAINER, OUTSIDER } from '../demo-idp.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { DEMO_CONTAINER, OUTSIDER } from '../src/console/demo-idp.js';
 
 const env = process.env;
 for (const v of ['SCM_CREDS_FILE', 'KEY_ADMIN_CREDS_FILE', 'GATEWAY_URL', 'WORKSPACE', 'MEMBER_EMAIL']) if (!env[v]) { console.error(`Set ${v}.`); process.exit(2); }

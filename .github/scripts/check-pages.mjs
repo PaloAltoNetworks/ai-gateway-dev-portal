@@ -191,17 +191,17 @@ if (sh) {
 
 // The docs cover every setting the user portal refuses to start without, plus the ones the admin console
 // writes, in deploy.html#reference.
-const source = ['server.js', 'gateway.js', 'config.js'].map(read).join('\n');
+const source = ['src/portal/server.js', 'src/shared/gateway.js', 'src/console/config.js'].map(read).join('\n');
 const startup = source.match(/for \(const v of \[([^\]]+)\]\) if \(!env\[v\]\)/)?.[1].match(/[A-Z_]+/g) || [];
-if (startup.length < 4) fail('server.js', 'could not find the required settings check; update this check');
+if (startup.length < 4) fail('src/portal/server.js', 'could not find the required settings check; update this check');
 const written = ['SESSION_SECRET', 'PUBLIC_URL', 'PORTAL_NAME', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'USER_DIRECTORY', 'SERVICE_KEY_METADATA', 'SERVICE_KEY_OWNERS', 'JWT_AUTH', 'JWT_SCOPES', 'DECISIONS_ENABLED', 'DECISIONS_MODEL', 'DECISIONS_API_KEY'];
 const mustDocument = [...new Set([...startup, ...written])];
 const reference = (html['deploy.html'] || '').split('id="reference"')[1]?.split('</main>')[0] || '';
 for (const v of mustDocument) {
-  if (!source.includes(v)) fail('server.js', `${v} is no longer read; update this check`);
+  if (!source.includes(v)) fail('src/portal/server.js', `${v} is no longer read; update this check`);
   if (!reference.includes(v)) fail('deploy.html', `#reference does not document ${v}`);
 }
-for (const [, v] of read('server.js').matchAll(/env\.([A-Z][A-Z0-9_]+)/g)) {
+for (const [, v] of read('src/portal/server.js').matchAll(/env\.([A-Z][A-Z0-9_]+)/g)) {
   if (!['ADMIN_GROUPS', 'ADMIN_CONSOLE_NAME', 'ADMIN_CONSOLE_URL'].includes(v) && !reference.includes(v)) fail('deploy.html', `#reference does not document ${v}, which server.js reads`);
 }
 

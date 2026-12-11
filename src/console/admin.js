@@ -14,34 +14,34 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createApp, compilePage, newNonce, serveVendor, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from './server.js';
+import { createApp, compilePage, newNonce, serveVendor, SIGN_IN_NOTICES, claimsOf, headOf, tokenGaps, tokenVerdict } from '../portal/server.js';
 import * as demoIdp from './demo-idp.js';
-import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from './gateway.js';
-import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from './seal.js';
+import { createGateway, gatewayConfigFromEnv, HttpError, CONSOLE_ROUTES, KEY_ADMIN_ROUTES, ONBOARD_ROUTES, METADATA_KEY, serviceKeyLabels, isOwnerEmail } from '../shared/gateway.js';
+import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } from '../shared/seal.js';
 import { scanTenant } from './scan.js';
 import { createPublisher } from './publish.js';
-import { KubeError } from './kube.js';
-import { ClusterError, clusterClient, contextsOf, isName, kubeconfigPaths, loadKubeconfig } from './kubeconfig.js';
-import { clusterSink, planObjects, portalObjects, resolveImage } from './modeb.js';
-import { parseConfigFile } from './portal-config.js';
+import { KubeError } from '../cluster/kube.js';
+import { ClusterError, clusterClient, contextsOf, isName, kubeconfigPaths, loadKubeconfig } from '../cluster/kubeconfig.js';
+import { clusterSink, planObjects, portalObjects, resolveImage } from '../cluster/cluster-deploy.js';
+import { parseConfigFile } from '../shared/portal-config.js';
 import { plan, suggestMappings } from './plan.js';
-import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
+import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from '../shared/decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, portalSettings, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
   text, httpsUrl, backchannelUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
-import setupHtml from './public/setup.html' with { type: 'text' };
-import adminHtml from './public/admin.html' with { type: 'text' };
-import appCss from './public/app.css' with { type: 'text' };
-import sharedJsx from './public/shared.jsx' with { type: 'text' };
-import consoleJsx from './public/console.jsx' with { type: 'text' };
-import pkg from './package.json' with { type: 'json' };
+import setupHtml from '../ui/setup.html' with { type: 'text' };
+import adminHtml from '../ui/admin.html' with { type: 'text' };
+import appCss from '../ui/app.css' with { type: 'text' };
+import sharedJsx from '../ui/shared.jsx' with { type: 'text' };
+import consoleJsx from '../ui/console.jsx' with { type: 'text' };
+import pkg from '../../package.json' with { type: 'json' };
 
 export const DOCS_BASE = 'https://paloaltonetworks.github.io/ai-user-portal/';
 const withShared = html => html.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx).replace('/* @console */', () => consoleJsx)
   .replace("'@app-version'", () => JSON.stringify(pkg.version));
-const SETUP_PAGE = compilePage(withShared(setupHtml), 'public/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'public/admin.html');
+const SETUP_PAGE = compilePage(withShared(setupHtml), 'src/ui/setup.html'), ADMIN_PAGE = compilePage(withShared(adminHtml), 'src/ui/admin.html');
 const page = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title></head><body style="font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;max-width:560px;margin:15vh auto;padding:0 16px;color:#0B0B0D;background:#FAFAFA">${body}</body></html>`;
 // The pages hold no data (they fetch it with the session token), but they run with the console's

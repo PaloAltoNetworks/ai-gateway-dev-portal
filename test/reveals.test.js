@@ -7,10 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createRevealLog, prune, LATE_MS } from '../reveals.js';
+import { createRevealLog, prune, LATE_MS } from '../src/portal/reveals.js';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createApp } from '../server.js';
-import { newDeliveryKey, sealForDescription } from '../seal.js';
+import { createApp } from '../src/portal/server.js';
+import { newDeliveryKey, sealForDescription } from '../src/shared/seal.js';
 
 const SECRET = 'test-secret-test-secret-test-secret';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-reveals-'));

@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { classify, directoryOf, issuerFromJwks, jwksKind, DEMO_DIRECTORY } from '../scan.js';
-import { plan, suggestMappings, directoryToConnect } from '../plan.js';
-import { CONSOLE_ROUTES, PORTAL_ROUTES, SCAN_ROUTES, allowedCall } from '../gateway.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { classify, directoryOf, issuerFromJwks, jwksKind, DEMO_DIRECTORY } from '../src/console/scan.js';
+import { plan, suggestMappings, directoryToConnect } from '../src/console/plan.js';
+import { CONSOLE_ROUTES, PORTAL_ROUTES, SCAN_ROUTES, allowedCall } from '../src/shared/gateway.js';
 
 const TOKEN = 'test-scan-token-0123456789abcdef0123456789ab';
 let mock, dir, configPath, server, base, auth, seed;
@@ -264,7 +264,7 @@ test('scanTenant: the keys the console copied itself are not trust; a failed rea
     accessPolicies: ok([{ principal: 'me', role: 'superuser' }]), memberCount: ok(0),
     jwtTrust: ok({ kids: ['ours', 'theirs'], jwksUrl: null, jwtSettings: false }),
   } };
-  const { scanTenant } = await import('../scan.js');
+  const { scanTenant } = await import('../src/console/scan.js');
   let p = await scanTenant(g, { clientId: 'me', consoleKids: ['ours'], orgId: 'o1' });
   assert.deepEqual([p.jwt.trust, p.jwt.outsideKids], [true, ['theirs']]);
   assert.deepEqual(p.problems, { directories: 'HTTP 503' });

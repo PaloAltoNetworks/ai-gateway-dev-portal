@@ -10,11 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { createAdminConsole } from '../admin.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { createGateway, gatewayConfigFromEnv, ONBOARD_ROUTES } from '../gateway.js';
-import { OnboardError, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from '../onboard.js';
-import { DEMO_REALM, OUTSIDER } from '../demo-idp.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { createGateway, gatewayConfigFromEnv, ONBOARD_ROUTES } from '../src/shared/gateway.js';
+import { OnboardError, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from '../src/console/onboard.js';
+import { DEMO_REALM, OUTSIDER } from '../src/console/demo-idp.js';
 
 /* ── The list ── */
 const refused = (r, re) => assert.throws(() => checkRoster(r, { reserved: [OUTSIDER] }), e => e instanceof OnboardError && re.test(e.message));

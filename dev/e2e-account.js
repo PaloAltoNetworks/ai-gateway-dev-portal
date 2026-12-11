@@ -10,9 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createAdminConsole } from '../admin.js';
-import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, ONBOARD_ROUTES } from '../gateway.js';
-import { loadConfig, configToEnv } from '../config.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { createGateway, gatewayConfigFromEnv, KEY_ADMIN_ROUTES, ONBOARD_ROUTES } from '../src/shared/gateway.js';
+import { loadConfig, configToEnv } from '../src/console/config.js';
 
 const env = process.env;
 if (!env.KEY_ADMIN_CREDS_FILE) { console.error('Set KEY_ADMIN_CREDS_FILE.'); process.exit(2); }

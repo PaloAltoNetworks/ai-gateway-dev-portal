@@ -7,9 +7,9 @@
 // mount never updates, which is why the install mounts the whole volume.
 import fs from 'node:fs';
 import http from 'node:http';
-import pkg from './package.json' with { type: 'json' };
+import pkg from '../../package.json' with { type: 'json' };
 import { createApp } from './server.js';
-import { ConfigFileError, SECRET_KEYS, fileEnv, parseConfigFile } from './portal-config.js';
+import { ConfigFileError, SECRET_KEYS, fileEnv, parseConfigFile } from '../shared/portal-config.js';
 
 export const POLL_MS = 5000;
 

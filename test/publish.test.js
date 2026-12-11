@@ -10,11 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKube } from '../dev/fake-kube.js';
-import { kubeClient, portalSink, unb64 } from '../kube.js';
-import { createConfigRuntime } from '../portal-runtime.js';
-import { createAdminConsole } from '../admin.js';
-import { emptyConfig, saveConfig, loadConfig } from '../config.js';
-import { newDeliveryKey } from '../seal.js';
+import { kubeClient, portalSink, unb64 } from '../src/cluster/kube.js';
+import { createConfigRuntime } from '../src/portal/portal-runtime.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { emptyConfig, saveConfig, loadConfig } from '../src/console/config.js';
+import { newDeliveryKey } from '../src/shared/seal.js';
 
 const PROXY = 'test-proxy-secret-0123456789abcdef0123456789';
 const ORIGIN = 'https://tools.example.com';

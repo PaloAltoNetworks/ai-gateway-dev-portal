@@ -10,8 +10,8 @@
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
 import { startFakeKeycloak } from './fake-keycloak.js';
-import { createAdminConsole } from '../admin.js';
-import { loadConfig, saveConfig } from '../config.js';
+import { createAdminConsole } from '../src/console/admin.js';
+import { loadConfig, saveConfig } from '../src/console/config.js';
 
 const mock = await startMockMgmtPlane({ port: 4020 });
 // TENANT=b|b0|c|d starts the stand-in tenant in another state, to see each track of Your tenant: b, no group mapped;

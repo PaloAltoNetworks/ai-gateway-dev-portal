@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from '../dev/mock-mgmt-plane.js';
 import { startFakeKeycloak } from '../dev/fake-keycloak.js';
-import { up, down, parseHeadlessArgs, readCreds, Usage, EXIT } from '../headless.js';
-import { saveConfig, loadConfig, emptyConfig } from '../config.js';
-import { DEMO_DIRECTORY } from '../scan.js';
+import { up, down, parseHeadlessArgs, readCreds, Usage, EXIT } from '../src/console/headless.js';
+import { saveConfig, loadConfig, emptyConfig } from '../src/console/config.js';
+import { DEMO_DIRECTORY } from '../src/console/scan.js';
 
 let mock, idp, kc, dir;
 before(async () => {

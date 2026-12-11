@@ -8,19 +8,19 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import pkg from './package.json' with { type: 'json' };
-import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from './gateway.js';
-import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from './seal.js';
+import pkg from '../../package.json' with { type: 'json' };
+import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from '../shared/gateway.js';
+import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from '../shared/seal.js';
 import { createRevealLog, LATE_MS } from './reveals.js';
-import { SESSION_DEFAULTS, basePathOf } from './config.js';
-import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from './decisions.js';
+import { SESSION_DEFAULTS, basePathOf } from '../console/config.js';
+import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from '../shared/decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
-import userHtml from './public/index.html' with { type: 'text' };
-import appCss from './public/app.css' with { type: 'text' };
-import reactJs from './public/vendor/react.production.min.js' with { type: 'text' };
-import reactDomJs from './public/vendor/react-dom.production.min.js' with { type: 'text' };
-import sharedJsx from './public/shared.jsx' with { type: 'text' };
+import userHtml from '../ui/index.html' with { type: 'text' };
+import appCss from '../ui/app.css' with { type: 'text' };
+import reactJs from '../ui/vendor/react.production.min.js' with { type: 'text' };
+import reactDomJs from '../ui/vendor/react-dom.production.min.js' with { type: 'text' };
+import sharedJsx from '../ui/shared.jsx' with { type: 'text' };
 
 /* ── Pages: JSX compiled once at startup, a fresh CSP nonce per response ── */
 // The pages are written as <script type="text/babel"> for readability. Compiling them here with Bun's
@@ -105,11 +105,11 @@ export function serveVendor(req, res, p) {
 }
 
 const USER_HTML = userHtml.replace('/* @app-css */', () => appCss).replace('/* @shared */', () => sharedJsx);
-const USER_PAGE = compilePage(USER_HTML, 'public/index.html');
+const USER_PAGE = compilePage(USER_HTML, 'src/ui/index.html');
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // The portal name goes in the served <title>, so the sign-in screen and the first tab title carry it.
 const userPageNamed = name => (name === 'AI User Portal' ? USER_PAGE
-  : compilePage(USER_HTML.replace('<title>AI User Portal</title>', () => `<title>${escapeHtml(name)}</title>`), 'public/index.html'));
+  : compilePage(USER_HTML.replace('<title>AI User Portal</title>', () => `<title>${escapeHtml(name)}</title>`), 'src/ui/index.html'));
 const userCsp = nonce => ["default-src 'self'", `script-src 'self' 'nonce-${nonce}'`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"].join('; ');
