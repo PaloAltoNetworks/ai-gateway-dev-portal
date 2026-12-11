@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-21-2">
+<div class="when"><a href="#v1-21-2">1.21.2</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>A fix to the demo tenant's setup.</p>
+<ul><li><strong>Setup waits for new workspaces before mapping groups.</strong> AI Gateway learns about a workspace a few seconds after Strata Cloud Manager creates it. If setup tried to map a group to a workspace right after creating it, AI Gateway answered &quot;Workspace not found&quot; and the build stopped. Setup now tries the mapping again for up to a minute.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-21-1">
 <div class="when"><a href="#v1-21-1">1.21.1</a><span>10 December 2026</span></div>
 <div class="notes">
