@@ -52,7 +52,7 @@ Keep each pull request to one change, say what it changes and why, and make sure
 
 `main` takes changes only through a pull request: no direct pushes, force pushes or deletion, for admins too. A pull request merges only once **Test and build**, **Secret scan** and **Container scan** pass, and only as a squash merge. Every commit in the pull request must be signed: set up [SSH or GPG commit signing](https://docs.github.com/authentication/managing-commit-signature-verification) and add the key to your GitHub account as a signing key. Tags `v*` are made only by the release workflow and can never be moved or deleted.
 
-Every pull request runs `bun test` and a build, a secret scan of the git history with gitleaks, and a Trivy scan of the container image (`.github/workflows/ci.yml`). If a test or dev tool needs a fake secret, start its value with `dev-only-` or `test-` so the secret scan allows it.
+Every pull request runs `bun test` and a build, a secret scan of the git history with gitleaks, and a Trivy scan of the container image (`.github/workflows/ci.yml`), which fails on any CRITICAL vulnerability and any HIGH one that has a fix. A vulnerability that doesn't apply goes in `.github/vulnerability-exceptions.json` with a reason and an expiry; the release runs the same scan. If a test or dev tool needs a fake secret, start its value with `dev-only-` or `test-` so the secret scan allows it.
 
 Each release's notes are generated from the pull requests merged since the previous release, so the pull request title is the changelog entry.
 

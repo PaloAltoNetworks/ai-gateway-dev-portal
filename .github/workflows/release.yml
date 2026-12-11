@@ -6,6 +6,8 @@ name: Release
 #   the tag the admin console's generated deploy files use.
 # Each binary, SHA256SUMS and the image get a signed build provenance attestation, which
 # `gh attestation verify` checks (see docs/install.html).
+# Nothing is published until the tests and the container scan (.github/scripts/scan-image.mjs, the same as CI's)
+# pass in this run, and a person approves the deployment to the `release` environment, which only main can use.
 # The release notes are that version's section of CHANGELOG.md, plus any versions after the last published release. CI makes every pull request that changes
 # the app raise the version and add the section, so a version already released means nothing to publish.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
@@ -41,6 +43,8 @@ on:
       - 'CHANGELOG.md'
       - 'Dockerfile'
       - '.github/workflows/release.yml'
+      - '.github/scripts/scan-image.mjs'
+      - '.github/vulnerability-exceptions.json'
   # A manual run from another branch tests and builds, but publishes nothing: the release and the image
   # jobs run only for main, since they become releases/latest and :latest for every new install.
   workflow_dispatch:
@@ -57,6 +61,9 @@ concurrency:
 env:
   IMAGE: ghcr.io/paloaltonetworks/ai-user-portal
   BUN_VERSION: 1.4.5
+  # Same Trivy as ci.yml.
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
 
 jobs:
   test:
@@ -89,6 +96,40 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
             echo "Version: $version"
           fi
+
+  # The container scan CI runs, on this commit, so a release cannot go out while it fails.
+  scan:
+    needs: test
+    if: needs.test.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t ai-user-portal:release .
+      - name: Install Trivy
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Scan the image
+        run: node .github/scripts/scan-image.mjs ai-user-portal:release
+
+  # A person approves each release: the `release` environment has required reviewers and admits only main.
+  # Everything that publishes waits for this job, which runs only once the tests, the scan and the builds pass.
+  approve:
+    needs: [test, scan, binaries]
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: echo "Approved release $VERSION of $GITHUB_SHA"
 
   binaries:
     needs: test
@@ -135,7 +176,7 @@ jobs:
 
   release:
     # The image first: the hosted install file attached to the release pins its digest.
-    needs: [test, binaries, image]
+    needs: [test, approve, binaries, image]
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -209,7 +250,7 @@ jobs:
             dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS
 
   image:
-    needs: test
+    needs: [test, approve]
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     outputs:
