@@ -2,8 +2,22 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.28.2",
+  "current_version": "1.29.0",
   "entries": [
+    {
+      "version": "1.29.0",
+      "date": "2026-12-11",
+      "summary": "Check which hosted install file you may apply before you apply anything.",
+      "sections": {
+        "Changes": [
+          "**`ai-user-portal preflight --namespace NS`.** It asks Kubernetes, as `kubectl auth can-i` does, whether your kubeconfig's identity may apply each object in the two hosted install files, then says which file it can apply and lists each missing permission by verb and kind. It also checks what Kubernetes needs before it lets someone create a Role: they must hold what it grants, or may escalate and bind. It changes nothing and prints no value.",
+          "**Exit codes for CI.** `0` both files, `3` the install file only (hand the permissions file to whoever owns RBAC), `1` not even the install file, `2` the check could not run. A half-applied install, with a console that stops at startup, now shows up before the first apply."
+        ]
+      },
+      "markdown": "Check which hosted install file you may apply before you apply anything.\n\n- **`ai-user-portal preflight --namespace NS`.** It asks Kubernetes, as `kubectl auth can-i` does, whether your kubeconfig's identity may apply each object in the two hosted install files, then says which file it can apply and lists each missing permission by verb and kind. It also checks what Kubernetes needs before it lets someone create a Role: they must hold what it grants, or may escalate and bind. It changes nothing and prints no value.\n- **Exit codes for CI.** `0` both files, `3` the install file only (hand the permissions file to whoever owns RBAC), `1` not even the install file, `2` the check could not run. A half-applied install, with a console that stops at startup, now shows up before the first apply.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-29-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.29.0"
+    },
     {
       "version": "1.28.2",
       "date": "2026-12-11",

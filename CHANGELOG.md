@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.0 · 11 December 2026
+
+Check which hosted install file you may apply before you apply anything.
+
+- **`ai-user-portal preflight --namespace NS`.** It asks Kubernetes, as `kubectl auth can-i` does, whether your kubeconfig's identity may apply each object in the two hosted install files, then says which file it can apply and lists each missing permission by verb and kind. It also checks what Kubernetes needs before it lets someone create a Role: they must hold what it grants, or may escalate and bind. It changes nothing and prints no value.
+- **Exit codes for CI.** `0` both files, `3` the install file only (hand the permissions file to whoever owns RBAC), `1` not even the install file, `2` the check could not run. A half-applied install, with a console that stops at startup, now shows up before the first apply.
+
 ## 1.28.2 · 11 December 2026
 
 The console's network policy lets in only your proxy's pods in the same namespace.

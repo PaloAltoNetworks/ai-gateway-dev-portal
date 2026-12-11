@@ -1,7 +1,8 @@
 // A stand-in Kubernetes API for tests: namespaced objects of any kind, with resourceVersion conflicts (409), server-side
 // dry runs, JSON merge patches, server-side apply (create or update, field manager required), namespaces that must
 // exist, and RBAC by verb and name, the way a Role with resourceNames grants it.
-//   allow(verb, namespace, name, resource) -> boolean   (default: everything)
+//   allow(verb, namespace, name, resource, group) -> boolean   (default: everything; also answers
+//   SelfSubjectAccessReviews, as kubectl auth can-i asks them)
 //   token: when set, requests must carry it as a bearer token.
 // Every request is recorded in calls, so a test can check what the console did, and did not, do.
 import http from 'node:http';
@@ -26,6 +27,12 @@ export async function startFakeKube({ namespace = 'aiup', namespaces = [namespac
       const verb = { GET: 'get', PUT: 'update', PATCH: 'patch' }[req.method];
       calls.push({ method: req.method, path: u.pathname, dryRun, apply, auth: req.headers.authorization, fieldManager: u.searchParams.get('fieldManager'), force: u.searchParams.get('force') });
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { kind: 'Status', code: 401, message: 'Unauthorized' });
+      if (req.method === 'POST' && u.pathname === '/apis/authorization.k8s.io/v1/selfsubjectaccessreviews') {
+        let body;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(400, { message: 'bad json' }); }
+        const a = body.spec?.resourceAttributes || {};
+        return send(201, { ...body, status: { allowed: !!allow(a.verb, a.namespace, a.name || '', a.resource, a.group || '') } });
+      }
       if (!m || !verb) return send(404, { kind: 'Status', message: 'the server could not find the requested resource', code: 404 });
       const [ns, resource, name] = [decodeURIComponent(m[2]), decodeURIComponent(m[3]), decodeURIComponent(m[4])];
       if (!allow(verb, ns, name, resource)) return send(403, { kind: 'Status', code: 403, message: `${resource} "${name}" is forbidden: User "system:serviceaccount:${ns}:aiup-console" cannot ${verb} resource "${resource}" in API group "" in the namespace "${ns}"` });

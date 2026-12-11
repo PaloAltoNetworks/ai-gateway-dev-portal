@@ -33,6 +33,7 @@ on:
       - 'publish.js'
       - 'kubeconfig.js'
       - 'modeb.js'
+      - 'preflight.js'
       - 'deploy/**'
       - 'public/**'
       - 'package.json'

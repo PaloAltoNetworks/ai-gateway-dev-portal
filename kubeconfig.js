@@ -121,8 +121,25 @@ export function clusterClient(kc, contextName, { exec = runExec, timeoutMs = 15_
     if (r.status === 409) no(`${kind} ${name} changed while the console was applying it, or another tool owns its fields. Try again.${said}`, 409);
     no(`Cluster ${ctx.cluster} answered HTTP ${r.status} for ${kind} ${name}.${said}`, r.status);
   }
+  // A SelfSubjectAccessReview, as kubectl auth can-i asks it: may this identity do verb on resource (in group, in
+  // namespace, optionally by name)? Asks only; changes nothing. Every identity may ask about itself.
+  async function can({ verb, group = '', resource, namespace, name }) {
+    const token = await bearer();
+    const body = JSON.stringify({ apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectAccessReview', spec: { resourceAttributes: { verb, group, resource, namespace, ...(name && { name }) } } });
+    let r;
+    try {
+      r = await fetch(`${base}/apis/authorization.k8s.io/v1/selfsubjectaccessreviews`, { method: 'POST', tls, redirect: 'error', signal: AbortSignal.timeout(timeoutMs), body,
+        headers: { accept: 'application/json', 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) } });
+    } catch (err) { no(`Could not reach cluster ${ctx.cluster} at ${server.origin}: ${err.name === 'TimeoutError' ? 'no answer in time' : err.message}.`); }
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return j.status?.allowed === true;
+    const said = typeof j.message === 'string' ? ` Kubernetes said: ${j.message.slice(0, 300)}` : '';
+    if (r.status === 401) no(`Cluster ${ctx.cluster} refused your credentials. Sign in again with your cloud's CLI, then try again.${said}`, 401);
+    no(`Cluster ${ctx.cluster} answered HTTP ${r.status} to a permission check.${said}`, r.status);
+  }
   return {
     context: contextName, cluster: ctx.cluster, server: server.origin, namespace: ctx.namespace || 'default',
+    can,
     get: (kind, ns, name) => call('GET', kind, ns, name),
     // Server-side apply with the console's field manager. force: take over fields another manager set (as GitOps
     // tools do), so a re-apply after a kubectl edit puts the console's values back.
