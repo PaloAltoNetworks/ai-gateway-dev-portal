@@ -142,7 +142,9 @@ test('the console runs hosted behind the proxy, with its keys from a Secret and 
   assert.equal(svc, `http://${one('Service', 'aiup-portal').metadata.name}`);
   const np = one('NetworkPolicy', 'aiup-console');
   assert.deepEqual(np.spec.podSelector.matchLabels, { app: 'aiup-console' });
-  assert.deepEqual(np.spec.ingress[0].from[0].podSelector.matchLabels, { 'ai-user-portal/proxy': 'true' });
+  // The labelled proxy in this namespace only: with namespaceSelector: {}, anyone who may label a pod in any namespace
+  // would get through.
+  assert.deepEqual(np.spec.ingress, [{ from: [{ podSelector: { matchLabels: { 'ai-user-portal/proxy': 'true' } } }], ports: [{ port: 4100 }] }]);
 });
 
 test('the portal mounts its settings Secret read-only as a whole volume, and reads it with --config-file', () => {

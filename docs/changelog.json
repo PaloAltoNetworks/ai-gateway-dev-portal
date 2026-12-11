@@ -2,8 +2,22 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.28.1",
+  "current_version": "1.28.2",
   "entries": [
+    {
+      "version": "1.28.2",
+      "date": "2026-12-11",
+      "summary": "The console's network policy lets in only your proxy's pods in the same namespace.",
+      "sections": {
+        "Changes": [
+          "**Same namespace by default.** Before, a pod labelled `ai-user-portal/proxy: \"true\"` in any namespace could reach the console's port, so anyone who could label a pod anywhere in the cluster got past the policy. The proxy secret still guarded the console.",
+          "**A proxy in another namespace is an explicit choice.** Add a `namespaceSelector` that names its namespace (`kubernetes.io/metadata.name`) to the console's NetworkPolicy. The install guide shows the rule."
+        ]
+      },
+      "markdown": "The console's network policy lets in only your proxy's pods in the same namespace.\n\n- **Same namespace by default.** Before, a pod labelled `ai-user-portal/proxy: \"true\"` in any namespace could reach the console's port, so anyone who could label a pod anywhere in the cluster got past the policy. The proxy secret still guarded the console.\n- **A proxy in another namespace is an explicit choice.** Add a `namespaceSelector` that names its namespace (`kubernetes.io/metadata.name`) to the console's NetworkPolicy. The install guide shows the rule.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-28-2",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.28.2"
+    },
     {
       "version": "1.28.1",
       "date": "2026-12-11",
