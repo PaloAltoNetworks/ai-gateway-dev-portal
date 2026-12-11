@@ -1,0 +1,309 @@
+# AI User Portal, hosted: the admin console and the user portal in one namespace, as two Deployments with two
+# service accounts. Install it once from a terminal; after that, people use the console's pages only.
+#
+#   The console (control plane) holds the setup's credentials. Its Role allows get, update and patch on two
+#   Secrets, by name, and nothing else: it cannot create workloads, choose images or reach other namespaces.
+#   The user portal (data plane) mounts one of those Secrets, read-only, and holds only what it needs to run.
+#
+# Use the copy attached to each release (ai-user-portal-hosted.yaml): it pins the image by digest. This copy in
+# the repository has the placeholder IMAGE_DIGEST, which Kubernetes refuses as an image name.
+#
+# Before applying, set the console's address in the ConfigMap aiup-install, and create the Secret aiup-console-env
+# (docs/deploy.html#hosted). To use another namespace, run kubectl apply -k with a kustomization that sets namespace:
+# it also fixes the RoleBindings.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-user-portal
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# Where people open the console (through your proxy that signs them in), and the path it is served under, if any.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aiup-install
+  namespace: ai-user-portal
+data:
+  AIUP_PUBLIC_ORIGIN: "https://admin.example.com"
+  AIUP_BASE_PATH: ""
+---
+# Created empty, so the console never needs to create anything (RBAC cannot limit create to a name).
+# The console seals its setup into this one with AIUP_STATE_KEY.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aiup-console-state
+  namespace: ai-user-portal
+type: Opaque
+---
+# The console publishes the portal's settings here; the portal mounts it read-only.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aiup-portal-config
+  namespace: ai-user-portal
+type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["aiup-console-state", "aiup-portal-config"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+subjects:
+  - kind: ServiceAccount
+    name: aiup-console
+    namespace: ai-user-portal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiup-console
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiup-portal
+  namespace: ai-user-portal
+---
+# Show key opens each key's value once. The portal records what it has shown in this ConfigMap, so every replica
+# knows. Do not delete it: keys shown before would show again. Its Role allows that one ConfigMap and nothing else.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aiup-portal-reveals
+  namespace: ai-user-portal
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiup-portal-reveals
+  namespace: ai-user-portal
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["aiup-portal-reveals"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiup-portal-reveals
+  namespace: ai-user-portal
+subjects:
+  - kind: ServiceAccount
+    name: aiup-portal
+    namespace: ai-user-portal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiup-portal-reveals
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+  labels:
+    app: aiup-console
+spec:
+  replicas: 1
+  # One console at a time; a second would only meet conflicts on the Secrets.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: aiup-console
+  template:
+    metadata:
+      labels:
+        app: aiup-console
+    spec:
+      serviceAccountName: aiup-console
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: console
+          image: ghcr.io/paloaltonetworks/ai-user-portal@IMAGE_DIGEST
+          command: ["ai-user-portal"]
+          args: ["admin", "--hosted", "--port", "4100", "--public-origin", "$(AIUP_PUBLIC_ORIGIN)", "--base-path", "$(AIUP_BASE_PATH)"]
+          ports:
+            - name: http
+              containerPort: 4100
+          # AIUP_PROXY_SECRET and AIUP_STATE_KEY. The pod does not start until this Secret exists.
+          envFrom:
+            - secretRef:
+                name: aiup-console-env
+            - configMapRef:
+                name: aiup-install
+          env:
+            - name: AIUP_PORTAL_SERVICE_URL
+              value: http://aiup-portal
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 4100
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 4100
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+spec:
+  type: ClusterIP
+  selector:
+    app: aiup-console
+  ports:
+    - name: http
+      port: 80
+      targetPort: 4100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiup-portal
+  namespace: ai-user-portal
+  labels:
+    app: aiup-portal
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: aiup-portal
+  template:
+    metadata:
+      labels:
+        app: aiup-portal
+    spec:
+      serviceAccountName: aiup-portal
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # The settings files belong to this group, so the portal can read them (mode 0440).
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: ghcr.io/paloaltonetworks/ai-user-portal@IMAGE_DIGEST
+          command: ["ai-user-portal", "serve"]
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            # The whole volume, not a subPath: the kubelet updates a mounted Secret only without subPath.
+            - name: AIUP_CONFIG_FILE
+              value: /etc/ai-user-portal/config/config.json
+            - name: REVEAL_STORE
+              value: kubernetes
+            - name: REVEAL_CONFIGMAP
+              value: aiup-portal-reveals
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ai-user-portal/config
+              readOnly: true
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          # 503 until the console publishes the first settings, so no traffic reaches a portal with none.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: config
+          secret:
+            secretName: aiup-portal-config
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aiup-portal
+  namespace: ai-user-portal
+spec:
+  type: ClusterIP
+  selector:
+    app: aiup-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+---
+# Only your proxy may reach the console: label its pods ai-user-portal/proxy: "true". Defence in depth only:
+# some clusters accept a NetworkPolicy and enforce nothing. The proxy secret is the real gate.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aiup-console
+  namespace: ai-user-portal
+spec:
+  podSelector:
+    matchLabels:
+      app: aiup-console
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              ai-user-portal/proxy: "true"
+      ports:
+        - port: 4100
