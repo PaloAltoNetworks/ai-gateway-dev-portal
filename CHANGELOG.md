@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.3 · 11 December 2026
+
+A fix to setup.
+
+- **The Service account step shows again.** Since 1.21.1 it came up blank, and so did Setup, which opens on it. It now offers to keep the saved client secret, as before. The sign-in step says when it needs its client secret again, as 1.21.1 meant it to.
+
 ## 1.21.2 · 11 December 2026
 
 A fix to the demo tenant's setup.
