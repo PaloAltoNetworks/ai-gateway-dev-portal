@@ -201,7 +201,7 @@ Host `https://api.sase.paloaltonetworks.com`.
 
 - `GET /iam/v1/scopes` → `{count, items: [{id: "<name>:<tsg>", name, description, resources, tsg_id}]}`, every scope in the tenant on one page.
 - **A workspace needs a scope first.** `POST /iam/v1/scopes` `{name, description}` → 201 `{id: "<name>:<tsg>", name, resources: []}`; the name takes only letters, digits and underscores. `DELETE /iam/v1/scopes/{name}` (the name, not the ID) deletes it, even with a workspace on it.
-- `POST /airs/workspace/v1/workspaces` `{name, description, scope_name}` → 201. An unknown scope: 400 "scope_name does not exist in this tenant"; one workspace per scope (409). AI Gateway saw the new workspace 2 seconds later.
+- `POST /airs/workspace/v1/workspaces` `{name, description, scope_name}` → 201. An unknown scope: 400 "scope_name does not exist in this tenant"; one workspace per scope (409). AI Gateway saw the new workspace 2 seconds later. On a live tenant (2026-12-11) a mapping made right after the create answered 404 "Workspace not found", so setup retries that answer for up to a minute.
 - **There is no API to delete a workspace.** The Workspace Service answers 405 to DELETE, and `DELETE /ai_gw/admin/v2/workspaces/{id}` answers 403 "Workspaces are managed in Strata Cloud Manager". A `status` in a PUT is ignored. So the console reuses workspaces by name and never promises to remove them.
 
 ## Gateway URL (verified 2026-12-10)
