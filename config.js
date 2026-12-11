@@ -85,6 +85,9 @@ export const emptyConfig = () => ({
   // label, at, by), and the last revision whose checks all passed (lastGood, with its settings, for rollback). Only the
   // revision labels ever reach a browser.
   publish: { live: null, lastGood: null },
+  // Deploy to Kubernetes from this computer: the context and namespace last deployed to, and the replicas and ingress
+  // class chosen. Names only; the kubeconfig itself is never saved.
+  cluster: null,
 });
 
 // Missing file: an empty setup. Known sections are merged over the defaults, so an older file still loads.

@@ -21,11 +21,14 @@ import { newDeliveryKey, deliveryFingerprint, sealForDescription, serviceSeal } 
 import { scanTenant } from './scan.js';
 import { createPublisher } from './publish.js';
 import { KubeError } from './kube.js';
+import { ClusterError, clusterClient, contextsOf, isName, kubeconfigPaths, loadKubeconfig } from './kubeconfig.js';
+import { clusterSink, planObjects, portalObjects, resolveImage } from './modeb.js';
+import { parseConfigFile } from './portal-config.js';
 import { plan, suggestMappings } from './plan.js';
 import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } from './decisions.js';
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
-  loadConfig, saveConfig, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
+  loadConfig, saveConfig, portalSettings, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
   text, httpsUrl, backchannelUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from './public/setup.html' with { type: 'text' };
@@ -128,7 +131,9 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // checks the portal at its in-cluster address (publish.js). No secret then reaches any browser, editors' included:
 // every answer has each value the console holds replaced, and the deploy page lists setting names, not values.
 // publishOpts: for tests, createPublisher's allowHttp, pollMs, waitMs and agree.
-export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+// cluster: Deploy to Kubernetes from this computer (Mode B), for tests: { paths (kubeconfig files), exec (an exec plugin
+// stand-in), resolveImage }.
+export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath && !store) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
@@ -1936,6 +1941,78 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       const checks = [up, await checkSignIn(at, pub), ...(await laterChecks(up))];
       return recordCheck(pub, checks.every(c => c.ok), up, checks);
     } });
+  /* ── Deploy to Kubernetes from this computer (Mode B), with the operator's kubeconfig ── */
+  // The kubeconfig is read for each request and kept nowhere. The operator confirms the context, cluster and
+  // namespace by name; a dry run shows what would change; apply writes the settings Secret (publish.js, with its
+  // resourceVersion) and then whichever of the portal's objects changed. Checks run against the public address.
+  let clusterTarget = null;   // the sink of the last apply, for the run in progress and rollback
+  const clusterPublisher = !proxy && createPublisher({ sink: () => clusterTarget, cfg: () => cfg, save, audit, who: () => asker.getStore()?.user ?? null, ...publishOpts,
+    checks: async (_health, kind) => {
+      const pub = cfg.portal.publicUrl, up = await checkUp(pub);
+      if (kind === 'rollback') { const { delivery, reveals, jwt, jwtFirst, ...shown } = up; return [shown]; }
+      const checks = [up, await checkSignIn(pub), ...(await laterChecks(up))];
+      return recordCheck(pub, checks.every(c => c.ok), up, checks);
+    } });
+  const kubeconfig = () => loadKubeconfig(clusterOpts.paths || kubeconfigPaths());
+  function clusterInfo() {
+    if (proxy) fail('Deploy to Kubernetes runs only when the console runs on your computer, with your kubeconfig.');
+    const kc = kubeconfig();
+    return { ok: true, available: !!kc, contexts: contextsOf(kc), saved: cfg.cluster || null };
+  }
+  async function clusterPrepare(b) {
+    if (proxy) fail('Deploy to Kubernetes runs only when the console runs on your computer, with your kubeconfig.');
+    if (!cfg.steps.sso) fail('Set up sign-in first. The user portal does not start without it.');
+    const context = text(b.context, 'Context', { max: 253 }), namespace = text(b.namespace, 'Namespace', { max: 63 });
+    if (!isName(namespace)) fail('A namespace is lowercase letters, digits and dashes.');
+    const replicas = b.replicas == null ? 2 : Number(b.replicas);
+    if (!Number.isInteger(replicas) || replicas < 1 || replicas > 50) fail('Replicas go from 1 to 50.');
+    const ingressClass = b.ingressClass ? text(b.ingressClass, 'Ingress class', { max: 63 }) : '';
+    if (ingressClass && !isName(ingressClass)) fail('An ingress class is lowercase letters, digits and dashes.');
+    const client = clusterClient(kubeconfig(), context, { exec: clusterOpts.exec });
+    // Each of the three, by name, as the page showed them: deploying to the wrong cluster is the mistake to prevent.
+    const c = b.confirm || {};
+    if (c.context !== context || c.cluster !== client.cluster || c.namespace !== namespace) {
+      throw new Fail(400, 'Confirm the context, the cluster and the namespace before deploying.', { code: 'CONFIRM_TARGET', target: { context, cluster: client.cluster, server: client.server, namespace } });
+    }
+    const pub = cfg.portal.publicUrl;
+    const settings = portalSettings(cfg);
+    try { parseConfigFile(JSON.stringify({ revision: 1, settings }), { allowHttp: !!publishOpts.allowHttp }); } catch (err) { fail(`The portal would refuse these settings: ${err.message}`); }
+    const image = await (clusterOpts.resolveImage || resolveImage)();
+    const sink = clusterSink(client, { namespace, publicUrl: pub });
+    const prev = await sink.read();
+    const doc = { revision: Math.max(prev.doc?.revision || 0, cfg.publish?.live?.revision || 0) + 1, settings };
+    const objects = portalObjects({ namespace, image, replicas, publicUrl: pub, ingressClass, doc, resourceVersion: prev.secret?.metadata.resourceVersion });
+    return { client, sink, objects, image, target: { context, cluster: client.cluster, server: client.server, namespace }, opts: { replicas, ingressClass } };
+  }
+  const clustering = async fn => {
+    try { return await fn(); } catch (err) {
+      if (err instanceof ClusterError) throw new Fail(err.status === 409 ? 409 : 400, err.message);
+      throw err;
+    }
+  };
+  async function clusterPlan(b) {
+    const p = await clusterPrepare(b);
+    return { ok: true, ...p.target, image: p.image, objects: await planObjects(p.client, p.objects) };
+  }
+  async function clusterApply(b) {
+    const run = clusterPublisher.view().run;
+    if (run && run.step !== 'done') throw new Fail(409, 'A deploy is already running. Wait for it to finish.');
+    const p = await clusterPrepare(b);
+    const plan = await planObjects(p.client, p.objects);
+    // The settings first (they say whether a new sign-in provider needs confirming), then what else changed.
+    clusterTarget = p.sink;
+    const published = await publishing(() => clusterPublisher.publish({ confirmIssuer: b.confirmIssuer }));
+    const applied = [];
+    for (const o of p.objects) {
+      if (o.kind === 'Secret' || plan.find(x => x.kind === o.kind && x.name === o.metadata.name)?.action === 'unchanged') continue;
+      await p.client.apply(o);
+      applied.push(`${o.kind}/${o.metadata.name}`);
+    }
+    save({ ...draft(), cluster: { context: p.target.context, namespace: p.target.namespace, ...p.opts } });
+    audit('cluster.apply', { context: p.target.context, cluster: p.target.cluster, namespace: p.target.namespace, image: p.image, applied, revision: published.run?.label });
+    return { ok: true, ...p.target, applied, ...clusterPublisher.view() };
+  }
+
   // A publish error as the page gets it: its sentence, and for an issuer change, what to confirm.
   const publishing = async fn => {
     try { return await fn(); } catch (err) {
@@ -2122,6 +2199,11 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       'GET /api/deploy': () => deployInfo(url.searchParams, who.role === 'viewer' ? hiddenCfg() : cfg),
       'POST /api/deploy/check': () => deployCheck(body),
       'GET /api/deploy/local': () => localState(),
+      'GET /api/cluster': () => clusterInfo(),
+      'POST /api/cluster/plan': () => clustering(() => clusterPlan(body)),
+      'POST /api/cluster/apply': () => clustering(() => clusterApply(body)),
+      'GET /api/cluster/run': () => (proxy ? fail('Deploy to Kubernetes runs only on your computer.') : { ok: true, ...clusterPublisher.view() }),
+      'POST /api/cluster/rollback': () => clustering(() => publishing(async () => ({ ok: true, ...(await clusterPublisher.rollback()) }))),
       'GET /api/publish': () => (publisher ? { ok: true, ...publisher.view() } : fail('This console does not publish the portal: it runs on your computer. Use the deploy files.')),
       'GET /api/publish/preview': () => publishing(() => (publisher ? publisher.preview() : fail('This console does not publish the portal.'))),
       'POST /api/publish': () => publishing(async () => ({ ok: true, ...(await (publisher ? publisher.publish({ confirmIssuer: body.confirmIssuer }) : fail('This console does not publish the portal.'))) })),

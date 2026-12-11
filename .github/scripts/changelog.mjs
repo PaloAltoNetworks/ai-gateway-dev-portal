@@ -25,7 +25,7 @@ const PROJECT_NAME = 'Prisma AIRS AI User Portal';
 const OUT = join(root, 'docs/changelog.html');
 const JSON_OUT = join(root, 'docs/changelog.json');
 // What a release ships: a change to any of these needs a new version and a changelog section.
-export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'headless.js', 'decisions.js', 'portal-config.js', 'portal-runtime.js', 'console-state.js', 'kube.js', 'publish.js', 'deploy/hosted.yaml', 'public/', 'Dockerfile'];
+export const APP_FILES = ['main.js', 'server.js', 'admin.js', 'gateway.js', 'config.js', 'seal.js', 'reveals.js', 'demo-idp.js', 'scan.js', 'plan.js', 'onboard.js', 'headless.js', 'decisions.js', 'portal-config.js', 'portal-runtime.js', 'console-state.js', 'kube.js', 'publish.js', 'kubeconfig.js', 'modeb.js', 'deploy/hosted.yaml', 'public/', 'Dockerfile'];
 
 // The site's footer note, as docs/index.html has it, so the changelog page says the same.
 const footNote = () => { const m = readFileSync(join(root, 'docs/index.html'), 'utf8').match(/<p class="note">[\s\S]*?<\/p>/); return m ? `    ${m[0]}\n` : ''; };

@@ -20,6 +20,8 @@ import { portalSettings as portalSettingsOf } from './config.js';
 // fields). checks(serviceBase, publicUrl, health) -> [{ name, ok, detail }]. allowHttp: http://localhost addresses (dev,
 // tests). pollMs / waitMs / agree: how often and how long to ask /healthz, and how many answers in a row must agree.
 export function createPublisher({ sink, cfg, save, audit, checks, who = () => null, log = console.error, allowHttp = false, pollMs = 1000, waitMs = 150_000, agree = 3 }) {
+  // sink may be a function: Deploy to Kubernetes picks the cluster per request.
+  const S = () => (typeof sink === 'function' ? sink() : sink) || (() => { throw Object.assign(new Error('Deploy first: nothing has been published to a cluster yet.'), { status: 400 }); })();
   let run = null;   // the publish or rollback in progress, or the last one: { kind, step, label, ok, error, checks, at }
 
   const settingsOf = c => {
@@ -36,7 +38,7 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
 
   const healthz = async () => {
     try {
-      const r = await fetch(`${sink.serviceUrl}/healthz`, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+      const r = await fetch(`${S().serviceUrl}/healthz`, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
       return await r.json().catch(() => null);
     } catch { return null; }
   };
@@ -55,13 +57,13 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
       await new Promise(r => setTimeout(r, pollMs));
     }
     throw new Error(last?.configRevision
-      ? `The portal still runs ${last.configRevision}, not ${label}, after ${Math.round(waitMs / 1000)} seconds. Kubernetes can take a minute or two to update a mounted Secret. Check that the portal mounts ${sink.name} as a volume, not a subPath.`
-      : `The portal did not answer at ${sink.serviceUrl}/healthz within ${Math.round(waitMs / 1000)} seconds. Check that its pods are running.`);
+      ? `The portal still runs ${last.configRevision}, not ${label}, after ${Math.round(waitMs / 1000)} seconds. Kubernetes can take a minute or two to update a mounted Secret. Check that the portal mounts ${S().name} as a volume, not a subPath.`
+      : `The portal did not answer at ${S().serviceUrl}/healthz within ${Math.round(waitMs / 1000)} seconds. Check that its pods are running.`);
   }
 
   // Writes doc and records it as live. Throws a 409 when the Secret changed since it was read.
   async function write(prev, doc, label, fields) {
-    try { await sink.write(prev, doc); } catch (err) {
+    try { await S().write(prev, doc); } catch (err) {
       if (err.status === 409) throw Object.assign(new Error('Someone else published at the same time. Reload the page to see what is live, then publish again.'), { status: 409 });
       throw err;
     }
@@ -70,7 +72,7 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
     next.publish = { ...next.publish, live: { revision: doc.revision, label, at: new Date().toISOString(), by } };
     save(next);
     audit('portal.publish', { revision: label, ...fields });
-    log(`Published revision ${label} to ${sink.label}${by ? ` for ${by}` : ''}.`);
+    log(`Published revision ${label} to ${S().label}${by ? ` for ${by}` : ''}.`);
   }
 
   // Runs the steps after the write, in the background; run tells the page how far it got.
@@ -115,7 +117,7 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
     // What a publish would change, by name, and whether the issuer changes. Reads the Secret.
     async preview() {
       const settings = settingsOf(portalSettingsOf(cfg()));
-      const { doc } = await sink.read();
+      const { doc } = await S().read();
       const liveIssuer = doc?.settings?.OIDC_ISSUER || null;
       return { changes: diff(doc?.settings, settings), issuer: liveIssuer && liveIssuer !== settings.OIDC_ISSUER ? { from: liveIssuer, to: settings.OIDC_ISSUER } : null };
     },
@@ -124,7 +126,7 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
       const { mine, undo } = claim('publish');
       try {
         const settings = settingsOf(portalSettingsOf(cfg()));
-        const prev = await sink.read();
+        const prev = await S().read();
         const liveIssuer = prev.doc?.settings?.OIDC_ISSUER;
         const issuerChange = !!(liveIssuer && liveIssuer !== settings.OIDC_ISSUER);
         if (issuerChange && confirmIssuer !== settings.OIDC_ISSUER) {
@@ -144,7 +146,7 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
       if (!good) throw Object.assign(new Error('There is no earlier revision whose checks passed.'), { status: 400 });
       const { mine, undo } = claim('rollback');
       try {
-        const prev = await sink.read();
+        const prev = await S().read();
         const doc = { revision: nextRevision(prev.doc), settings: good.settings };
         const { label } = parseConfigFile(JSON.stringify(doc), { allowHttp });
         mine.label = label;

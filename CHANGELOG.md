@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.27.0 · 11 December 2026
+
+Deploy the user portal to your own Kubernetes cluster straight from the admin console on your computer.
+
+- **Your cluster.** The first choice on Deploy uses your kubeconfig, which the console reads when you deploy and never saves. Token, certificate and sign-in plugins (GKE, EKS, AKS) work. The console refuses a cluster whose certificate it cannot check.
+- **Confirm, then review.** Tick the context, the cluster and the namespace by name. Review changes shows a dry run of what will be created or changed. For secrets it says only changed or unchanged.
+- **Only what the portal needs, in one namespace.** The console applies the portal's objects from the hosted install, plus an Ingress, with the image pinned by digest. It never touches anything cluster-wide. Later changes update only the settings Secret, and the portal picks them up without a restart. The checks run against its address, and a failed revision can be rolled back.
+
 ## 1.26.0 · 11 December 2026
 
 Install the admin console and the user portal in your cluster once, then work only in the console.
