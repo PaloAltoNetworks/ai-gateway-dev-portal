@@ -121,14 +121,17 @@
 <p>The install is two files, because the people who may create Roles are usually not the people who deploy apps:</p>
 <div class="table"><table>
   <tr><th>File</th><th>Who applies it</th><th>When</th></tr>
-  <tr><td><code>ai-user-portal-rbac.yaml</code><br>Two Roles, two RoleBindings and the namespace</td><td>Whoever owns RBAC in the cluster, usually the platform team</td><td>Once. On upgrade, compare it with the copy you applied. If it has not changed, there is nothing to do.</td></tr>
+  <tr><td><code>ai-user-portal-rbac.yaml</code><br>Two Roles and two RoleBindings</td><td>Whoever owns RBAC in the cluster, usually the platform team</td><td>Once. On upgrade, compare it with the copy you applied. If it has not changed, there is nothing to do.</td></tr>
   <tr><td><code>ai-user-portal-hosted.yaml</code><br>Everything else</td><td>The app team, by hand or from CI. Workload permissions are enough, such as Kubernetes' <code>edit</code> role or GKE's <code>container.developer</code>.</td><td>On install and on every upgrade</td></tr>
 </table></div>
-<p>The permissions file also creates the namespace, so on a new install apply it first. After that the order does not matter. Until the permissions are in place, the console stops at startup and names the permission it is missing.</p>
+<p>Neither file creates or changes a namespace, so you can install into one that other apps share. The files can be applied in either order. Until the permissions are in place, the console stops at startup and names the permission it is missing.</p>
 <ol>
   <li>Download both files from the <a href="https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest">latest release</a>. The install file pins the image by digest.
     <div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download
 curl -fsSLO "$BASE/ai-user-portal-hosted.yaml" -O "$BASE/ai-user-portal-rbac.yaml"</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>If the namespace does not exist yet, create it. <code>ai-user-portal-namespace.yaml</code> makes <code>ai-user-portal</code> and has it enforce the restricted Pod Security profile, which both apps meet. Do not apply it to a namespace that already exists or through a kustomization: it would add that label to the namespace and reject other apps' pods that do not meet the profile.
+    <div class="code"><pre>kubectl apply -f "$BASE/ai-user-portal-namespace.yaml"</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
   </li>
   <li>Give <code>ai-user-portal-rbac.yaml</code> to whoever owns RBAC, to apply:
     <div class="code"><pre>kubectl apply -f ai-user-portal-rbac.yaml</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
@@ -156,7 +159,7 @@ kubectl -n ai-user-portal create secret generic aiup-console-env \
 <p class="note">The console can point the portal at a different sign-in provider, which would take over sign-in. Only editors can publish, a new provider needs their confirmation, and every publish goes to the console's log with who published it. Give the editor role only to people you would trust with sign-in.</p>
 <p>The portal's settings Secret is a plain Kubernetes Secret, protected by your cluster's encryption at rest. The console's setup is also sealed with <code>AIUP_STATE_KEY</code>, so reading its Secret alone gives nothing. Applying the file again keeps both Secrets' contents. Do not use <code>kubectl replace</code> or <code>--prune</code> on them.</p>
 <p>The NetworkPolicy keeps everything but your proxy away from the console. Some clusters accept a NetworkPolicy and enforce nothing, so the proxy secret is what really guards the console.</p>
-<p>To install into another namespace, apply each file through a kustomization that sets <code>namespace</code>. The RoleBindings follow it.</p>
+<p>To install into another namespace, apply the install file and the permissions file through a kustomization that sets <code>namespace</code>. The RoleBindings follow it, and the namespace itself is left as it is.</p>
 
 <h2 id="files">Files</h2>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>

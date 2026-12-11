@@ -20,7 +20,7 @@ const one = (kind, name) => docs.find(d => d.kind === kind && d.metadata.name ==
 test('nothing cluster-wide, and everything in one namespace', () => {
   const kinds = new Set(docs.map(d => d.kind));
   for (const k of ['ClusterRole', 'ClusterRoleBinding', 'CustomResourceDefinition', 'PersistentVolume', 'StorageClass']) assert.ok(!kinds.has(k), k);
-  for (const d of docs.filter(d => d.kind !== 'Namespace')) assert.equal(d.metadata.namespace, 'ai-user-portal', `${d.kind} ${d.metadata.name}`);
+  for (const d of docs) assert.equal(d.metadata.namespace, 'ai-user-portal', `${d.kind} ${d.metadata.name}`);
 });
 
 test('the console\'s Role: get, update and patch on its two Secrets by name, and nothing else', () => {
@@ -45,7 +45,7 @@ test('the app file has no RBAC, so a deploy identity with only workload permissi
   const rbacKinds = new Set(['Role', 'RoleBinding', 'ClusterRole', 'ClusterRoleBinding']);
   assert.deepEqual(app.filter(d => rbacKinds.has(d.kind)).map(d => `${d.kind} ${d.metadata.name}`), []);
   // The permissions file holds Roles and RoleBindings only, and nothing that runs.
-  for (const d of rbac) assert.ok(['Role', 'RoleBinding', 'Namespace'].includes(d.kind), `${d.kind} ${d.metadata.name} belongs in the app file`);
+  for (const d of rbac) assert.ok(['Role', 'RoleBinding'].includes(d.kind), `${d.kind} ${d.metadata.name} belongs in the app file`);
 });
 
 test('each binding names a service account in the app file and a Role in the permissions file, so either can go first', () => {
@@ -66,6 +66,18 @@ test('each binding names a service account in the app file and a Role in the per
   }
 });
 
+// kustomize renames a Namespace object to the overlay's namespace, and kubectl apply then patches that existing
+// namespace (with the restricted Pod Security label, which rejects other workloads' pods). So neither file may have one.
+test('neither file creates or changes a namespace', () => {
+  assert.deepEqual(docs.filter(d => d.kind === 'Namespace'), []);
+});
+
+test('the optional namespace file makes only a new namespace, and says why it must not go through an overlay', () => {
+  const text = fs.readFileSync(path.join(root, 'deploy/namespace.yaml'), 'utf8');
+  assert.deepEqual(Bun.YAML.parse(text), { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'ai-user-portal', labels: { 'pod-security.kubernetes.io/enforce': 'restricted' } } });
+  assert.match(text, /never apply this\s+# file through a kustomization that sets namespace/);
+});
+
 test('with a kustomization that sets namespace, every object and binding moves to it', { skip: !Bun.which('kubectl') && 'kubectl is not installed' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiup-kust-'));
   try {
@@ -76,15 +88,18 @@ test('with a kustomization that sets namespace, every object and binding moves t
     const out = await new Response(p.stdout).text();
     assert.equal(await p.exited, 0, await new Response(p.stderr).text());
     const objs = Bun.YAML.parse(out);
+    assert.ok(!objs.some(o => o.kind === 'Namespace'), 'the overlay must not patch the namespace it installs into');
     for (const o of objs.filter(o => o.kind !== 'Namespace')) assert.equal(o.metadata.namespace, 'team-ai', `${o.kind} ${o.metadata.name}`);
     for (const b of objs.filter(o => o.kind === 'RoleBinding')) for (const s of b.subjects) assert.ok(!s.namespace || s.namespace === 'team-ai');
     assert.doesNotMatch(out, /namespace: ai-user-portal$/m, 'nothing is left in ai-user-portal');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the release attaches both files', () => {
+test('the release attaches the install, permissions and namespace files', () => {
   const release = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
   assert.ok(release.includes('cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml'));
+  assert.ok(release.includes('cp deploy/namespace.yaml dist/ai-user-portal-namespace.yaml'));
+  assert.match(release, /gh release create[\s\S]*dist\/ai-user-portal-namespace\.yaml/);
   assert.match(release, /gh release create[\s\S]*dist\/ai-user-portal-hosted\.yaml dist\/ai-user-portal-rbac\.yaml/);
   assert.match(release, /subject-path:[\s\S]*dist\/ai-user-portal-rbac\.yaml/);
   assert.ok(release.includes("- 'deploy/**'"));

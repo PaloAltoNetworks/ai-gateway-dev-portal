@@ -1,0 +1,13 @@
+# AI User Portal, hosted: an optional new namespace for the install. Apply it only to make a namespace of its own;
+# to install into a namespace that already exists, skip this file.
+#
+# It labels the namespace to enforce the restricted Pod Security profile, which both apps meet. On a namespace that
+# other workloads share, that label rejects their next pod if it is not restricted-compliant. So never apply this
+# file through a kustomization that sets namespace: kustomize renames this object to that namespace, and kubectl
+# apply then adds the label to the existing one.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-user-portal
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

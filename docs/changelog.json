@@ -2,8 +2,22 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.28.0",
+  "current_version": "1.28.1",
   "entries": [
+    {
+      "version": "1.28.1",
+      "date": "2026-12-11",
+      "summary": "Installing into a namespace that already exists leaves that namespace as it is.",
+      "sections": {
+        "Changes": [
+          "**No namespace in the install or permissions files.** Before, a kustomization that set `namespace` renamed the install's Namespace object to yours, and applying it added the restricted Pod Security label to your namespace. Other apps' pods that did not meet that profile were then rejected. Now neither file touches the namespace.",
+          "**A new namespace is optional.** `ai-user-portal-namespace.yaml` makes `ai-user-portal` with the restricted Pod Security profile. Apply it only for a namespace of the portal's own."
+        ]
+      },
+      "markdown": "Installing into a namespace that already exists leaves that namespace as it is.\n\n- **No namespace in the install or permissions files.** Before, a kustomization that set `namespace` renamed the install's Namespace object to yours, and applying it added the restricted Pod Security label to your namespace. Other apps' pods that did not meet that profile were then rejected. Now neither file touches the namespace.\n- **A new namespace is optional.** `ai-user-portal-namespace.yaml` makes `ai-user-portal` with the restricted Pod Security profile. Apply it only for a namespace of the portal's own.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-28-1",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.28.1"
+    },
     {
       "version": "1.28.0",
       "date": "2026-12-11",
