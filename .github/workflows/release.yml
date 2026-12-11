@@ -1,15 +1,22 @@
 name: Release
 
-# A push to main that raises the version in package.json publishes that version:
-# - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
-# - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version (v1.2.3),
-#   the tag the admin console's generated deploy files use.
-# Each binary, SHA256SUMS and the image get a signed build provenance attestation, which
-# `gh attestation verify` checks (see docs/install.html).
-# Nothing is published until the tests and the container scan (.github/scripts/scan-image.mjs, the same as CI's)
-# pass in this run, and a person approves the deployment to the `release` environment, which only main can use.
-# The release notes are that version's section of CHANGELOG.md, plus any versions after the last published release. CI makes every pull request that changes
-# the app raise the version and add the section, so a version already released means nothing to publish.
+# Releases are built from tags, in two stages, so the signing identity is release.yml@refs/tags/vX.Y.Z:
+#
+# 1. Propose (a push to main, or a run started on main): when package.json has a version not yet tagged, run the
+#    tests, the container scan (.github/scripts/scan-image.mjs, the same as CI's) and the builds, then wait for a
+#    person to approve the deployment to the `release` environment (required reviewers, main only). Approved, it
+#    pushes tag vX.Y.Z on this commit with the environment's deploy key, RELEASE_TAG_KEY: the `release tags`
+#    ruleset lets only a deploy key create v* tags, and nobody move or delete them.
+# 2. Build (the push of that tag): check the tag is the package.json version on a commit of main, run the tests and
+#    the scan again, then publish:
+#    - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
+#    - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version (v1.2.3),
+#      the tag the admin console's generated deploy files use;
+#    - build provenance and CycloneDX SBOMs, attested and published next to each file as Sigstore bundles,
+#      checked with the commands of docs/install.html#verify before and after publishing.
+# The release notes are that version's section of CHANGELOG.md, plus any versions after the last published release.
+# CI makes every pull request that changes the app raise the version and add the section, so a version already
+# tagged means nothing to publish. A tag can't be moved: if a build fails after tagging, raise the version again.
 # Actions are pinned by commit SHA, as in ci.yml. To update one, change the version and its pin together.
 on:
   push:
@@ -47,17 +54,19 @@ on:
       - '.github/scripts/verify-release.sh'
       - '.github/scripts/sbom.mjs'
       - '.github/vulnerability-exceptions.json'
-  # A manual run from another branch tests and builds, but publishes nothing: the release and the image
-  # jobs run only for main, since they become releases/latest and :latest for every new install.
+    # Path filters don't apply to tags.
+    tags: ['v*']
+  # A run started on main proposes a release, as a push does (dependencies.yml starts one after its merge). A run
+  # started on another branch tests, scans and builds, and publishes nothing.
   workflow_dispatch:
 
 # Read-only by default. Each job that writes asks for only what it needs.
 permissions:
   contents: read
 
-# Releases go out one at a time, in order.
+# Proposals wait in line on main; each tag builds on its own, so a new proposal never cancels a tag's build.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -76,10 +85,12 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
+      stage: ${{ steps.version.outputs.stage }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -94,18 +105,28 @@ jobs:
           node .github/scripts/changelog.mjs check
           version="v$(bun -e 'console.log((await Bun.file("package.json").json()).version)')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/v*)
+              stage=build
+              [ "$GITHUB_REF_NAME" = "$version" ] || { echo "::error::Tag $GITHUB_REF_NAME, but package.json says $version"; exit 1; }
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; } ;;
+            *:refs/heads/main) stage=propose ;;
+            *) stage=check ;;
+          esac
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
           if gh release view "$version" >/dev/null 2>&1; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "$version is already released; nothing to publish."
+            publish=false; echo "$version is already released; nothing to publish."
+          elif [ "$stage" = propose ] && git ls-remote --exit-code --tags origin "refs/tags/$version" >/dev/null; then
+            publish=false; echo "$version is already tagged; the tag's own run publishes it."
           else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            echo "Version: $version"
+            publish=true; echo "Version: $version ($stage)"
           fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   # The container scan CI runs, on this commit, so a release cannot go out while it fails.
   scan:
     needs: test
-    if: needs.test.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.test.outputs.publish == 'true' || needs.test.outputs.stage == 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -124,21 +145,38 @@ jobs:
       - name: Scan the image
         run: node .github/scripts/scan-image.mjs ai-user-portal:release
 
-  # A person approves each release: the `release` environment has required reviewers and admits only main.
-  # Everything that publishes waits for this job, which runs only once the tests, the scan and the builds pass.
-  approve:
+  # A person approves each release: the `release` environment has required reviewers and admits only main, and
+  # only its jobs get RELEASE_TAG_KEY. Approved, the tag is pushed with that deploy key; a push with a deploy key
+  # starts workflows (one with GITHUB_TOKEN would not), so the tag's push starts the build stage.
+  tag:
     needs: [test, scan, binaries]
-    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
+    if: needs.test.outputs.stage == 'propose' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag the release
+        env:
           VERSION: ${{ needs.test.outputs.version }}
-        run: echo "Approved release $VERSION of $GITHUB_SHA"
+          KEY: ${{ secrets.RELEASE_TAG_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::The release environment has no RELEASE_TAG_KEY secret (README > Releases)"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          # GitHub's published host key (https://api.github.com/meta), so the push goes to GitHub and nowhere else.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > ~/.ssh/known_hosts
+          install -m 600 /dev/null ~/.ssh/release_tag_key
+          printf '%s\n' "$KEY" > ~/.ssh/release_tag_key
+          git -c core.sshCommand='ssh -i ~/.ssh/release_tag_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes' \
+            push "git@github.com:$GITHUB_REPOSITORY.git" "$GITHUB_SHA:refs/tags/$VERSION"
+          rm -f ~/.ssh/release_tag_key
+          echo "Tagged $VERSION on $GITHUB_SHA; the tag's run builds and publishes it."
 
+  # Built on main too, before the approval, so a version is tagged only once it builds.
   binaries:
     needs: test
-    if: needs.test.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.test.outputs.publish == 'true' || needs.test.outputs.stage == 'check'
     strategy:
       fail-fast: true
       matrix:
@@ -181,8 +219,8 @@ jobs:
 
   release:
     # The image first: the hosted install file attached to the release pins its digest.
-    needs: [test, approve, binaries, image]
-    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
+    needs: [test, scan, binaries, image]
+    if: needs.test.outputs.stage == 'build' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release
@@ -296,7 +334,7 @@ jobs:
           # Every section since the last published release, so a version whose release failed is not left out.
           last=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
           node .github/scripts/changelog.mjs notes "$VERSION" "$last" > notes.md
-          gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --target "$GITHUB_SHA" \
+          gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --verify-tag \
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
@@ -336,8 +374,8 @@ jobs:
         run: .github/scripts/verify-release.sh rel "$IMAGE@$DIGEST"
 
   image:
-    needs: [test, approve]
-    if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
+    needs: [test, scan, binaries]
+    if: needs.test.outputs.stage == 'build' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.build.outputs.digest }}

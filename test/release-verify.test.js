@@ -10,18 +10,42 @@ const root = path.resolve(import.meta.dir, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const flag = (text, name) => text.match(new RegExp(`--${name} ("?)([^\\s")]+)\\1`))?.[2];
 
-test('the documented identity flags are the ones the release verifies with', () => {
-  const docs = read('docs/install.html'), script = read('.github/scripts/verify-release.sh');
-  const ref = flag(docs, 'certificate-github-workflow-ref'), trigger = flag(docs, 'certificate-github-workflow-trigger');
-  assert.equal(script.match(/ref=\$\{CERT_REF:-([^}]+)\}/)?.[1], ref);
-  assert.equal(script.match(/trigger=\$\{CERT_TRIGGER:-([^}]+)\}/)?.[1], trigger);
-  assert.equal(flag(docs, 'certificate-identity'), `https://github.com/PaloAltoNetworks/ai-user-portal/.github/workflows/release.yml@${ref}`);
-  for (const name of ['type', 'certificate-oidc-issuer', 'certificate-github-workflow-repository']) {
-    const want = flag(docs, name), got = flag(script, name);
-    assert.ok(want && (got === want || script.includes(`--${name} "$repo"`) && want === 'PaloAltoNetworks/ai-user-portal'), `${name}: docs ${want}, script ${got}`);
-  }
+test('the documented identity is the release tag, as the release verifies it', () => {
+  const docs = read('docs/install.html'), script = read('.github/scripts/verify-release.sh'), wf = read('.github/workflows/release.yml');
+  assert.equal(flag(docs, 'certificate-github-workflow-ref'), 'refs/tags/$V');
+  assert.equal(flag(docs, 'certificate-github-workflow-trigger'), 'push');
+  assert.equal(flag(docs, 'certificate-identity'), 'https://github.com/PaloAltoNetworks/ai-user-portal/.github/workflows/release.yml@refs/tags/$V');
+  assert.match(docs, /(\n|<pre>)V=v\d+\.\d+\.\d+\n/);
+  // The script takes the ref from the run (refs/tags/vX.Y.Z), and the same trigger and fixed flags as the docs.
+  assert.match(script, /ref=\$\{CERT_REF:\?/);
+  assert.equal(script.match(/trigger=\$\{CERT_TRIGGER:-([^}]+)\}/)?.[1], 'push');
+  assert.match(script, /--certificate-identity "https:\/\/github\.com\/\$repo\/\.github\/workflows\/release\.yml@\$ref"/);
+  assert.match(script, /--certificate-github-workflow-ref "\$ref"/);
+  for (const name of ['type', 'certificate-oidc-issuer']) assert.equal(flag(script, name), flag(docs, name), name);
+  assert.match(script, /repo=PaloAltoNetworks\/ai-user-portal\n/);
+  assert.equal(flag(docs, 'certificate-github-workflow-repository'), 'PaloAltoNetworks/ai-user-portal');
   assert.match(docs, /cosign verify-blob-attestation "\$\{ID\[@\]\}" \\\n\s+--bundle ai-user-portal-hosted\.yaml\.sigstore\.json ai-user-portal-hosted\.yaml/);
   assert.match(docs, /cosign verify-attestation "\$\{ID\[@\]\}" ghcr\.io\/paloaltonetworks\/ai-user-portal@sha256:/);
+  // Only the tag's push publishes, so the identity is always release.yml@refs/tags/vX.Y.Z with trigger push.
+  for (const job of ['image', 'release']) assert.match(wf, new RegExp(`\\n  ${job}:\\n(.*\\n)*?\\s+if: needs\\.test\\.outputs\\.stage == 'build' && needs\\.test\\.outputs\\.publish == 'true'`), job);
+  assert.match(wf, /push:refs\/tags\/v\*\)\n\s+stage=build/);
+});
+
+test('only the approved release job can tag, with a deploy key, over a pinned host key', () => {
+  const wf = read('.github/workflows/release.yml');
+  const job = wf.slice(wf.indexOf('\n  tag:\n'), wf.indexOf('\n  binaries:'));
+  assert.match(job, /needs: \[test, scan, binaries\]/);
+  assert.match(job, /if: needs\.test\.outputs\.stage == 'propose'/);
+  assert.match(job, /environment: release/);
+  assert.match(job, /secrets\.RELEASE_TAG_KEY/);
+  assert.match(job, /github\.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl/);
+  assert.match(job, /StrictHostKeyChecking=yes/);
+  assert.match(job, /"\$GITHUB_SHA:refs\/tags\/\$VERSION"/);
+  // No other job holds the key, and the tag is the one release creates from.
+  const outside = wf.replace(job, '').split('\n').filter(l => !l.trimStart().startsWith('#') && l.includes('RELEASE_TAG_KEY'));
+  assert.deepEqual(outside, []);
+  assert.match(wf, /gh release create "\$VERSION" .*--verify-tag/);
+  assert.match(wf, /tags: \['v\*'\]/);
 });
 
 test('each release file gets its Sigstore bundle, and the release verifies before and after it publishes', () => {

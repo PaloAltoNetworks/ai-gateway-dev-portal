@@ -43,10 +43,10 @@ test('CI and the release both run the scan before anything is published', () => 
   const ci = read('.github/workflows/ci.yml'), release = read('.github/workflows/release.yml');
   assert.match(ci, /node \.github\/scripts\/scan-image\.mjs ai-user-portal:ci/);
   assert.match(release, /node \.github\/scripts\/scan-image\.mjs ai-user-portal:release/);
-  // The release's publishing jobs wait for the scan, the tests, and a person.
-  assert.match(release, /approve:\n(.*\n)*?\s+needs: \[test, scan, binaries\]\n(.*\n)*?\s+environment: release/);
-  assert.match(release, /image:\n(.*\n)*?\s+needs: \[test, approve\]/);
-  assert.match(release, /release:\n(.*\n)*?\s+needs: \[test, approve, binaries, image\]/);
+  // The tag, which starts the build, waits for the scan, the tests, the builds and a person; the build scans again.
+  assert.match(release, /\n  tag:\n(.*\n)*?\s+needs: \[test, scan, binaries\]\n(.*\n)*?\s+environment: release/);
+  assert.match(release, /\n  image:\n(.*\n)*?\s+needs: \[test, scan, binaries\]/);
+  assert.match(release, /\n  release:\n(.*\n)*?\s+needs: \[test, scan, binaries, image\]/);
   // The same pinned Trivy in both.
   const pin = w => w.match(/TRIVY_SHA256: ([0-9a-f]{64})/)?.[1];
   assert.ok(pin(ci) && pin(ci) === pin(release), 'ci.yml and release.yml pin the same Trivy');

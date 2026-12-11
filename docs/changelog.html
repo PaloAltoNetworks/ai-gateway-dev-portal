@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-31-0">
+<div class="when"><a href="#v1-31-0">1.31.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>Releases can be checked with cosign alone, and each one is approved by a person and built from its tag.</p>
+<ul><li><strong>Built from a tag, with a new signing identity.</strong> Each release is built from tag <code>vX.Y.Z</code>, which only an approved release run can create, and nobody can move or delete. Its provenance names <code>release.yml@refs/tags/vX.Y.Z</code> with trigger <code>push</code>, where earlier releases named <code>release.yml@refs/heads/main</code>. <a href="https://paloaltonetworks.github.io/ai-user-portal/install.html#verify">Install</a> gives the flags for both.</li><li><strong>Check a release with no GitHub account.</strong> Every file comes with its Sigstore bundle, <code>&lt;file&gt;.sigstore.json</code>, so <code>cosign verify-blob-attestation</code> needs only the release download, and <code>cosign verify-attestation</code> checks the image by digest. Each release runs those exact commands on its own files before it publishes them, and on the published downloads after.</li><li><strong>SBOMs.</strong> <code>ai-user-portal-binaries.cdx.json</code> and <code>ai-user-portal-image.cdx.json</code> (CycloneDX) list what the binaries and the image contain, the Bun runtime included. Both are attested, and the image's is also stored next to it in the registry.</li><li><strong>No release past a failing scan.</strong> The release runs the tests and the container scan itself, and stops on any CRITICAL vulnerability or any HIGH one with a fix. Exceptions need a reason and an expiry.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-30-0">
 <div class="when"><a href="#v1-30-0">1.30.0</a><span>11 December 2026</span></div>
 <div class="notes">

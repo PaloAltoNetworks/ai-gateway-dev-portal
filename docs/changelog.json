@@ -2,8 +2,24 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.30.0",
+  "current_version": "1.31.0",
   "entries": [
+    {
+      "version": "1.31.0",
+      "date": "2026-12-11",
+      "summary": "Releases can be checked with cosign alone, and each one is approved by a person and built from its tag.",
+      "sections": {
+        "Changes": [
+          "**Built from a tag, with a new signing identity.** Each release is built from tag `vX.Y.Z`, which only an approved release run can create, and nobody can move or delete. Its provenance names `release.yml@refs/tags/vX.Y.Z` with trigger `push`, where earlier releases named `release.yml@refs/heads/main`. [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) gives the flags for both.",
+          "**Check a release with no GitHub account.** Every file comes with its Sigstore bundle, `<file>.sigstore.json`, so `cosign verify-blob-attestation` needs only the release download, and `cosign verify-attestation` checks the image by digest. Each release runs those exact commands on its own files before it publishes them, and on the published downloads after.",
+          "**SBOMs.** `ai-user-portal-binaries.cdx.json` and `ai-user-portal-image.cdx.json` (CycloneDX) list what the binaries and the image contain, the Bun runtime included. Both are attested, and the image's is also stored next to it in the registry.",
+          "**No release past a failing scan.** The release runs the tests and the container scan itself, and stops on any CRITICAL vulnerability or any HIGH one with a fix. Exceptions need a reason and an expiry."
+        ]
+      },
+      "markdown": "Releases can be checked with cosign alone, and each one is approved by a person and built from its tag.\n\n- **Built from a tag, with a new signing identity.** Each release is built from tag `vX.Y.Z`, which only an approved release run can create, and nobody can move or delete. Its provenance names `release.yml@refs/tags/vX.Y.Z` with trigger `push`, where earlier releases named `release.yml@refs/heads/main`. [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) gives the flags for both.\n- **Check a release with no GitHub account.** Every file comes with its Sigstore bundle, `<file>.sigstore.json`, so `cosign verify-blob-attestation` needs only the release download, and `cosign verify-attestation` checks the image by digest. Each release runs those exact commands on its own files before it publishes them, and on the published downloads after.\n- **SBOMs.** `ai-user-portal-binaries.cdx.json` and `ai-user-portal-image.cdx.json` (CycloneDX) list what the binaries and the image contain, the Bun runtime included. Both are attested, and the image's is also stored next to it in the registry.\n- **No release past a failing scan.** The release runs the tests and the container scan itself, and stops on any CRITICAL vulnerability or any HIGH one with a fix. Exceptions need a reason and an expiry.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-31-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.31.0"
+    },
     {
       "version": "1.30.0",
       "date": "2026-12-11",
