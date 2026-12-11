@@ -53,7 +53,7 @@ Every push to `main` that changes the app runs [release.yml](.github/workflows/r
 
 A new image package on GitHub starts private. An organization admin must set it to Public once in the package settings, or pulls without credentials fail.
 
-`main` is protected by a ruleset: pull requests only, squash merges only, the CI checks must pass, and nobody can bypass it. `v*` tags can be created only by the release workflow, and never moved or deleted. Releases are immutable.
+`main` is protected by a ruleset: pull requests only, signed commits only, squash merges only, the CI checks must pass, and nobody can bypass it. `v*` tags can be created only by the release workflow, and never moved or deleted. Releases are immutable.
 
 Changes to `docs/` deploy the site through [pages.yml](.github/workflows/pages.yml).
 
