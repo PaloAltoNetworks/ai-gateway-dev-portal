@@ -126,7 +126,7 @@
 </table></div>
 <p>Neither file creates or changes a namespace, so you can install into one that other apps share. The files can be applied in either order. Until the permissions are in place, the console stops at startup and names the permission it is missing.</p>
 <ol>
-  <li>Download both files from the <a href="https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest">latest release</a>. The install file pins the image by digest.
+  <li>Download both files from the <a href="https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest">latest release</a>. The install file pins the image by digest. If your cluster pulls only from your own registry, <a href="#mirror">mirror the image</a> first, and <a href="install.html#verify">verify the files</a> before you apply them.
     <div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download
 curl -fsSLO "$BASE/ai-user-portal-hosted.yaml" -O "$BASE/ai-user-portal-rbac.yaml"</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
   </li>
@@ -184,6 +184,31 @@ configMapGenerator:
       - AIUP_PUBLIC_ORIGIN=https://admin.example.com
       - AIUP_BASE_PATH=</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>Apply it with <code>kubectl apply -k ai-user-portal</code>. When you change the address, the console restarts with it. The permissions file is not in the base. Whoever owns RBAC applies it through a kustomization of their own with the same <code>namespace</code>, and the RoleBindings follow it. Neither file changes the namespace itself.</p>
+
+<h3 id="mirror">From your own registry</h3>
+<p>Most clusters may not pull from ghcr.io, so copy the image into your own registry and run it from there. Pin the digest, not the tag: a tag can be moved to another image, a digest cannot. The copy keeps the digest, so the image you run is the one the release attested.</p>
+<ol>
+  <li>Download the release's install file with its Sigstore bundle, and verify both it and the image it pins, with the <a href="install.html#verify">identity flags</a> (<code>V</code> and <code>ID</code>). This is the gate: copy nothing if either check fails.
+    <div class="code"><pre>BASE=https://github.com/PaloAltoNetworks/ai-user-portal/releases/download/$V
+curl -fsSLO "$BASE/ai-user-portal-hosted.yaml" -O "$BASE/ai-user-portal-hosted.yaml.sigstore.json"
+cosign verify-blob-attestation "${ID[@]}" \
+  --bundle ai-user-portal-hosted.yaml.sigstore.json ai-user-portal-hosted.yaml
+DIGEST=$(grep -m1 -oE 'sha256:[0-9a-f]{64}' ai-user-portal-hosted.yaml)
+cosign verify-attestation "${ID[@]}" ghcr.io/paloaltonetworks/ai-user-portal@$DIGEST</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Copy the image by digest, both platforms, then check the copy has the same digest. With <a href="https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md" target="_blank" rel="noopener">crane</a>:
+    <div class="code"><pre>crane copy ghcr.io/paloaltonetworks/ai-user-portal@$DIGEST registry.example.com/ai-user-portal:$V
+[ "$(crane digest registry.example.com/ai-user-portal:$V)" = "$DIGEST" ] &amp;&amp; echo same digest</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+    With skopeo, <code>skopeo copy --all --preserve-digests</code> does the same.
+  </li>
+  <li>Point the install at your copy with an <code>images</code> entry in your <a href="#kustomize">overlay</a>, the digest unchanged. kustomize rewrites both Deployments to <code>registry.example.com/ai-user-portal@sha256:…</code>:
+    <div class="code"><pre>images:
+  - name: ghcr.io/paloaltonetworks/ai-user-portal
+    newName: registry.example.com/ai-user-portal
+    digest: sha256:&lt;DIGEST&gt;</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+</ol>
+<p>The attestations stay in ghcr.io, beside the original, so verify there before you copy, as above. On upgrade, repeat the three steps with the new <code>V</code>.</p>
 
 <h2 id="files">Files</h2>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>

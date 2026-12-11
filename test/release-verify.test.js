@@ -91,3 +91,15 @@ test('both SBOMs are attested, the image\'s pushed to the registry, and publishe
   assert.match(script, /--bundle ai-user-portal-image\.sbom\.sigstore\.json --digest/);
   assert.match(read('docs/install.html'), /--bundle ai-user-portal-binaries\.sbom\.sigstore\.json ai-user-portal-linux-x64/);
 });
+
+test('mirroring is documented: verify, copy by digest, point kustomize at the copy with the digest unchanged', () => {
+  const html = read('docs/deploy.html');
+  const sec = html.slice(html.indexOf('<h3 id="mirror">'), html.indexOf('<h2 id="files">'));
+  assert.ok(sec.length > 100, 'deploy.html has a #mirror section before Files');
+  const verify = sec.indexOf('cosign verify-attestation'), copy = sec.indexOf('crane copy');
+  assert.ok(verify > 0 && verify < copy, 'verify before the copy');
+  assert.match(sec, /crane copy ghcr\.io\/paloaltonetworks\/ai-user-portal@\$DIGEST/);
+  assert.match(sec, /images:\n  - name: ghcr\.io\/paloaltonetworks\/ai-user-portal\n    newName: [^\n]+\n    digest: sha256:/);
+  assert.ok(!/newTag/.test(sec), 'pin the digest, not a tag');
+  assert.match(html, /href="#mirror"/);
+});
