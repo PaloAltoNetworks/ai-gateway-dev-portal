@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.27.1 · 11 December 2026
+
+A fix to releases.
+
+- **The hosted install file is attached to the release again.** The 1.26.0 and 1.27.0 releases stopped before publishing, because a check mistook a comment in the file for an image that was not pinned. Their images were published. This release carries everything from both.
+
 ## 1.27.0 · 11 December 2026
 
 Deploy the user portal to your own Kubernetes cluster straight from the admin console on your computer.

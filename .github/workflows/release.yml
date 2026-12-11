@@ -159,7 +159,8 @@ jobs:
         run: |
           case "$DIGEST" in sha256:????????????????????????????????????????????????????????????????) ;; *) echo "::error::The image job gave no digest ('$DIGEST')."; exit 1 ;; esac
           sed "s|@IMAGE_DIGEST|:$VERSION@$DIGEST|g" deploy/hosted.yaml > dist/ai-user-portal-hosted.yaml
-          if grep -q IMAGE_DIGEST dist/ai-user-portal-hosted.yaml; then echo "::error::IMAGE_DIGEST left in the install file."; exit 1; fi
+          # The header comment names the placeholder; only an image reference left unrendered is an error.
+          if grep -q '@IMAGE_DIGEST' dist/ai-user-portal-hosted.yaml; then echo "::error::An image in the install file still has @IMAGE_DIGEST."; exit 1; fi
           grep -n 'image:' dist/ai-user-portal-hosted.yaml
       - name: Checksums
         working-directory: dist
