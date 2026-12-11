@@ -8,6 +8,7 @@
 #
 # Needs curl, jq and cosign, and docker for the image (NO_DOCKER=1 skips it).
 set -euo pipefail
+trap 'echo "Stopped: line $LINENO failed (exit $?)." >&2' ERR
 repo=PaloAltoNetworks/ai-user-portal
 image=ghcr.io/paloaltonetworks/ai-user-portal
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +28,7 @@ curl -fsSLO "$base/ai-user-portal-binaries.sbom.sigstore.json" && curl -fsSLO "$
 curl -fsSLO "$base/SHA256SUMS" && curl -fsSLO "$base/SHA256SUMS.sigstore.json"
 
 # The image the release's install file pins. verify-release.sh checks that pin, and the image's attestations.
-digest=$(grep -oE "image: $image@sha256:[0-9a-f]{64}" ai-user-portal-hosted.yaml | head -1 | sed 's/.*@//')
+digest=$(grep -oE "image: $image(:[^@ ]+)?@sha256:[0-9a-f]{64}" ai-user-portal-hosted.yaml | head -1 | sed 's/.*@//' || true)
 [ -n "$digest" ] || { echo "ai-user-portal-hosted.yaml pins no image by digest." >&2; exit 1; }
 CERT_REF="refs/tags/$version" CERT_TRIGGER=push "$root/.github/scripts/verify-release.sh" "$dir" "$image@$digest"
 
