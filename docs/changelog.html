@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-26-0">
+<div class="when"><a href="#v1-26-0">1.26.0</a><span>11 December 2026</span></div>
+<div class="notes">
+<p>Install the admin console and the user portal in your cluster once, then work only in the console.</p>
+<ul><li><strong>One install file.</strong> Each release has <code>ai-user-portal-hosted.yaml</code>, with the image pinned by digest. It sets up both apps as two Deployments with two service accounts. The console may read, update and patch two named Secrets, and nothing else. The portal mounts its settings Secret read-only. Both Secrets start empty, so the console never creates anything.</li><li><strong>The console's keys never reach a screen.</strong> The install guide makes the proxy secret and the state key with <code>openssl</code> and puts them straight into a Secret.</li><li><strong>The Scale page starts with this install,</strong> under In your cluster. It covers what each app may do, the risk of a new sign-in provider, and why a NetworkPolicy is only defence in depth.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-25-0">
 <div class="when"><a href="#v1-25-0">1.25.0</a><span>11 December 2026</span></div>
 <div class="notes">

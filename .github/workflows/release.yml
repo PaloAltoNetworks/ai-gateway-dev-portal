@@ -31,6 +31,7 @@ on:
       - 'console-state.js'
       - 'kube.js'
       - 'publish.js'
+      - 'deploy/hosted.yaml'
       - 'public/**'
       - 'package.json'
       - 'CHANGELOG.md'
@@ -129,7 +130,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [test, binaries]
+    # The image first: the hosted install file attached to the release pins its digest.
+    needs: [test, binaries, image]
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -147,6 +149,16 @@ jobs:
           pattern: bin-*
           merge-multiple: true
           path: dist
+      # The hosted install (docs/deploy.html#hosted) with the image this release pushed, by tag and digest, so a cluster
+      # runs exactly that image. The repository's copy has the placeholder IMAGE_DIGEST.
+      - name: Hosted install file
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          case "$DIGEST" in sha256:????????????????????????????????????????????????????????????????) ;; *) echo "::error::The image job gave no digest ('$DIGEST')."; exit 1 ;; esac
+          sed "s|@IMAGE_DIGEST|:$VERSION@$DIGEST|g" deploy/hosted.yaml > dist/ai-user-portal-hosted.yaml
+          if grep -q IMAGE_DIGEST dist/ai-user-portal-hosted.yaml; then echo "::error::IMAGE_DIGEST left in the install file."; exit 1; fi
+          grep -n 'image:' dist/ai-user-portal-hosted.yaml
       - name: Checksums
         working-directory: dist
         run: |
@@ -161,6 +173,7 @@ jobs:
             dist/ai-user-portal-linux-arm64
             dist/ai-user-portal-darwin-arm64
             dist/ai-user-portal-darwin-x64
+            dist/ai-user-portal-hosted.yaml
             dist/SHA256SUMS
       - name: Publish the release
         env:
@@ -171,12 +184,14 @@ jobs:
           gh release create "$VERSION" --latest --title "$VERSION" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
-            dist/SHA256SUMS
+            dist/ai-user-portal-hosted.yaml dist/SHA256SUMS
 
   image:
     needs: test
     if: github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
       contents: read
       packages: write # push the image and its attestation

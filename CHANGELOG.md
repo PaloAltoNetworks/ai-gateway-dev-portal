@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26.0 · 11 December 2026
+
+Install the admin console and the user portal in your cluster once, then work only in the console.
+
+- **One install file.** Each release has `ai-user-portal-hosted.yaml`, with the image pinned by digest. It sets up both apps as two Deployments with two service accounts. The console may read, update and patch two named Secrets, and nothing else. The portal mounts its settings Secret read-only. Both Secrets start empty, so the console never creates anything.
+- **The console's keys never reach a screen.** The install guide makes the proxy secret and the state key with `openssl` and puts them straight into a Secret.
+- **The Scale page starts with this install,** under In your cluster. It covers what each app may do, the risk of a new sign-in provider, and why a NetworkPolicy is only defence in depth.
+
 ## 1.25.0 · 11 December 2026
 
 The hosted admin console publishes the user portal's settings itself. There are no files to copy.

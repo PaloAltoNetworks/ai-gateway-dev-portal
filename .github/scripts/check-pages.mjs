@@ -20,7 +20,7 @@ const REPO = 'https://github.com/PaloAltoNetworks/ai-user-portal';
 // The admin console links to these anchors, so each page must define them and list them in its sidebar.
 const ANCHORS = {
   'install.html': ['install', 'service-account', 'tenant', 'gateway', 'sso', 'people', 'key-admin', 'service-keys', 'jwt', 'demo', 'update', 'troubleshooting'],
-  'deploy.html': ['docker', 'kubernetes', 'linux', 'check', 'scale', 'reference'],
+  'deploy.html': ['hosted', 'docker', 'kubernetes', 'linux', 'check', 'scale', 'reference'],
   'architecture.html': ['topology', 'data-flow', 'portals'],
 };
 const PAGES = ['index.html', ...Object.keys(ANCHORS), 'changelog.html'];

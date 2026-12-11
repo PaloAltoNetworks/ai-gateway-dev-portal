@@ -82,6 +82,7 @@
       <div class="pg-row"><a class="page" href="deploy.html" aria-current="page">Scale</a><button class="pg-toggle" type="button" aria-expanded="true" aria-controls="side-deploy" aria-label="Scale sections"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button></div>
       <div class="pg-body" id="side-deploy"><div class="pg-inner"><ul class="grps">
         <li><span class="grp-t" id="sg-deploy-deploy">Deploy</span><ul aria-labelledby="sg-deploy-deploy">
+          <li><a href="#hosted">In your cluster</a></li>
           <li><a href="#docker">Docker</a></li>
           <li><a href="#kubernetes">Kubernetes</a></li>
           <li><a href="#linux">Linux</a></li>
@@ -112,7 +113,41 @@
 </nav>
 <main class="prose">
 <h1>Scale</h1>
-<p class="lead">The user portal runs on your infrastructure, where developers can reach it. After setup, the admin console's <strong>Deploy</strong> page generates its files and commands for Docker, Kubernetes or Linux.</p>
+<p class="lead">The user portal runs on your infrastructure, where developers can reach it. In Kubernetes, install the admin console next to it once, and the console publishes the portal's settings itself. Elsewhere, the console's <strong>Deploy</strong> page generates files for Docker, Kubernetes or Linux.</p>
+
+<h2 id="hosted">In your cluster</h2>
+<p>Two apps in one namespace. The admin console holds the setup and writes the portal's settings to one Secret. The user portal reads that Secret and nothing else. No one copies a secret by hand.</p>
+<p>You need <code>kubectl</code> access that can create a namespace, Roles and RoleBindings. You also need a proxy that signs people in to the console, such as your site's single sign-on.</p>
+<ol>
+  <li>Download the install file from the <a href="https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest">latest release</a>. It pins the image by digest.
+    <div class="code"><pre>curl -fsSLO https://github.com/PaloAltoNetworks/ai-user-portal/releases/latest/download/ai-user-portal-hosted.yaml</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>In the ConfigMap <code>aiup-install</code>, set <code>AIUP_PUBLIC_ORIGIN</code> to the address where people open the console.</li>
+  <li>Apply the file, then create the console's two keys. They go straight into a Secret and are never printed:
+    <div class="code"><pre>kubectl apply -f ai-user-portal-hosted.yaml
+kubectl -n ai-user-portal create secret generic aiup-console-env \
+  --from-literal=AIUP_PROXY_SECRET="$(openssl rand -base64 32)" \
+  --from-literal=AIUP_STATE_KEY="$(openssl rand -base64 32)"</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+  </li>
+  <li>Point your proxy at the Service <code>aiup-console</code>. On every request it sends <code>X-AIUP-Proxy-Secret</code> from that Secret, <code>X-AIUP-Role: editor</code> for people who may change the setup, and <code>X-AIUP-User</code> with their email. Label the proxy's pods <code>ai-user-portal/proxy: "true"</code>.</li>
+  <li>Route the portal's address to the Service <code>aiup-portal</code>, with HTTPS.</li>
+  <li>Open the console and go through Setup, Sign-in and, if you like, Demo. Then click <strong>Publish</strong>. The console writes the settings, waits until the portal runs them, and checks it.</li>
+</ol>
+<p>What the install sets up:</p>
+<div class="table"><table>
+  <tr><th></th><th>Admin console</th><th>User portal</th></tr>
+  <tr><td>Holds</td><td>The setup, sealed in the Secret <code>aiup-console-state</code></td><td>Its own settings, in the Secret <code>aiup-portal-config</code>, mounted read-only</td></tr>
+  <tr><td>May</td><td>Get, update and patch those two Secrets by name. Nothing else.</td><td>Read and update the ConfigMap <code>aiup-portal-reveals</code>, for Show key. Nothing else.</td></tr>
+  <tr><td>Reached by</td><td>Your proxy only</td><td>People, through your ingress</td></tr>
+</table></div>
+<p>The console cannot create workloads, change images or reach other namespaces. Images, Deployments and Roles come only from this file.</p>
+<p>A change you publish reaches the portal within a minute or two, without a restart. If the portal refuses a revision, it keeps running the last good one, and Publish offers a rollback. Deleting the console's pod changes nothing for people using the portal. A new pod reads the whole setup back from its Secret.</p>
+<p class="note">The console can point the portal at a different sign-in provider, which would take over sign-in. Only editors can publish, a new provider needs their confirmation, and every publish goes to the console's log with who published it. Give the editor role only to people you would trust with sign-in.</p>
+<p>The portal's settings Secret is a plain Kubernetes Secret, protected by your cluster's encryption at rest. The console's setup is also sealed with <code>AIUP_STATE_KEY</code>, so reading its Secret alone gives nothing. Applying the file again keeps both Secrets' contents. Do not use <code>kubectl replace</code> or <code>--prune</code> on them.</p>
+<p>The NetworkPolicy keeps everything but your proxy away from the console. Some clusters accept a NetworkPolicy and enforce nothing, so the proxy secret is what really guards the console.</p>
+<p>To install into another namespace, apply the file through a kustomization that sets <code>namespace</code>.</p>
+
+<h2 id="files">Files</h2>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>
 <p>Every target runs the same program on port 3000, from this image:</p>
 <div class="code"><pre>ghcr.io/paloaltonetworks/ai-user-portal:latest</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
