@@ -2,7 +2,7 @@ name: Dependencies
 
 # Takes Dependabot's pull requests (.github/dependabot.yml) to main without a person.
 # 1. prepare: a change to the Dockerfile changes the image, so, as CI asks of every app change, it raises the
-#    patch version and adds a CHANGELOG.md section. A push made with GITHUB_TOKEN starts no workflow, so it
+#    patch version and adds a CHANGELOG.md section, as a commit GitHub signs. A commit made with GITHUB_TOKEN starts no workflow, so it
 #    then starts CI on the branch itself, and those are the checks on the new commit. That run first merges
 #    main as prepare saw it, so it checks what merging gives, not only the branch.
 # 2. merge: waits for CI on the pull request's latest commit and squash-merges it (main takes only squash merges, which GitHub signs), if main has not moved since. A merge made with GITHUB_TOKEN
@@ -68,10 +68,10 @@ jobs:
         run: |
           node .github/scripts/changelog.mjs deps "$BASE"
           if git diff --quiet; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -qam "$(node -p 'require("./package.json").version'): newer base images"
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:${BRANCH}"
+          # Committed through the API, not pushed: GitHub signs the commit, and main accepts only signed commits.
+          node .github/scripts/signed-commit.mjs "$BRANCH" "$(git rev-parse HEAD)" \
+            "$(node -p 'require("./package.json").version'): newer base images" > "$RUNNER_TEMP/commit.json"
+          gh api graphql --input "$RUNNER_TEMP/commit.json" --jq .data.createCommitOnBranch.commit.oid
           gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH" -f merge="$BASE_SHA"
 
   merge:

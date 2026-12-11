@@ -86,3 +86,13 @@ test('every workflow and the Dependabot config are valid YAML', () => {
     assert.doesNotThrow(() => Bun.YAML.parse(read(f)), f);
   }
 });
+
+test('Dependabot\'s version commit is made through the API, so GitHub signs it', async () => {
+  const deps = read('.github/workflows/dependencies.yml');
+  assert.ok(!/git push/.test(deps), 'dependencies.yml pushes an unsigned commit; main requires signed ones');
+  assert.ok(deps.includes('node .github/scripts/signed-commit.mjs'));
+  const { request } = await import('../.github/scripts/signed-commit.mjs');
+  const r = request({ repo: 'o/r', branch: 'b', head: 'a'.repeat(40), message: 'm', additions: [{ path: 'x', contents: '' }], deletions: [] });
+  assert.match(r.query, /createCommitOnBranch/);
+  assert.equal(r.variables.i.expectedHeadOid, 'a'.repeat(40));
+});
