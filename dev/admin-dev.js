@@ -5,7 +5,7 @@
 // after each --watch restart, and dev/shoot.js can open it for every screenshot.
 // Delete .data/admin-config.json to run setup from the start. SETUP=done finishes setup against the
 // stand-ins at start, so Deploy and Settings can be opened at once. Demo runs a stand-in Keycloak too;
-// DEMO=docker runs the real one in Docker instead. TENANT=b|b0|c|d starts the stand-in tenant in another state.
+// DEMO=docker runs the real one in Docker instead. TENANT starts the stand-in tenant in another state (see below).
 // TRUST=url|keys has AI Gateway take the stub SSO provider's tokens already.
 import path from 'node:path';
 import { startMockMgmtPlane, startStubIdp } from './mock-mgmt-plane.js';
@@ -14,20 +14,20 @@ import { createAdminConsole } from '../src/console/admin.js';
 import { loadConfig, saveConfig } from '../src/console/config.js';
 
 const mock = await startMockMgmtPlane({ port: 4020 });
-// TENANT=b|b0|c|d starts the stand-in tenant in another state, to see each track of Your tenant: b, no group mapped;
-// b0, directory sync off; c, no directory with people; d, no Cloud Identity Engine. In b and b0 the Quant Research
-// group has a member, so a full sync brings someone in.
+// TENANT starts the stand-in tenant in another state, to see each case of Your tenant: finish-sync, no group mapped;
+// sync-off, directory sync off; demo, no directory with people; activate-cie, no Cloud Identity Engine. In finish-sync
+// and sync-off the Quant Research group has a member, so a full sync brings someone in.
 const tenant = (process.env.TENANT || '').toLowerCase();
-if (tenant === 'b' || tenant === 'b0') {
+if (tenant === 'finish-sync' || tenant === 'sync-off') {
   mock.state.sync.mappings = [];
   for (const w of mock.state.workspaces) w.people = [];
   mock.state.cie.directories[0].groups.find(g => g.id === 'grp-quant').members = ['diana.prince@example.com'];
 }
-if (tenant === 'b0') mock.state.sync.domain = null;
-if (tenant === 'c') { mock.state.sync.domain = null; mock.state.cie.directories = []; for (const w of mock.state.workspaces) w.people = []; }
+if (tenant === 'sync-off') mock.state.sync.domain = null;
+if (tenant === 'demo') { mock.state.sync.domain = null; mock.state.cie.directories = []; for (const w of mock.state.workspaces) w.people = []; }
 // The full sync of a CIE Directory that someone clicks in Cloud Identity Engine, 8 seconds after each change.
 mock.state.cieAutoSyncMs = Number(process.env.CIE_SYNC_MS ?? 8000);
-if (tenant === 'd') mock.state.cie = null;
+if (tenant === 'activate-cie') mock.state.cie = null;
 const idp = await startStubIdp({ port: 4021 });
 // TRUST=url|keys: AI Gateway already takes the stub SSO provider's tokens, set up in Strata Cloud Manager by its JWKS
 // URL or by its key, so the sign-in step and Keys show JWT first.

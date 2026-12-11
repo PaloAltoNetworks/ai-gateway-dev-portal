@@ -131,7 +131,7 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // checks the portal at its in-cluster address (publish.js). No secret then reaches any browser, editors' included:
 // every answer has each value the console holds replaced, and the deploy page lists setting names, not values.
 // publishOpts: for tests, createPublisher's allowHttp, pollMs, waitMs and agree.
-// cluster: Deploy to Kubernetes from this computer (Mode B), for tests: { paths (kubeconfig files), exec (an exec plugin
+// cluster: Deploy to Kubernetes from this computer, for tests: { paths (kubeconfig files), exec (an exec plugin
 // stand-in), resolveImage }.
 export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath && !store) throw new Error('configPath is required');
@@ -1494,7 +1494,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     scannedIssuer = profile.jwt.issuer || null;
     const demoTenant = { roster: cfg.onboard.demo?.roster || DEFAULT_ROSTER, built: !!(cfg.onboard.demo?.at || cfg.onboard.demo?.groups?.length), directory: DEMO_DIRECTORY, outsider: demoIdp.OUTSIDER,
       connectedByConsole: cfg.onboard.connected === DEMO_DIRECTORY,
-      docker: ['C', 'D'].includes(profile.track) ? (await demoContainer().catch(() => ({ docker: 'missing' }))).docker : null };
+      docker: ['demo', 'activate-cie'].includes(profile.track) ? (await demoContainer().catch(() => ({ docker: 'missing' }))).docker : null };
     return { ok: true, ...profile, plan: plan(profile), suggestions: profile.sync.connected ? suggestMappings(profile) : [], demoTenant, at: now() };
   }
 
@@ -1626,7 +1626,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     return startJob('sync', [syncStep(g, () => ids)]);
   }
 
-  /* ── A demo tenant (track C): the console's own directory, workspaces, sync, Keycloak and JWT ── */
+  /* ── A demo tenant: the console's own directory, workspaces, sync, Keycloak and JWT ── */
   const saveDemo = fields => save({ ...draft(), onboard: { ...cfg.onboard, demo: { ...cfg.onboard.demo, ...fields } } });
   // A password for each person in the directory. Nobody uses it (Keycloak signs them in) and it is never kept.
   const directoryPassword = () => `${crypto.randomBytes(18).toString('base64url')}-Aa9!`;
@@ -1941,7 +1941,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       const checks = [up, await checkSignIn(at, pub), ...(await laterChecks(up))];
       return recordCheck(pub, checks.every(c => c.ok), up, checks);
     } });
-  /* ── Deploy to Kubernetes from this computer (Mode B), with the operator's kubeconfig ── */
+  /* ── Deploy to Kubernetes from this computer, with the operator's kubeconfig ── */
   // The kubeconfig is read for each request and kept nowhere. The operator confirms the context, cluster and
   // namespace by name; a dry run shows what would change; apply writes the settings Secret (publish.js, with its
   // resourceVersion) and then whichever of the portal's objects changed. Checks run against the public address.

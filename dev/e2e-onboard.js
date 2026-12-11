@@ -1,5 +1,5 @@
-// Track B end to end against a real tenant: setup finishes directory sync. The tenant must sync from a directory
-// with groups mapped (track A). The run saves that, disconnects directory sync, and then the admin console, with
+// Finishing directory sync, end to end against a real tenant: setup finishes directory sync. The tenant must sync from a directory
+// with groups mapped. The run saves that, disconnects directory sync, and then the admin console, with
 // its key admin account, connects the same directory again, maps the same groups to the same workspaces, runs a
 // full sync and waits for people. It checks the refusals (no typed confirmation, a group mapped elsewhere) write
 // nothing, and that a second run changes nothing. It leaves the tenant as it found it, and restores what differs
@@ -83,7 +83,7 @@ globalThis.fetch = (url, opts = {}) => {
 const writes = from => calls.slice(from).filter(c => c.method !== 'GET' && !c.path.endsWith('/access_token'));
 
 const saved = await state();
-if (!saved.domain || !saved.maps.length) { console.error('The tenant must sync from a directory with groups mapped (track A).'); process.exit(2); }
+if (!saved.domain || !saved.maps.length) { console.error('The tenant must sync from a directory with groups mapped.'); process.exit(2); }
 fs.writeFileSync(SAVE, JSON.stringify(saved), { mode: 0o600 });
 console.log(`Saved: connected, ${saved.maps.length} mappings, ${saved.synced} synced. RESTORE=1 puts it back.`);
 
@@ -117,7 +117,7 @@ try {
 
   let scan = (await api('GET', '/api/setup/scan')).body;
   const listed = scan.cie.directories.find(d => d.name === saved.domain);
-  check('the scan picks track B and offers the directory', scan.track === 'B' && !scan.sync.connected && !!listed?.ready && listed.users > 0,
+  check('the scan offers to finish sync and offers the directory', scan.track === 'finish-sync' && !scan.sync.connected && !!listed?.ready && listed.users > 0,
     `track ${scan.track}, ${scan.plan.steps.map(s => s.id).join(', ')}`);
 
   let mark = calls.length;
@@ -151,7 +151,7 @@ try {
   check('people are synced again', now.synced > 0, `${now.synced} now, ${saved.synced} before`);
 
   scan = (await api('GET', '/api/setup/scan')).body;
-  check('the scan says the tenant is ready', scan.track === 'A', `track ${scan.track}`);
+  check('the scan says the tenant is ready', scan.track === 'ready', `track ${scan.track}`);
 
   mark = calls.length;
   await api('POST', '/api/setup/map', { mappings: saved.maps.map(m => ({ groupId: m.group, group: m.name, workspaceId: m.workspace })) });

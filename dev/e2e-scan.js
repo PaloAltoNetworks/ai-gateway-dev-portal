@@ -6,7 +6,7 @@
 //   SCM_CREDS_FILE=<View Only> bun dev/e2e-scan.js
 //
 // The creds file holds "Client ID: <name>@<tsg>.iam.panserviceaccount.com" and "Client Secret: <secret>".
-// EXPECT_TRACK=A|B|C|D fails the run when the scan picks another track.
+// EXPECT_TRACK=ready|finish-sync|demo|activate-cie fails the run when the scan picks another track.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,7 +58,7 @@ try {
   check('mapped workspaces have member counts', p.sync.mappings.every(m => m.workspace.id in p.workspaces.members), Object.values(p.workspaces.members).join(', '));
   check('JWT trust is read', p.jwt && Array.isArray(p.jwt.kids), `${p.jwt.kids.length} static keys, ${p.jwt.outsideKids.length} not the console's, JWKS URL ${p.jwt.jwksKind || 'none'}, trust ${p.jwt.trust}`);
   check('nothing could not be read', !Object.keys(p.problems).length, JSON.stringify(p.problems));
-  check('a track and a plan', ['A', 'B', 'C', 'D'].includes(p.track) && p.plan.steps.length > 0, `track ${p.track}: ${p.plan.steps.map(x => x.id).join(', ')}`);
+  check('a track and a plan', ['ready', 'finish-sync', 'demo', 'activate-cie'].includes(p.track) && p.plan.steps.length > 0, `track ${p.track}: ${p.plan.steps.map(x => x.id).join(', ')}`);
   if (env.EXPECT_TRACK) check(`the track is ${env.EXPECT_TRACK}`, p.track === env.EXPECT_TRACK);
   check('no registry credentials or SCIM token in the answer', !/registry_credentials|scim_token|password/i.test(r.text));
 } finally {

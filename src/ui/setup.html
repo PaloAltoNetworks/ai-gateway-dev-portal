@@ -277,10 +277,10 @@ const ScmStep = ({ setup, reload, go, doc }) => {
 // Read-only: what Strata Cloud Manager already has (the Cloud Identity Engine, directory sync, workspaces, JWT
 // trust), which way setup goes from there, and the steps it takes. scan.js and plan.js on the server.
 const TRACKS = {
-  A: { title: 'Ready', tone: 'success', text: 'Connect sign-in and you are done.' },
-  B: { title: 'Finish directory sync', tone: 'warning', text: 'Its people need to be synced into workspaces.' },
-  C: { title: 'Build a demo tenant', tone: 'info', text: 'A demo tenant gives you people, groups and workspaces to try everything with.' },
-  D: { title: 'Activate the Cloud Identity Engine', tone: 'warning', text: 'Activate it first, then build a demo tenant.' },
+  'ready': { title: 'Ready', tone: 'success', text: 'Connect sign-in and you are done.' },
+  'finish-sync': { title: 'Finish directory sync', tone: 'warning', text: 'Its people need to be synced into workspaces.' },
+  'demo': { title: 'Build a demo tenant', tone: 'info', text: 'A demo tenant gives you people, groups and workspaces to try everything with.' },
+  'activate-cie': { title: 'Activate the Cloud Identity Engine', tone: 'warning', text: 'Activate it first, then build a demo tenant.' },
 };
 const ROLE_NAMES = { view_only_admin: 'View Only Administrator', superuser: 'Superuser', msp_superuser: 'Superuser' };
 const PROVIDERS = { okta: 'Okta', azure: 'Entra ID', azure_ad: 'Entra ID', entra: 'Entra ID', cie_directory: 'Cloud Identity Engine directory', ad: 'Active Directory', google: 'Google', scim: 'SCIM' };
@@ -298,7 +298,7 @@ const Directories = ({ list, connected }) => !list.length ? <span className="uns
   </ul>
 );
 
-// Track B: connect AI Gateway to a directory, then map groups to workspaces and run a full sync. The console
+// Finish sync: connect AI Gateway to a directory, then map groups to workspaces and run a full sync. The console
 // makes these changes with the key admin account (onboard.js); a run's progress comes from /api/setup/job.
 const ATTRS = [{ value: 'Mail', label: 'Email address' }, { value: 'User Principal Name', label: 'User principal name' }];
 const JOB_STATES = { done: 'done', running: 'current', waiting: 'current', action: 'current', skipped: 'locked' };
@@ -403,7 +403,7 @@ const FinishSync = ({ p, setup, go, busy, onJob, onConnected }) => {
   );
 };
 
-// Track C (and D once the Cloud Identity Engine is active): the demo tenant's people and workspaces, edited here,
+// Demo tenant (also after the Cloud Identity Engine is activated): the demo tenant's people and workspaces, edited here,
 // then built in one run. A person's workspaces are kept by the workspace's row, so renaming one keeps its people.
 const DOCKER_NOTES = {
   missing: 'Docker is not on this computer. Setup builds the tenant, then stops at the demo sign-in provider, which runs in Docker. Install Docker Desktop, then build again.',
@@ -516,7 +516,7 @@ const TenantStep = ({ setup, go, doc }) => {
   useEffect(() => { if (setup.steps.scm) api('api/setup/job').then(r => setJob(r.job), () => {}); }, [setup.steps.scm]);
   // Waiting for the Cloud Identity Engine to be activated: scan again every 15 seconds.
   useEffect(() => {
-    if (state.data?.track !== 'D' || state.busy) return;
+    if (state.data?.track !== 'activate-cie' || state.busy) return;
     const t = setTimeout(run, 15_000);
     return () => clearTimeout(t);
   }, [state, run]);
@@ -570,9 +570,9 @@ const TenantStep = ({ setup, go, doc }) => {
                 key: s.id, title: <>{s.title}{KIND_TAGS[s.kind] && <> <Tag tone={KIND_TAGS[s.kind][0] || 'neutral'}>{KIND_TAGS[s.kind][1]}</Tag></>}{s.tenant && <> <Tag>Whole organisation</Tag></>}</>,
                 text: s.detail,
               }))} />
-              {p.track === 'B' && <FinishSync key={`${p.at}`} p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} onConnected={run} />}
-              {p.track === 'C' && <DemoBuild p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} />}
-              {p.track === 'D' && <div className="hint tenant-later">Activate it for this tenant in Strata Cloud Manager. The console scans again every 15 seconds and carries on when it is active.</div>}
+              {p.track === 'finish-sync' && <FinishSync key={`${p.at}`} p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} onConnected={run} />}
+              {p.track === 'demo' && <DemoBuild p={p} setup={setup} go={go} busy={!!job?.running} onJob={setJob} />}
+              {p.track === 'activate-cie' && <div className="hint tenant-later">Activate it for this tenant in Strata Cloud Manager. The console scans again every 15 seconds and carries on when it is active.</div>}
             </Card>
           ) : <Alert tone="warning">{p.why.join(' ')}</Alert>}
           {job && <JobProgress job={job} />}

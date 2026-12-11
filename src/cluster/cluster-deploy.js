@@ -1,4 +1,4 @@
-// Deploy to Kubernetes from the admin console on the operator's computer (Mode B), with their kubeconfig.
+// Deploy to Kubernetes from the admin console on the operator's computer, with their kubeconfig.
 //
 // The objects are the user portal's half of the hosted install (deploy/hosted.yaml: its service account, Show key
 // ConfigMap, settings Secret, Deployment and Service; deploy/rbac.yaml: its Role and RoleBinding), moved to the namespace the operator confirms, plus an

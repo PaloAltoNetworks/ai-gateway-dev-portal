@@ -1,4 +1,4 @@
-// A demo tenant (track C): one list of people drives the console's own Cloud Identity Engine directory, workspaces,
+// A demo tenant: one list of people drives the console's own Cloud Identity Engine directory, workspaces,
 // directory sync, the demo sign-in provider and JWT. The list's checks are pure; the directory calls run with the
 // real client against the stand-in management plane; the console's build and remove runs go over HTTP, with a
 // stand-in Keycloak. The Full Sync someone clicks in Cloud Identity Engine is mock.state.cieFullSync. Tests run in
@@ -145,7 +145,7 @@ const audits = () => fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim()
 const people = name => (mock.state.workspaces.find(w => w.name === name)?.people || []).map(p => p.email).sort();
 
 test('a tenant with no directory: setup offers a demo tenant', async () => {
-  // Track C: the Cloud Identity Engine has no directory with people, and AI Gateway syncs from none.
+  // A demo tenant: the Cloud Identity Engine has no directory with people, and AI Gateway syncs from none.
   mock.state.sync.domain = null;
   mock.state.sync.mappings = [];
   mock.state.cie.directories = [];
@@ -153,7 +153,7 @@ test('a tenant with no directory: setup offers a demo tenant', async () => {
   assert.equal((await post('/api/setup/scm', { clientId: mock.env.SCM_CLIENT_ID, clientSecret: mock.env.SCM_CLIENT_SECRET, tsgId: mock.env.SCM_TSG_ID })).status, 200);
   assert.equal((await post('/api/setup/keyadmin', mock.keyAdmin)).status, 200);
   const s = (await call('GET', '/api/setup/scan')).body;
-  assert.equal(s.track, 'C');
+  assert.equal(s.track, 'demo');
   assert.deepEqual(s.demoTenant.roster, structuredClone(DEFAULT_ROSTER));
   assert.equal(s.demoTenant.built, false);
   assert.equal(s.demoTenant.docker, 'ok');
@@ -199,7 +199,7 @@ test('build: the whole demo tenant, waiting once for the Full Sync in Cloud Iden
   for (const e of ['onboard.directory', 'onboard.people', 'onboard.workspace', 'onboard.connect', 'onboard.map', 'onboard.sync', 'demo.start']) assert.ok(audits().includes(e), e);
 
   const s = (await call('GET', '/api/setup/scan')).body;
-  assert.equal(s.track, 'A');
+  assert.equal(s.track, 'ready');
   assert.equal(s.demoTenant.built, true);
 });
 

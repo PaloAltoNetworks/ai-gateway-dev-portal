@@ -1,4 +1,4 @@
-// A demo tenant (track C) end to end against a real tenant, in two parts, because the Full Sync of a Cloud Identity
+// A demo tenant end to end against a real tenant, in two parts, because the Full Sync of a Cloud Identity
 // Engine directory has no API and someone has to click it.
 //
 // Part 1 (default): the console's directory. Makes or reuses ai-user-portal-demo, writes the default people and
@@ -143,7 +143,7 @@ const c = await startConsole(tmp);
 try {
   if (env.GATEWAY_URL) await c.api('POST', '/api/setup/gateway', { url: env.GATEWAY_URL, portalName: 'AI User Portal', skipCheck: true });
   const scan = (await c.api('GET', '/api/setup/scan')).body;
-  check('the scan offers a demo tenant', scan.track === 'C' || scan.track === 'B', `track ${scan.track}, Docker ${scan.demoTenant?.docker}`);
+  check('the scan offers a demo tenant', scan.track === 'demo' || scan.track === 'finish-sync', `track ${scan.track}, Docker ${scan.demoTenant?.docker}`);
   const t0 = Date.now();
   const r = await c.api('POST', '/api/setup/demo', { roster: DEFAULT_ROSTER, confirm: DEMO_DIRECTORY });
   check('the build starts', r.status === 200, r.body?.error || '');
@@ -151,7 +151,7 @@ try {
   check('every step is done', !job.error && job.steps.every(s => s.state === 'done' || s.state === 'skipped'),
     job.error || `${job.steps.map(s => `${s.id} ${s.state}`).join(', ')}; ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   const after = (await c.api('GET', '/api/setup/scan')).body;
-  check('the tenant is ready', after.track === 'A', `track ${after.track}, ${after.sync.syncedUsers} synced`);
+  check('the tenant is ready', after.track === 'ready', `track ${after.track}, ${after.sync.syncedUsers} synced`);
   const members = after.sync.mappings.map(m => after.workspaces.members[m.workspace.id]);
   check('each demo workspace has its people', DEFAULT_ROSTER.workspaces.every(w => {
     const m = after.sync.mappings.find(x => x.group.name?.toLowerCase() === groupName(w).toLowerCase());

@@ -1,4 +1,4 @@
-// Deploy to Kubernetes from the admin console on the operator's computer (Mode B): the kubeconfig stays in memory, the
+// Deploy to Kubernetes from the admin console on the operator's computer: the kubeconfig stays in memory, the
 // target is confirmed by name, a dry run shows what changes without values, apply uses one field manager and only
 // namespaced kinds, later changes re-apply the Secret only, and no secret or credential reaches an answer or a log.
 import { test, before, after } from 'node:test';

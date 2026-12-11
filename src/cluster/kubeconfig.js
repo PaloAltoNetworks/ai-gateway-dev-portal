@@ -1,4 +1,4 @@
-// The operator's kubeconfig, for Deploy to Kubernetes from the admin console on their computer (Mode B). It is read
+// The operator's kubeconfig, for Deploy to Kubernetes from the admin console on their computer. It is read
 // from $KUBECONFIG or ~/.kube/config into memory for one request and never written anywhere: not to config.json, not
 // to a log, not to an answer. Answers name the context, cluster, server and namespace, never a credential.
 //

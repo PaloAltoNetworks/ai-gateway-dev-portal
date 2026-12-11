@@ -105,39 +105,39 @@ export async function scanTenant(g, { clientId, consoleKids = [], demoName = DEM
 }
 
 // Which way setup goes, and why, in a sentence each:
-//   A  Ready: directory sync is connected, groups are mapped and people are synced.
-//   B  Finish sync: a directory is there, but sync is off, nothing is mapped, or no one is synced yet.
-//   C  Demo tenant: the Cloud Identity Engine has no directory with people the console could connect, or AI Gateway
-//      syncs from the console's own directory and this setup has not built the demo there (so its sign-in provider and
-//      tokens are missing). demoBuilt: this setup built it.
-//   D  Activate the Cloud Identity Engine first, in Strata Cloud Manager.
+//   ready         Ready: directory sync is connected, groups are mapped and people are synced.
+//   finish-sync   Finish sync: a directory is there, but sync is off, nothing is mapped, or no one is synced yet.
+//   demo          Demo tenant: the Cloud Identity Engine has no directory with people the console could connect, or AI Gateway
+//                 syncs from the console's own directory and this setup has not built the demo there (so its sign-in provider and
+//                 tokens are missing). demoBuilt: this setup built it.
+//   activate-cie  Activate the Cloud Identity Engine first, in Strata Cloud Manager.
 // null: the scan could not tell (both directory reads failed).
 export function classify(p, { demoBuilt = false } = {}) {
   const why = [];
   if (p.cie.tenant === null) return { track: null, why: ['Strata Cloud Manager did not answer the directory reads, so the console cannot tell what this tenant has.'] };
-  if (!p.cie.tenant) return { track: 'D', why: ['This tenant has no Cloud Identity Engine. AI Gateway gets its people from it.'] };
+  if (!p.cie.tenant) return { track: 'activate-cie', why: ['This tenant has no Cloud Identity Engine. AI Gateway gets its people from it.'] };
   const s = p.sync;
   if (s.connected) {
     const ready = s.mappedGroups && s.syncedUsers;
     if (s.demo && !(ready && demoBuilt)) {
       why.push(`AI Gateway syncs from ${s.connected}, the console's demo directory, ${!s.mappedGroups ? 'but no group is mapped to a workspace yet.'
         : !s.syncedUsers ? 'but no one is synced yet.' : 'but this setup has not started its sign-in provider.'}`);
-      return { track: 'C', why };
+      return { track: 'demo', why };
     }
     if (ready) {
       why.push(`AI Gateway syncs people from the ${s.connected} directory: ${s.mappedGroups} ${s.mappedGroups === 1 ? 'group is' : 'groups are'} mapped to workspaces and ${s.syncedUsers} ${s.syncedUsers === 1 ? 'person is' : 'people are'} synced.`);
-      return { track: 'A', why };
+      return { track: 'ready', why };
     }
     why.push(s.mappedGroups ? `AI Gateway is connected to the ${s.connected} directory and groups are mapped, but no one is synced yet.`
       : `AI Gateway is connected to the ${s.connected} directory, but no group is mapped to a workspace yet.`);
-    return { track: 'B', why };
+    return { track: 'finish-sync', why };
   }
   const usable = p.cie.directories.filter(d => d.ready && !d.demo && d.users > 0);
   if (usable.length) {
     why.push(usable.length === 1 ? `The Cloud Identity Engine has the ${usable[0].name} directory, but AI Gateway does not sync from it yet.`
       : `The Cloud Identity Engine has ${usable.length} directories, but AI Gateway does not sync from any of them yet.`);
-    return { track: 'B', why };
+    return { track: 'finish-sync', why };
   }
   why.push(p.cie.directories.length ? 'The Cloud Identity Engine has no directory with people that AI Gateway could sync from.' : 'The Cloud Identity Engine has no directory yet.');
-  return { track: 'C', why };
+  return { track: 'demo', why };
 }

@@ -149,16 +149,16 @@ export async function up(o, { print = console.log, tty = !!process.stdout.isTTY,
     state = await c.call('GET', '/api/setup');
     let p = await c.call('GET', '/api/setup/scan');
     const until = Date.now() + waitMs;
-    if (p.track === 'D') {
+    if (p.track === 'activate-cie') {
       out.warn('Tenant', `${p.why.join(' ')} Activate it for this tenant in Strata Cloud Manager. Setup scans again every ${Math.round(rescanMs / 1000)} seconds and carries on when it is active.`);
-      while (p.track === 'D') {
+      while (p.track === 'activate-cie') {
         if (Date.now() >= until) throw new Stop('The Cloud Identity Engine is not active yet. Run the same command again once it is.', EXIT.waiting);
         await sleep(rescanMs);
         p = await c.call('GET', '/api/setup/scan');
       }
     }
     if (!p.track) throw new Stop(p.why.join(' '));
-    out[p.track === 'A' ? 'ok' : 'note']('Tenant', p.why.join(' '));
+    out[p.track === 'ready' ? 'ok' : 'note']('Tenant', p.why.join(' '));
     const canChange = () => {
       if (!state.values.keyAdmin.hasSecret) throw new Stop('Setup makes these changes with a Superuser account. Run again with --creds for a Superuser: it stays on this computer, and the user portal gets its own View Only account.');
     };
@@ -170,7 +170,7 @@ export async function up(o, { print = console.log, tty = !!process.stdout.isTTY,
       if (o.yes) return;
       throw new Stop('These change directory sync for the whole organisation. Run the same command with --yes to make them.', EXIT.waiting);
     };
-    if (p.track === 'B') {
+    if (p.track === 'finish-sync') {
       canChange();
       if (!p.sync.connected) {
         const usable = p.cie.directories.filter(d => d.ready && !d.demo && d.users > 0);
@@ -200,7 +200,7 @@ export async function up(o, { print = console.log, tty = !!process.stdout.isTTY,
         throw new Stop(`No group of ${p.sync.connected} has a workspace with its name. Choose groups with --groups, for example --groups '${p.suggestions.slice(0, 2).map(s => s.group.name).join(',')}': setup makes a workspace for each.`, EXIT.waiting);
       } else throw new Stop(`The ${p.sync.connected} directory has no groups to map yet. Add groups to it, then run the same command again.`, EXIT.waiting);
     }
-    if (p.track === 'C') {
+    if (p.track === 'demo') {
       canChange();
       if (p.demoTenant.docker === 'missing') throw new Stop('The demo signs people in with Keycloak, in Docker on this computer. Install Docker, start it, then run the same command again.');
       if (p.demoTenant.docker === 'stopped') throw new Stop('Docker is not running on this computer. Start it, then run the same command again.');

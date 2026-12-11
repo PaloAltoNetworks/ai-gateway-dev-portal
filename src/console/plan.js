@@ -9,7 +9,7 @@ import { DEMO_DIRECTORY } from './scan.js';
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// The directory track B connects: the only usable one, else the one with the most people.
+// The directory that finishing sync connects: the only usable one, else the one with the most people.
 export const directoryToConnect = p => p.cie.directories.filter(d => d.ready && !d.demo && d.users > 0).sort((a, b) => b.users - a.users)[0] || null;
 
 // For each group of the connected directory that is not mapped yet: the workspace with the same name (ignoring
@@ -37,9 +37,9 @@ const jwtFirst = p => (p.jwt.trust ? [{
 const fullSync = { id: 'full-sync', kind: 'write', tenant: true, title: 'Run a full sync and wait until people appear', detail: 'AI Gateway syncs every 15 minutes. The console starts a full sync now and checks every few seconds.' };
 
 export function plan(p, { track = p.track } = {}) {
-  if (track === 'A') return { track, steps: [...jwtFirst(p), signIn(p)] };
+  if (track === 'ready') return { track, steps: [...jwtFirst(p), signIn(p)] };
 
-  if (track === 'B') {
+  if (track === 'finish-sync') {
     const steps = [];
     if (!p.sync.connected) {
       const d = directoryToConnect(p);
@@ -60,7 +60,7 @@ export function plan(p, { track = p.track } = {}) {
   // C, and D once the Cloud Identity Engine is active: a demo tenant built from one list of people.
   const demoDir = p.cie.directories.find(d => d.demo);
   const steps = [];
-  if (track === 'D') steps.push({ id: 'activate-cie', kind: 'manual', title: 'Activate the Cloud Identity Engine', detail: 'In Strata Cloud Manager. The console checks every 10 seconds and carries on when it is active.' });
+  if (track === 'activate-cie') steps.push({ id: 'activate-cie', kind: 'manual', title: 'Activate the Cloud Identity Engine', detail: 'In Strata Cloud Manager. The console checks every 10 seconds and carries on when it is active.' });
   steps.push(
     { id: 'people', kind: 'input', title: 'Choose the demo people and their groups', detail: 'Filled in for you: two workspaces with a few people each, and one person in no workspace. Each group becomes a workspace.' },
     demoDir ? { id: 'directory', kind: 'write', title: `Use the ${demoDir.name} directory`, detail: 'The console made it for an earlier demo. Its people and groups are replaced with the new list.' }
